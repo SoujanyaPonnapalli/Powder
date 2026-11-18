@@ -1,0 +1,23 @@
+{
+  "checked_utc": "2026-11-18T00:02:37.999148+00:00",
+  "region": "us-west-2",
+  "handle": "raft-election-1x-20261117-235341",
+  "instance": {
+    "InstanceId": "i-019e572e0b11ed9a6",
+    "State": "terminated",
+    "LaunchTime": "2026-11-17T23:53:59+00:00",
+    "Transition": "User initiated (2026-11-18 00:00:50 GMT)"
+  },
+  "remaining_resources": {
+    "describe-instances": [],
+    "describe-vpcs": [],
+    "describe-subnets": [],
+    "describe-route-tables": [],
+    "describe-internet-gateways": [],
+    "describe-security-groups": [],
+    "describe-key-pairs": [],
+    "describe-network-interfaces": [],
+    "describe-volumes": []
+  },
+  "verified": true
+}

@@ -1,8 +1,9 @@
 # Proposed experiment: Raft election timeout with spurious stalls
 
-**Status: APPROVED, implementation/validation in progress (2026-11-17).** The user accepted Pareto durations
-for now and said to proceed, after authorizing a 32-core compute VM. No live TiDB deployment or stall-injection
-calibration is included in that approval.
+**Status: COMPLETE — sweep, figure and cleanup verified (2026-11-18).** The user accepted Pareto durations
+for now and said to proceed, after authorizing a 32-core compute VM. Implementation: `0df7486`.
+No live TiDB deployment or stall-injection calibration was performed. Results remain conditional on the
+explicitly assumed stall process; they are not production-calibrated measurements.
 
 Date: 2026-11-17. Topic branch: `raft-election-spurious-1x`, created from local `main` at `40b86b0`.
 The implementation removes the unjustified 10 s default truncation. Approved assumptions are unbounded
@@ -334,8 +335,8 @@ Keep term increments, campaigns, successful leader changes and client-visible un
 - [x] **User approves the model/metric, the two rate assumptions and execution scope** (2026-11-17: Pareto is fine for now; proceed).
 - [x] Finalize code and add/run tests; build release binary.
 - [x] Run and inspect the bounded smoke/timing check.
-- [ ] Run the bounded 500k-run sweep.
-- [ ] Inspect figure/table, document findings and commit; no push.
+- [x] Run the bounded 500k-run sweep.
+- [x] Inspect figure/table and document findings; results committed with this record; no push.
 
 ## 9. Subsequent discussion: duration law and compute authorization (2026-11-17)
 
@@ -380,5 +381,76 @@ acceptance of Pareto resolves the duration-law gate for this what-if, but does n
   plotting environment to **Matplotlib 3.10.8** resolved it. No model changes were made for this environment fix.
 - Blue/orange palette validated against the white paper-figure surface; separate markers/line styles and CSV
   provide non-color identity/value channels.
-- Cloud sweep not yet launched at this preflight checkpoint. Source commit, exact command, binary/input
-  checksums and environment will be retained under `outputs/figs/whatif/election-timeout-v2-logs/`.
+- At the preflight checkpoint, the cloud sweep had not launched. Source commit, exact command, binary/input
+  checksums and environment are retained under `outputs/figs/whatif/election-timeout-v2-logs/`.
+
+### Full sweep and cleanup (completed 2026-11-18 UTC)
+
+- Runner: `bash infra/cpu/election_timeout.sh`; committed source snapshot **`0df7486937f0906b2581625de6843915737ece06`**.
+- VM: c7i.8xlarge, **32 vCPUs**, 64 GiB, us-west-2d. Sweep started 2026-11-17 23:55:43 UTC.
+- **140 placement/timeout estimates x 500,000 = 70,000,000 runs**, each with a 24 h horizon.
+  Both rate scenarios reuse these estimates. Sweep elapsed time: **303.796 s** (about 5.1 minutes).
+- Remote focused tests: **42 passed, 2 skipped**. Only the two renderer cases skipped because Matplotlib was
+  intentionally not installed on the compute VM; both renderer cases passed locally within the 63-test suite.
+- Runtime: Python 3.12.3, NumPy 2.3.5, SciPy 1.16.3, PyYAML 6.0.3; Rust 1.100.0, locked Cargo dependencies.
+- Output assertions passed; local post-fetch script/catalogue/placement SHA-256 checks matched the recorded inputs.
+  PNG/SVG rendered locally with Matplotlib 3.10.8 and visually inspected.
+- VM launched 23:53:59 UTC; termination requested 00:00:50 UTC (about 6 min 51 s after launch).
+  At the quoted $1.428/hour, that interval is **about $0.16 of compute**, not a billing receipt; storage,
+  public IPv4 and any transfer are additional. No running resources were left while awaiting user review.
+- Independent verification at **2026-11-18 00:02:37 UTC** confirmed the instance **terminated**, and **zero**
+  live instances, VPCs, subnets, route tables, internet gateways, security groups, key pairs, ENIs or volumes
+  with this run's Handle. Other handles were not touched. Evidence: `election-timeout-v2-logs/cleanup-verification.json`.
+
+### Results: protocol time availability
+
+All nines below are **mean-RSM protocol time availability**, not 5-second request-deadline success.
+Stalls count even when they end before triggering an election. The same assumed, unbounded Pareto duration
+law (minimum 50 ms, alpha 1.5) is used at both arrival rates.
+
+| Timeout | Failure-only nines | Low: 1 stall/leader-day | High: 1 stall/leader-hour | Low downtime s/day | High downtime s/day |
+|---|---:|---:|---:|---:|---:|
+| 5 ms (idealized) | 7.284 | 5.887 | 4.524 | 0.1120 | 2.5845 |
+| 10 ms (idealized) | 7.273 | 5.859 | 4.495 | 0.1196 | 2.7646 |
+| 20 ms (idealized) | 7.252 | 5.807 | 4.442 | 0.1348 | 3.1248 |
+| 50 ms (idealized) | 7.193 | 5.818 | 4.456 | 0.1313 | 3.0231 |
+| 100 ms (vote-RTT boundary) | 7.111 | 5.862 | 4.506 | 0.1188 | 2.6978 |
+| 200 ms | 6.982 | 5.840 | 4.491 | 0.1249 | 2.7906 |
+| 500 ms | 6.734 | 5.785 | 4.455 | 0.1416 | 3.0316 |
+| 1 s | 6.497 | 5.733 | 4.432 | 0.1597 | 3.1986 |
+| 2 s | 6.232 | 5.663 | 4.413 | 0.1878 | 3.3418 |
+| 5 s | 5.857 | 5.518 | 4.390 | 0.2619 | 3.5226 |
+| 10 s | 5.564 | 5.357 | 4.369 | 0.3800 | 3.6956 |
+| 20 s | 5.267 | 5.149 | 4.338 | 0.6130 | 3.9678 |
+| 30 s | 5.092 | 5.010 | 4.311 | 0.8451 | 4.2173 |
+| 60 s | 4.793 | 4.749 | 4.243 | 1.5398 | 4.9347 |
+
+At 10 s the conditional 95% MC intervals are **[5.3527, 5.3609]** nines (low) and **[4.3684, 4.3692]**
+(high). They do not include uncertainty in the stall law/rate, vote RTT, or approximation. The JSON/CSV retains
+all unrounded estimates, intervals, component contributions and per-placement values.
+
+Interpretation:
+
+- Adding the stall process materially lowers availability relative to failure-only MC. At 10 s, low/high
+  stalls give approximately **0.38 / 3.70 seconds of downtime per RSM-day**.
+- Failure-driven elections stay near **0.01544/RSM-day** across the grid. At 5 ms every modeled stall triggers
+  an election (1/day or 24/day); at 10 s the modeled stall-driven rates fall to **0.000207 / 0.004971 per day**.
+  Fewer elections do not remove the downtime from the original stalls themselves.
+- The independent-heartbeat-loss approximation contributes at most **2.765e-47 elections/RSM-day** under
+  these assumptions. That says nothing about correlated loss, retransmission bursts or ordinary WAN jitter.
+- The sampled maximum is at 5 ms, **inside the explicitly idealized sub-vote-RTT region**. The small short-T
+  non-monotonicity depends on the assumed 50 ms duration floor and fixed vote penalty. This is **not evidence
+  for deploying a 5 ms timeout**, or a validated production optimum. The one-round model cannot establish that.
+- No empirical calibration or extra lognormal sweep was performed. The numerical separation is a sensitivity
+  result under the user's temporarily accepted Pareto model, not a measurement of typical/noisy AWS behavior.
+
+### Result files
+
+- `outputs/figs/whatif/election_timeout-1x-spurious-v2.{json,csv,png,svg}` — full revised study.
+- `outputs/figs/whatif/election_timeout-1x-spurious-v2-run.json` — source commit, runtime and exact command.
+- `outputs/figs/whatif/election-timeout-v2-logs/` — command, binary/input checksums, pinned environment, sweep
+  log, VM identity and independent cleanup verification. Setup/provisioning logs remain local; no license was copied.
+- Original `outputs/figs/whatif/election_timeout.*` preserved as the legacy result. The script and renderer's
+  default now select the explicit `election_timeout-1x-spurious-v2` stem, so new results are not confused with it.
+- Final local verification after fetching: **63 tests passed again**; all **28 CSV rows** matched the JSON's
+  numeric values and the availability-to-downtime conversion. No additional MC experiments were needed.
