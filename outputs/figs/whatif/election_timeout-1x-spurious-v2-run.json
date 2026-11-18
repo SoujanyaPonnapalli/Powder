@@ -1,0 +1,10 @@
+{
+  "source_commit": "0df7486937f0906b2581625de6843915737ece06",
+  "started_utc": "2026-11-17T23:55:43.316413+00:00",
+  "cpus": 32,
+  "platform": "Linux-7.0.0-1014-aws-x86_64-with-glibc2.39",
+  "command": "python scripts/figs/election_timeout.py --row outputs/figs/deployments/rows/x1-rho1.json --budget 0.5 --timeouts-s 0.005 0.01 0.02 0.05 0.1 0.2 0.5 1 2 5 10 20 30 60 --runs 500000 --horizon-h 24 --threads 32 --stall-rates-per-h 0.041666666666666664 1 --stall-min-s 0.05 --stall-alpha 1.5 --vote-round-s 0.1 --packet-loss 0.001 --output outputs/figs/whatif/election_timeout-1x-spurious-v2.json",
+  "sweep_wall_limit_s": 1800,
+  "seconds": 303.7961151599884,
+  "output_validation": "passed"
+}

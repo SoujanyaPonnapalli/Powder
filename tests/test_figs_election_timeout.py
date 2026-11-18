@@ -1,0 +1,263 @@
+"""Analytic regressions for the 1x Raft timeout what-if; never run real MC."""
+
+import csv
+import importlib.util
+import json
+import math
+from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts/figs/election_timeout.py"
+_SPEC = importlib.util.spec_from_file_location("election_timeout_under_test", _SCRIPT)
+E = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(E)
+
+
+def scenario(rate=1.0, max_s=None):
+    return {"rate_per_h": rate, "x_m": 0.05, "alpha": 1.5, "max_s": max_s}
+
+
+def uniform_pareto15(T, vote=0.1):
+    """Closed-form integrals over U ~ Uniform(T, 2T), for T >= x_m."""
+    xm = 0.05
+    exceed = 2 * (xm / T) ** 1.5 * (1 - 1 / math.sqrt(2))
+    before_vote = 3 * xm - 4 * xm ** 1.5 / T * (math.sqrt(2 * T) - math.sqrt(T))
+    return exceed, before_vote + vote * exceed
+
+
+@pytest.mark.parametrize("alpha", [1.0, 1.5])
+def test_pareto_survival_is_unbounded_or_conditioned_not_capped(alpha):
+    x = np.array([-0.1, 0, 0.025, 0.05, 0.1, 0.2, 0.4])
+    np.testing.assert_allclose(E.pareto_sf(x, 0.05, alpha),
+                               [1, 1, 1, 1, 2 ** -alpha, 4 ** -alpha, 8 ** -alpha])
+    tail = 4 ** -alpha
+    np.testing.assert_allclose(E.pareto_sf(x, 0.05, alpha, max_s=0.2),
+                               [1, 1, 1, 1, (2 ** -alpha - tail) / (1 - tail), 0, 0])
+    assert E.pareto_sf(60, 0.05, alpha) == pytest.approx(1200 ** -alpha)
+
+
+@pytest.mark.parametrize("alpha,unbounded,conditioned", [
+    (1.0, [0, 0.5, 1, 1 + math.log(2), 1 + math.log(4), 1 + math.log(8)],
+     [0, 0.5, 1, (math.log(2) + 0.5) / 0.75, math.log(4) / 0.75, math.log(4) / 0.75]),
+    (1.5, [0, 0.5, 1, 3 - math.sqrt(2), 2, 3 - 1 / math.sqrt(2)],
+     [0, 0.5, 1, (2.75 - math.sqrt(2)) / 0.875, 12 / 7, 12 / 7]),
+])
+def test_mean_min_from_pareto_density_integrals(alpha, unbounded, conditioned):
+    # Conditional expectations integrate d*f(d) below c, plus c times the tail.
+    xm = 0.05
+    c = xm * np.array([0, 0.5, 1, 2, 4, 8])
+    np.testing.assert_allclose(E.pareto_mean_min(c, xm, alpha), xm * np.array(unbounded))
+    np.testing.assert_allclose(E.pareto_mean_min(c, xm, alpha, max_s=4 * xm),
+                               xm * np.array(conditioned))
+
+
+def test_campaign_finishes_the_whole_vote_even_if_old_leader_resumes():
+    T, vote = 0.1, 0.1
+    exceed, blocked = uniform_pareto15(T, vote)
+    model = E.network_model(T, 3, scenario(), p_loss=0, vote_s=vote)
+    assert model["timeout_exceedance_probability"] == pytest.approx(exceed, rel=2e-7)
+    assert model["mean_blocked_s_per_stall"] == pytest.approx(blocked, rel=2e-7)
+    assert model["mean_vote_s_per_stall"] == pytest.approx(vote * exceed, rel=2e-7)
+    # The tempting min(D, U + vote) shortcut forgives part of an already-started campaign.
+    wrong = 0.15 - 4 * 0.05 ** 1.5 / T * (math.sqrt(2 * T + vote) - math.sqrt(T + vote))
+    assert blocked - wrong > 0.005
+    short = E.network_model(0.005, 3, scenario(), p_loss=0, vote_s=vote)
+    assert short["mean_blocked_s_per_stall"] == pytest.approx(0.0075 + vote)
+    conditioned = E.network_model(0.2, 3, scenario(max_s=0.2), p_loss=0)
+    assert conditioned["timeout_exceedance_probability"] == 0
+    assert conditioned["mean_blocked_s_per_stall"] == pytest.approx(0.05 * 12 / 7)
+
+
+def test_low_high_rates_change_arrivals_24x_not_duration_distribution():
+    low = E.network_model(60, 3, scenario(1 / 24), p_loss=0)
+    high = E.network_model(60, 3, scenario(1), p_loss=0)
+    for key in ("timeout_exceedance_probability", "mean_blocked_s_per_stall", "mean_vote_s_per_stall"):
+        assert low[key] == high[key]
+    assert low["timeout_exceedance_probability"] > 0  # No default 10-second cutoff.
+    assert high["spurious_per_day"] == pytest.approx(24 * low["spurious_per_day"])
+    assert -math.log(high["uptime_factor"]) == pytest.approx(-24 * math.log(low["uptime_factor"]))
+
+
+@pytest.mark.parametrize("rate,p_loss", [(0, 0), (36_000, 0.8)])
+def test_poisson_coverage_product_bounds_and_zero_overlay(rate, p_loss):
+    T, vote = 0.1, 0.1
+    exceed, blocked = uniform_pareto15(T, vote)
+    model = E.network_model(T, 3, scenario(rate), p_loss=p_loss, vote_s=vote)
+    stall_load = rate / 3600 * blocked
+    loss_rate = sum(p_loss ** (2 * k) for k in range(6, 11)) / T
+    stall, loss = -math.expm1(-stall_load), -math.expm1(-loss_rate * vote)
+    assert model["stall_unavailability"] == pytest.approx(stall, rel=2e-7)
+    assert model["loss_unavailability"] == pytest.approx(loss)
+    assert model["spurious_per_day"] == pytest.approx(rate * 24 * exceed, rel=2e-7)
+    combined = model["spurious_unavailability"]
+    assert combined == pytest.approx(1 - (1 - stall) * (1 - loss), rel=2e-7)
+    assert model["uptime_factor"] == pytest.approx((1 - stall) * (1 - loss), rel=2e-7)
+    assert max(stall, loss) - 1e-8 <= combined <= min(1, stall + loss) + 1e-8
+    if rate == p_loss == 0:
+        assert combined == model["stall_unavailability"] == model["loss_unavailability"] == 0
+        assert model["loss_spurious_per_day"] == model["spurious_per_day"] == 0
+        assert model["uptime_factor"] == 1
+
+
+@pytest.mark.parametrize("n,majority_tail", [(3, lambda q: q ** 2), (5, lambda q: 4 * q ** 3 - 3 * q ** 4)])
+def test_prevote_requires_majority_of_voters_and_averages_k6_through_10(n, majority_tail):
+    T, p = 0.2, 0.8
+    model = E.network_model(T, n, scenario(0), p_loss=p)
+    # For n=3 BOTH follower links must miss k heartbeats, not either follower.
+    expected_rate = sum(majority_tail(p ** k) for k in range(6, 11)) / T
+    assert model["loss_spurious_per_day"] == pytest.approx(86400 * expected_rate)
+    assert model["loss_unavailability"] == pytest.approx(-math.expm1(-0.1 * expected_rate))
+
+
+def test_aggregate_weights_shared_mc_se_and_applies_rf_overlay_before_averaging(monkeypatch):
+    p3, p5, T = ("a", "b", "c"), ("a", "b", "c", "d", "e"), 0.2
+    counts = Counter({p3: 3, p5: 1})
+    stats = {(T, p3): SimpleNamespace(mean=0.99, se=0.01, elections_mean=12),
+             (T, p5): SimpleNamespace(mean=0.8, se=0.02, elections_mean=24)}
+
+    def overlay(timeout, n, scen, *, p_loss, vote_s):
+        assert (timeout, p_loss, vote_s) == (T, 0.2, 0.3)
+        return {"uptime_factor": {3: 0.8, 5: 0.5}[n], "spurious_per_day": n,
+                "loss_spurious_per_day": n / 10}
+
+    monkeypatch.setattr(E, "network_model", overlay)
+    row = E.aggregate_timeout(T, counts, stats, {"test": scenario()}, horizon_h=12, vote_s=0.3, p_loss=0.2)
+    failure, combined = row["failure_only"], row["network"]["test"]
+    assert failure["mean_availability"] == pytest.approx((3 * 0.99 + 0.8) / 4)
+    assert failure["se"] == pytest.approx(math.hypot(3 * 0.01, 0.02) / 4)
+    assert combined["mean_availability"] == pytest.approx((3 * 0.99 * 0.8 + 0.8 * 0.5) / 4)
+    assert combined["se"] == pytest.approx(math.hypot(3 * 0.01 * 0.8, 0.02 * 0.5) / 4)
+    assert combined["mean_availability"] != pytest.approx(failure["mean_availability"] * combined["uptime_factor"])
+    assert row["failure_elections_per_rsm_day"] == 30
+    assert combined["total_elections_per_rsm_day"] == pytest.approx(30 + 3.5 + 0.35)
+    assert row["below_vote_round"] is True
+
+
+def test_availability_summary_has_finite_json_and_null_for_unbounded_nines():
+    perfect = E.availability_summary(1, 0)
+    assert perfect["nines"] is None
+    assert perfect["availability_ci95"] == [1, 1]
+    assert perfect["nines_ci95"] == [None, None]
+    uncertain = E.availability_summary(0.99, 0.02)
+    assert uncertain["nines"] == pytest.approx(2)
+    assert uncertain["availability_ci95"] == pytest.approx([0.9508, 1])
+    assert uncertain["nines_ci95"][0] == pytest.approx(-math.log10(1 - 0.9508))
+    assert uncertain["nines_ci95"][1] is None
+    assert E.availability_summary(0, 0.02)["availability_ci95"] == pytest.approx([0, 0.0392])
+    assert json.loads(json.dumps([perfect, uncertain], allow_nan=False)) == [perfect, uncertain]
+
+
+def test_cli_approved_defaults():
+    a = E.parse_args([])
+    assert a.timeouts_s == [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60]
+    assert a.stall_rates_per_h == pytest.approx([1 / 24, 1])
+    assert (a.stall_min_s, a.stall_alpha, a.stall_max_s) == (0.05, 1.5, None)
+
+
+@pytest.mark.parametrize("loss", ["0", "1"])
+def test_cli_accepts_endpoints_sorted_timeouts_and_optional_conditioning(loss):
+    a = E.parse_args(["--timeouts-s", "60", "0.005", "--packet-loss", loss,
+                      "--stall-rates-per-h", "0", "1", "--vote-round-s", "0",
+                      "--stall-max-s", "0.2", "--stall-alpha", "1", "--runs", "2", "--threads", "1"])
+    assert a.timeouts_s == [0.005, 60]
+    assert (a.packet_loss, a.vote_round_s, a.stall_max_s, a.stall_alpha) == (float(loss), 0, 0.2, 1)
+
+
+@pytest.mark.parametrize("argv", [
+    ["--timeouts-s", "0"], ["--timeouts-s", "nan"], ["--timeouts-s", "inf"], ["--timeouts-s", "0.1", "0.1"],
+    ["--stall-rates-per-h", "-1", "1"], ["--stall-rates-per-h", "1", "1"],
+    ["--stall-rates-per-h", "2", "1"], ["--stall-rates-per-h", "0", "inf"], ["--stall-rates-per-h", "nan", "1"],
+    ["--stall-min-s", "0"], ["--stall-min-s", "nan"], ["--stall-max-s", "0.05"], ["--stall-max-s", "inf"],
+    ["--stall-alpha", "0"], ["--stall-alpha", "nan"], ["--vote-round-s", "-0.1"], ["--vote-round-s", "inf"],
+    ["--packet-loss", "-0.1"], ["--packet-loss", "1.1"], ["--packet-loss", "nan"],
+    ["--runs", "1"], ["--threads", "0"], ["--horizon-h", "0"], ["--horizon-h", "inf"],
+])
+def test_cli_rejects_invalid_inputs(argv):
+    with pytest.raises(SystemExit) as exc:
+        E.parse_args(argv)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("scale", [0.5, 2])
+def test_main_rejects_non1x_before_deployment_or_mc(monkeypatch, scale):
+    monkeypatch.setattr(E.K, "load_row", lambda _: {"rate_scale": scale, "price": "on-demand"})
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("non-1x must be rejected before deployment construction or MC")
+
+    for name in ("deployment", "machines", "mc_stats"):
+        monkeypatch.setattr(E.K, name, forbidden)
+    with pytest.raises(ValueError, match="1x"):
+        E.main(["--runs", "2", "--threads", "1"])
+
+
+def test_main_json_csv_smoke_without_real_mc(monkeypatch, tmp_path):
+    placements = [("a", "b", "c"), ("a", "b", "c"), ("a", "b", "c", "d", "e")]
+    row_path, output = tmp_path / "row.json", tmp_path / "nested" / "election.json"
+    row_path.write_text(json.dumps({"rate_scale": 1, "price": "on-demand", "placements": placements}))
+    monkeypatch.setattr(E.K, "load_row", lambda p: json.loads(p.read_text()))
+    monkeypatch.setattr(E.K, "deployment", lambda row, budget: [tuple(p) for p in row["placements"]])
+    monkeypatch.setattr(E.K, "machines", lambda *args: {m: SimpleNamespace(node_config=m) for m in "abcde"})
+    monkeypatch.setattr(E.K, "placement_seed", lambda p: len(p))
+    monkeypatch.setattr(E.K, "protocol", lambda T, vote: (T, vote))
+    calls = []
+
+    def fake_mc(nodes, **kwargs):
+        calls.append((nodes, kwargs))
+        return SimpleNamespace(mean=1.0, se=0.0, elections_mean=1.0)
+
+    monkeypatch.setattr(E.K, "mc_stats", fake_mc)
+    assert E.main(["--row", str(row_path), "--output", str(output), "--timeouts-s", "60", "0.005",
+                   "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1"]) == 0
+    assert len(calls) == 4  # Two timeouts times two UNIQUE placements, not three RSMs.
+    assert {kw["proto"] for _, kw in calls} == {(0.005, 0.1), (60, 0.1)}
+    assert all(kw["runs"] == 2 and kw["horizon_s"] == 86400 for _, kw in calls)
+    doc = json.loads(output.read_text(), parse_constant=lambda s: pytest.fail(f"nonfinite JSON: {s}"))
+    assert doc["timeouts_s"] == [0.005, 60]
+    assert set(doc["deployments"]) == {"1x"}
+    deployment = doc["deployments"]["1x"]
+    assert (deployment["num_rsms"], deployment["unique_placements"], deployment["rf_counts"]) == (3, 2, {"3": 2, "5": 1})
+    assert sorted(p["count"] for p in deployment["per_placement"]) == [1, 1, 2, 2]
+    for name, rate in (("low", 0), ("high", 1)):
+        assert doc["scenarios"][name] == scenario(rate)
+    for row in deployment["results"]:
+        assert row["failure_only"]["nines"] is None
+        assert row["network"]["low"]["mean_availability"] == 1
+        assert row["network"]["low"]["nines_ci95"] == [None, None]
+        assert row["network"]["high"]["mean_availability"] < 1
+    with output.with_suffix(".csv").open(newline="") as f:
+        csv_rows = list(csv.DictReader(f))
+    assert len(csv_rows) == 4
+    lookup = {(row["timeout_s"], name): model for row in deployment["results"] for name, model in row["network"].items()}
+    for row in csv_rows:
+        model = lookup[(float(row["timeout_s"]), row["scenario"])]
+        assert float(row["mean_availability"]) == model["mean_availability"]
+        assert row["failure_only_nines"] == ""
+        if row["scenario"] == "low":
+            assert row["nines"] == row["nines_ci95_low"] == row["nines_ci95_high"] == ""
+
+
+@pytest.mark.parametrize("max_s", [None, 0.2])
+def test_render_round_trip_with_null_nines_and_optional_cutoff(tmp_path, max_s):
+    pytest.importorskip("matplotlib")
+    from scripts.figs import render
+
+    T = [0.005, 0.1, 60.0]
+    placement = ("a", "b", "c")
+    counts = Counter({placement: 1})
+    stats = {(t, placement): SimpleNamespace(mean=1.0, se=0.0, elections_mean=0.0) for t in T}
+    scenarios = {"low": scenario(0, max_s), "high": scenario(1, max_s)}
+    rows = [E.aggregate_timeout(t, counts, stats, scenarios, horizon_h=24, p_loss=0) for t in T]
+    path = tmp_path / "election.json"
+    path.write_text(json.dumps({
+        "schema_version": 2, "runs": 2, "horizon_h": 24, "vote_round_s": 0.1,
+        "scenarios": scenarios, "deployments": {"1x": {"num_rsms": 1, "budget": "0.5", "results": rows}},
+    }, allow_nan=False))
+    render.election(str(path))
+    assert path.with_suffix(".png").stat().st_size > 1000
+    assert path.with_suffix(".svg").stat().st_size > 1000

@@ -1,0 +1,474 @@
+# Proposed experiment: Raft election timeout with spurious stalls
+
+**Status: COMPLETE — sweep, figure and cleanup verified (2026-11-18).** The user accepted Pareto durations
+for now and said to proceed, after authorizing a 32-core compute VM. Implementation: `0df7486`.
+No live TiDB deployment or stall-injection calibration was performed. Results remain conditional on the
+explicitly assumed stall process; they are not production-calibrated measurements.
+
+Date: 2026-11-17. Topic branch: `raft-election-spurious-1x`, created from local `main` at `40b86b0`.
+The implementation removes the unjustified 10 s default truncation. Approved assumptions are unbounded
+Pareto(50 ms, alpha=1.5), extra stall rates 1/leader-day and 1/leader-hour, and the grid/metric below.
+Tests and bounded smoke validation precede the final sweep; no sweep estimates are results until validated.
+
+## 1. Question and scope
+
+At **1x canonical fault rates**, how does changing the Raft election timeout from **5 ms to 60 s** affect:
+
+1. Mean RSM **protocol time availability**, including residual stalls and the spurious elections they cause?
+2. Failure-driven and spurious leader-election rates per RSM-day?
+
+Use two additional stall-arrival rates, holding the duration distribution fixed. The study is a controlled
+what-if, **not** a claim that these two rates describe production, or that the shortest timeout is deployable.
+No 30x sweep, fleet re-optimization, or new TiDB deployment is included. Subsequent user feedback authorizes
+a **32-core compute VM** for the study; see Section 9. Pareto and execution were subsequently approved.
+
+## 2. Exact proposed inputs
+
+| Input | Proposed value |
+|---|---|
+| Fault-rate multiplier | **1x only** |
+| Saved placement snapshot | `outputs/figs/deployments/rows/x1-rho1.json`, `new_ilp["0.5"]` |
+| Deployment | 50 RSMs, 10 unique placements, 62 distinct machines; RF 5 x 20 and RF 7 x 30 |
+| Prices | rho1; prices and placements do not change across timeouts |
+| Fault scenario | `scenario/canonical-central-az-aware@v3`, with the current Ford planned-downtime cadence |
+| Catalogue | `data/fault_library/catalogue/machines-od1000-spot1000-seed0-az.json.gz` |
+| Node replacement timeout | 600 s, unchanged |
+| Initial condition / MC horizon | Healthy start / 24 h |
+| Final MC sample count | 500,000 runs per unique placement and timeout |
+| Vote-round duration | **100 ms**, an assumption retained from the existing study |
+| Timeout grid, seconds | **0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60** |
+| Additional residual-stall rates | **Low: 1 per leader-day. High: 1 per leader-hour** |
+| Residual-stall duration shape | Pareto minimum 50 ms, shape alpha = 1.5; no artificial upper cutoff; assumed, not fitted |
+| Independent packet-loss diagnostic | Per-heartbeat loss p = 0.001; heartbeat interval h = T/5; fixed assumptions |
+
+The two arrival rates differ by **24x**, not by duration severity. They refer to stalls experienced by the
+current leader, **not** all replicas' stall counts summed together, and **not** a fixed election rate.
+The resulting spurious-election rate depends on T.
+
+Record the placement file's SHA-256, the actual placements and multiplicities, scenario ID, seeds, and model
+parameters in the output. Reuse the stable per-placement seeds across T, but do not assume event trajectories
+remain perfectly paired when event ordering changes.
+
+The saved placements predate the current cadence update. Re-score these fixed placements under the current
+canonical scenario; do not describe them as newly optimized for it. Existing election JSON points to a mutable
+sensitivity-row path, so do not reuse its MC values as if their provenance were sufficient for this rerun.
+
+## 3. Availability: proposed definition and equations
+
+### 3.1 Count downtime consistently
+
+Use **protocol time availability**: every second without service counts, whatever caused it.
+The old calculation counts MC failure downtime in full but subtracts a 5 s client SLO from analytic stalls.
+That suppresses stall effects for short T and mixes two different availability definitions.
+
+For this figure, remove that asymmetric grace period. A request-success metric with a 5 s deadline and retries
+would require applying the same request-start/deadline accounting to **both** failure and stall timelines;
+that is not part of this run.
+
+The deployment statistic remains the **mean of the 50 RSM availabilities**, not the probability that all RSMs
+are simultaneously available, and not end-to-end multi-shard transaction availability.
+
+### 3.2 Failure-only baseline
+
+For each unique placement p and each timeout T, run the current Rust MC with election duration
+`Uniform(T, 2T) + 0.1 s`. It supplies failure-only availability A_MC,p(T), its sampling SE, and failure-driven
+election count. Keep node replacement, region/AZ outages, placements and fault multiplier fixed.
+
+### 3.3 Extra stalls and spurious elections
+
+Let lambda be one of the two assumed extra stall rates, D ~ Pareto(0.05 s, 1.5), and
+U ~ Uniform(T, 2T) an **effective** follower timeout. The event class is a residual, non-crash, non-reboot
+leader-processing/transport interruption while the base process is otherwise up; exclude outages already
+represented by the baseline, planned maintenance and regional incidents.
+
+Proposed blocked-time rule:
+
+- If D <= U: no election; the stall blocks service for D.
+- If D > U: an election starts; service returns after U + V, where V = 0.1 s.
+- Once a campaign starts, do not assume it disappears for free just because the old leader resumes.
+
+Consequently:
+
+```
+p_timeout(T) = E_U[P(D > U)]
+spurious_elections_per_second(T) = lambda * p_timeout(T)
+b(T) = E_U[E[min(D, U)] + V * P(D > U)]
+A_extra_stalls(T) = exp(-lambda * b(T))
+```
+
+The last expression is the coverage probability for independent stationary Poisson interruption intervals.
+This is an explicit approximation to a live Raft process, not a joint simulation of campaigns and faults.
+It counts **the original stall plus any campaign interruption**, not merely the election counter.
+
+**No canonical 10 s pause cutoff is assumed.** The source review found that the cloud profile carrying the
+Azure pause contribution was removed on 2026-10-27; current canonical scenarios can include both full-Ford
+and >=15-minute Ford variants. Duration alone therefore does not prove disjointness. This proposal adds a
+counterfactual residual event class, rather than counting baseline restart/reboot gaps again. An unbounded
+Pareto is not itself evidence that real-world events are disjoint: calibration must classify and exclude
+baseline incidents. If that cannot be done, report overlap bounds instead of claiming calibrated additive
+availability. Any later duration truncation must be justified, fixed across T, and separately approved.
+
+### 3.4 Independent heartbeat loss
+
+Retain the existing independent-packet-loss idea as a clearly labeled, uncalibrated approximation. With
+pre-vote/check-quorum, one isolated follower must not automatically evict a healthy leader. Use a majority
+of **all voters** missing the heartbeat window, rather than only the number of followers needed to help a
+healthy leader commit. Average over the randomized timeout, not just its lower bound. Specifically, for
+n replicas, m = n - 1 follower links, q = floor(n/2) + 1, h = T/5 and packet-loss probability p_loss:
+
+```
+r_loss(T, n) = (1/h) * mean over k in {6,7,8,9,10} of
+              sum over j=q..m [C(m,j) * (p_loss^k)^j * (1 - p_loss^k)^(m-j)]
+```
+
+Here k = ceil(U/h); exact grid endpoints have zero probability under continuous U.
+If r_loss(T, n) is that approximate spurious-election rate, include a vote-round interruption
+per event in each placement's uptime factor:
+
+```
+A_p,scenario(T) = A_MC,p(T) * exp(-lambda * b(T) - r_loss(T, p) * V)
+```
+
+The loss-window calculation is a rare-event / overlapping-window approximation, not a model of TCP,
+correlated network loss, or real WAN jitter. Keep it separately identifiable in JSON/CSV rather than hiding it
+inside the two stall-rate assumptions. Its magnitude will be reported, not assumed from the outset.
+
+**Important timing qualification:** h = T/5 co-varies heartbeat cadence with T. This is an idealized Raft-timing
+sweep, not a claim that changing only TiKV's election-timeout ticks yields all these configurations.
+
+### 3.5 Aggregation and uncertainty
+
+Apply the overlay to **each placement before averaging**, because heartbeat-loss susceptibility depends on RF.
+Repeated placements share one MC estimate: use their full multiplicity when propagating its SE.
+
+Report both failure-only and combined availability, nines, downtime seconds/day, election counts, and 95% MC
+intervals. These intervals are **conditional on fixed model parameters**; they do not include uncertainty in
+stall rates, duration tails, correlation, vote RTT or model structure. Do not present them as empirical accuracy
+bounds, or a zero-event sample as proof of perfect availability.
+
+## 4. What this model cannot establish
+
+- **5–100 ms is an idealized region with the assumed 100 ms vote round.** Split votes, election retries and
+  ordinary heartbeat transport delay are not modeled. Shade/label it, and do not recommend a timeout there
+  based on this curve alone. Realistic behavior there needs measured broadcast times and protocol replay.
+- One effective U does not model all follower timers, their order statistics, pre-vote messages, or campaign
+  cancellation in detail. The blocked-time rule is a declared modeling choice, not a Raft implementation theorem.
+- Independent residual stalls omit shared-host pauses, correlated network bursts and load/election feedback.
+- A default minimum 50 ms omits shorter scheduler/network jitter. This matters particularly for millisecond T.
+- Extra residual stalls are assumed additional to the existing library model. Merely fitting a second tail over
+  all observed outages would double-count some faults.
+- The mean-RSM metric is not whole-fleet or transaction availability, even where RSMs share physical machines.
+
+## 5. How to learn realistic stall behavior
+
+This is a **separately approved calibration study**, not an implicit addition to the MC run.
+
+1. **Inspect existing traces first.** Look for high-resolution heartbeat/commit gaps, Raftstore scheduling,
+   RocksDB WAL/fsync tails, CPU scheduling pauses, and inter-region RTT/loss during representative workload.
+   TiKV is Rust: do not assume JVM-style GC is its main pause mechanism. WAL latency can stop commits while
+   heartbeats continue; do not equate every slow fsync with a missed heartbeat.
+2. **Measure actual timer-resetting gaps, not every slow RPC.** Record follower **processing** of heartbeat or
+   AppendEntries messages that reset its election timer, plus leader scheduled/enqueued/sent work, Region/term,
+   actual randomized deadlines, campaigns, successful leader changes, commit gaps and client outcomes. Use
+   local monotonic durations and account for cross-host clock offsets. A single delayed follower, leader send
+   timestamp, or PD/store heartbeat is insufficient. Continue observing a host after leadership loss so long
+   stalls do not disappear from the duration tail.
+3. **Keep event durations and exposure.** For each host/load cohort, retain stall start/end, censoring, leader
+   exposure hours, placement/region, contemporaneous load, and whether a real failure was already accounted for
+   by the canonical model. Count shared-host incidents once for arrival-rate uncertainty, not once per shard.
+4. **Replace the assumed tail with an empirical exceedance curve.** Estimate lambda as incident count divided by
+   leader exposure; estimate P(D > u) from durations, then integrate over U for each T. Preserve two low-/high-stall
+   cohorts so the two rates have an operational interpretation. Include host/day-clustered uncertainty.
+5. **Collect enough events, not merely 24 h.** About 100 independent Poisson events give a roughly +/-20% 95%
+   rate interval. At one event per leader-day that needs about 100 leader-days of exposure; many Regions on the
+   same host do not supply independent observations. Tail probabilities need substantially more observations.
+   If no events exceed a threshold, report an exposure-based upper bound, not a measured rate of zero.
+6. **Validate using trace replay / controlled injection later.** Replay measured residual stalls under low and
+   high representative load; compare actual spurious elections, commit-unavailable time and request failures.
+   Get separate authorization before starting or extending AWS resources or injecting pauses into a live system.
+
+Ordinary scrape snapshots or leader-change counters alone cannot reconstruct a 5 ms duration tail. We need
+per-event timestamps or suitably fine-grained histograms, and healthy-period data as well as incident logs.
+The present 1/day and 1/hour choices are **sensitivity endpoints until this calibration exists**.
+
+## 6. Approved execution stages
+
+### A. Finish implementation and validate correctness
+
+After this plan is approved:
+
+- Reconcile the implementation sketches with the approved model and source/overlap findings.
+- Add `tests/test_figs_election_timeout.py` covering:
+  - Pareto survival and integrated blocked duration, including a zero-event baseline;
+  - alpha = 1 and ordinary alpha > 1 cases;
+  - vote-round cost when a stall outlasts U, even if it ends during the campaign;
+  - zero stalls/loss restoring the MC baseline, bounded composition, transformed confidence intervals;
+  - RF-dependent heartbeat-loss majority logic;
+  - repeated-placement weighting and pre-aggregation overlay application;
+  - exactly two scenarios with identical duration shape; 1x-only input validation;
+  - 5 ms/60 s endpoints, valid finite CLI parameters, and JSON/CSV/renderer round-trip.
+- Run the focused tests, then build the Rust release engine from the checked-out source.
+- No optimizer run is needed.
+
+The implementation now uses the approved unbounded Pareto default. Focused and neighboring regressions,
+release build, bounded local smoke run, and PNG/SVG rendering passed before cloud launch. Representative
+validation commands (see Section 10 for outcomes):
+
+```bash
+PY=/home/ubuntu/.cache/powder/venv/bin/python
+"$PY" -m pytest -q tests/test_figs_election_timeout.py
+cargo build --release --manifest-path rust/Cargo.toml
+```
+
+### B. Small smoke/timing run, not publishable results
+
+Use the same 1x deployment and both analytic scenarios, but only 3 timeouts and 2,000 MC runs:
+**3 x 10 x 2,000 = 60,000 simulated RSM-days**. Use at most 4 single-threaded placement workers, with a
+2-minute wall-clock cap. Check JSON/CSV structure, nonzero stall contribution below 5 s, valid confidence
+bounds, progress/timing and rendering. Treat every smoke estimate as unpublishable.
+
+```bash
+timeout --signal=TERM --kill-after=10s 2m \
+  /home/ubuntu/.cache/powder/venv/bin/python scripts/figs/election_timeout.py \
+  --row outputs/figs/deployments/rows/x1-rho1.json --budget 0.5 \
+  --timeouts-s 0.005 0.1 60 --runs 2000 --horizon-h 24 --threads 4 \
+  --stall-rates-per-h 0.041666666666666664 1 \
+  --stall-min-s 0.05 --stall-alpha 1.5 \
+  --vote-round-s 0.1 --packet-loss 0.001 \
+  --output outputs/figs/whatif/election_timeout-1x-spurious-smoke.json
+```
+
+**Gate:** if correctness checks fail or timing projects beyond the final budget, stop and report. Do not
+silently scale up runs, rent a VM, or change the model. A tiny smoke run is not a useful bound on rare-event
+statistical error; it is only a correctness/performance gate.
+
+### C. Final sweep
+
+Only after stage A/B succeeds, run **14 timeouts x 10 unique placements x 500,000 = 70,000,000 MC runs**,
+each with a 24 h horizon. The two stall scenarios are analytic overlays on the same 140 MC estimates,
+**not two additional MC sweeps**.
+
+Updated compute authorization: use a **32-core compute VM**, with up to **32 single-threaded placement workers**
+and a proposed **30-minute sweep wall-time cap** (up to about 16 simulation CPU-hours, plus coordination overhead).
+Selected instance: **c7i.8xlarge, 32 vCPUs / 64 GiB, us-west-2**. AWS Pricing GetProducts on 2026-11-17
+quotes **$1.428/hour** for shared Linux on-demand (SKU `6GE2K4P5PWR4KD7J`); 40 GB gp3 and public IPv4 cost
+extra. Use a **60-minute instance self-termination backstop**, a 12-minute setup cap, and the 30-minute
+sweep cap. Normal cleanup fetches outputs and terminates/deletes this run's resources immediately; the full
+backstop is at most $1.428 of compute, excluding small storage/network/address charges. Upload only the
+committed study snapshot; no Gurobi license is required or copied. The user has approved Pareto and proceeding.
+No TiDB deployment is included. The old JSON records 416 s for its own 140 placement/timeout jobs on the prior
+setup; that is historical context, not a runtime promise. If the agreed cap is insufficient, return to the user.
+
+Reproducible lifecycle command: `bash infra/cpu/election_timeout.sh`. This reuses `cpu_vm.sh`, creates a unique
+Handle, refuses pre-existing VM state, uploads a `git archive` snapshot, builds Rust with `--locked`, runs focused
+remote tests, pins NumPy/SciPy/PyYAML/pytest, records command/checksums/runtime provenance, runs the exact sweep
+below with 32 workers, fetches outputs, and tears down under an EXIT trap. It does not touch other handles.
+Rendering is local with Matplotlib 3.10.8. The direct Python command below is equivalent; on the compute VM
+its interpreter is `powder-repo/.venv/bin/python`.
+
+```bash
+timeout --signal=TERM --kill-after=10s 30m \
+  /home/ubuntu/.cache/powder/venv/bin/python scripts/figs/election_timeout.py \
+  --row outputs/figs/deployments/rows/x1-rho1.json --budget 0.5 \
+  --timeouts-s 0.005 0.01 0.02 0.05 0.1 0.2 0.5 1 2 5 10 20 30 60 \
+  --runs 500000 --horizon-h 24 --threads 32 \
+  --stall-rates-per-h 0.041666666666666664 1 \
+  --stall-min-s 0.05 --stall-alpha 1.5 \
+  --vote-round-s 0.1 --packet-loss 0.001 \
+  --output outputs/figs/whatif/election_timeout-1x-spurious-v2.json
+
+/home/ubuntu/.cache/powder/venv/bin/python scripts/figs/render.py election \
+  outputs/figs/whatif/election_timeout-1x-spurious-v2.json
+```
+
+### D. Inspect and report before treating results as final
+
+- Separate panels: combined availability for the two stall rates (failure-only baseline in gray), and
+  failure/spurious elections per RSM-day. Use a log x-axis labeled in ms/s.
+- Export JSON, CSV, PNG and SVG under the new `election_timeout-1x-spurious-v2` stem. Preserve existing
+  `election_timeout.*` until the revised results have been inspected.
+- Show conditional MC uncertainty, distinguish the assumed rates, and mark the sub-vote-RTT region.
+- Do not draw a fabricated positive floor for zero spurious events on a log scale.
+- Inspect the rendered figure for overlap/labels and compare the table against the equations.
+- Report any apparent optimum as **model-conditional**, especially near the shortest plausible election time.
+- Update this plan with the observed runtime, exact command/provenance, tests and limitations. Commit only the
+  study's code/tests/plan/results after validation, using the repository's required author. Do not push.
+
+## 7. Read-only evidence review: findings and limits
+
+**No inspected source measures an AWS/TiKV residual-stall rate of 1/day or 1/hour, a 50 ms lower bound,
+or a Pareto shape of 1.5.** Those remain explicit sensitivity assumptions, not empirically narrowed rates.
+The following sources motivate the mechanisms and measurement plan, not the numerical parameters.
+
+| Evidence | What it supports | What it does not establish |
+|---|---|---|
+| [etcd operational FAQ](https://etcd.io/docs/v3.6/faq/#what-does-the-etcd-warning-failed-to-send-out-heartbeat-on-time-mean) | Delayed heartbeats / spurious elections from CPU, disk or network problems | Stall-arrival rate per leader-hour or a duration law |
+| [TiKV alert rules](https://docs.pingcap.com/tidb/stable/alert-rules/) | Blocked Raftstore ready/tick processing and Raft I/O can accompany leader drops | That every WAL/fsync stall suppresses heartbeat processing, or a production frequency |
+| [TiKV v8.5 configuration](https://docs.pingcap.com/tidb/v8.5/tikv-configuration-file/) | Default heartbeat cadence is 2 s; actual timing configuration matters | Observability of a 50 ms component pause from normal heartbeat spacing alone |
+| [Azure maintenance documentation](https://learn.microsoft.com/en-us/azure/virtual-machines/maintenance-and-updates#maintenance-that-doesnt-require-a-reboot), existing `azure-vm-docs#pause-18mo` source, V | Qualified provider descriptions of maintenance/live-migration pauses | AWS rates, all-cause scheduler/network tails, or an event-count/exposure dataset |
+| [Ford OSDI'10](https://www.usenix.org/legacy/event/osdi10/tech/full_papers/Ford.pdf), existing `ford10` source records, V | Node restart/reboot duration and rate heterogeneity; some events are short | Live-leader scheduling/WAL/transport pause frequencies or the proposed Pareto shape |
+| [Huang et al., Gray Failure, HotOS'17](https://www.microsoft.com/en-us/research/wp-content/uploads/2017/06/paper-1.pdf), external primary case study | Partial/path-specific failures can evade generic health signals | A transferable per-leader stall-arrival rate |
+
+### Canonical overlap correction
+
+The old design at `docs/plans/exec-01-canonical-failure-data.md:459,537` described folding long pauses into
+transients. Its later progress note at **line 895** says the cloud-specific profile, including the Azure pause
+bound, was removed on 2026-10-27. `docs/plans/exec-01b-machine-catalogue.md:58` confirms the pause source is
+not used. `data/fault_library/scenarios/az-aware@v3.json` lists both full-Ford and ge15min variants.
+Thus a blanket "all pauses above 10 s are already in MC" claim would be wrong.
+
+The proposed correction is the fixed **cause-based residual event class** in Section 3, not a timeout-dependent
+cutoff or a claim that all short transients are absent. Separate natural-arrival calibration from controlled
+injection: injection can test the response to a known stall, but cannot estimate how often nature produces it.
+
+For one successful change at most per episode, the measured rate is approximately
+`24 * lambda_per_h * P(actual leader change | episode, T)` per leader-day. If one episode causes repeated
+campaigns, use its expected campaign count instead. Timer phase, continued AppendEntries resets, pre-vote and
+quorum reachability all matter: actual leader-change probability is not automatically `P(D > T)`.
+Keep term increments, campaigns, successful leader changes and client-visible unavailable time separate.
+
+## 8. Approval checklist
+
+- [x] Inspect existing code, result provenance and fixed placement snapshot.
+- [x] Write the exact proposed model, grid, commands, stages and compute limits.
+- [x] Finish read-only source/pause-overlap notes; correct the unjustified 10 s-cutoff premise in this plan.
+- [x] **User approves the model/metric, the two rate assumptions and execution scope** (2026-11-17: Pareto is fine for now; proceed).
+- [x] Finalize code and add/run tests; build release binary.
+- [x] Run and inspect the bounded smoke/timing check.
+- [x] Run the bounded 500k-run sweep.
+- [x] Inspect figure/table and document findings; results committed with this record; no push.
+
+## 9. Subsequent discussion: duration law and compute authorization (2026-11-17)
+
+### Duration-law discussion, followed by approval
+
+The user questioned the Pareto choice and noted lognormal network latency. Clarification:
+
+- The original proposal uses a Poisson **arrival** process, hence exponential time between stall onsets.
+- Pareto describes **stall duration**, not time between stalls. It was an inherited sensitivity assumption,
+  not an evidence-based fit. Its power-law tail can materially shape the availability curve.
+- Raw network/RPC latency and gaps between **follower-processed timer-resetting messages** are different
+  observations. The latter combine scheduling, network and receiver-processing delays and their correlations.
+- Prefer an empirical duration/gap distribution. If data are insufficient, the current recommendation is an
+  explicitly assumed **lognormal** duration law, with its median and a tail percentile (e.g. p99) specified
+  for review and held fixed across the two stall-arrival rates. Neither that law nor numerical parameters
+  have been approved or calibrated. Poisson arrivals also remain an assumption, not evidence of no burstiness.
+
+The user subsequently accepted **Pareto for the time being and authorized proceeding**. Thus the approved
+baseline remains Pareto(50 ms, 1.5), unbounded, with both rates sharing that duration law. Lognormal/empirical
+calibration is future work, not an additional sweep. The caveats about the unsupported tail remain.
+
+### Larger compute VM authorized, not launched
+
+The user explicitly authorized a **32-core VM** to accelerate the eventual sweep. Record that authorization;
+there is no need to ask again whether a larger compute VM is permissible. Select and document the exact
+instance/price and cleanup bounds as part of the final execution details. This changes the earlier local-only
+compute restriction; it does not authorize additional experiment dimensions or a TiDB deployment. The later
+acceptance of Pareto resolves the duration-law gate for this what-if, but does not make it empirically calibrated.
+
+## 10. Execution record
+
+### Preflight (2026-11-17)
+
+- `cargo build --release --manifest-path rust/Cargo.toml`: passed.
+- Local tests: **63 passed**, including 44 focused cases (42 analytic/CLI/data tests and 2 renderer round trips)
+  plus 19 neighboring MC/election regressions. Command:
+  `python -m pytest -q tests/test_figs_election_timeout.py tests/test_raft_markov_election_rate.py tests/test_mc_episodes.py tests/test_mc_joint.py tests/test_mc_candidate_scoring.py`.
+- `bash -n infra/cpu/election_timeout.sh` and `git diff --check`: passed.
+- Bounded smoke: 60,000 MC runs completed in about **3 s**; JSON/CSV and PNG/SVG generated and inspected.
+  Smoke files use the `election_timeout-1x-spurious-smoke` stem and are not publishable estimates.
+- Initial rendering failed because Matplotlib 3.9.4's path copying recurses under Python 3.14. Upgrading the local
+  plotting environment to **Matplotlib 3.10.8** resolved it. No model changes were made for this environment fix.
+- Blue/orange palette validated against the white paper-figure surface; separate markers/line styles and CSV
+  provide non-color identity/value channels.
+- At the preflight checkpoint, the cloud sweep had not launched. Source commit, exact command, binary/input
+  checksums and environment are retained under `outputs/figs/whatif/election-timeout-v2-logs/`.
+
+### Full sweep and cleanup (completed 2026-11-18 UTC)
+
+- Runner: `bash infra/cpu/election_timeout.sh`; committed source snapshot **`0df7486937f0906b2581625de6843915737ece06`**.
+- VM: c7i.8xlarge, **32 vCPUs**, 64 GiB, us-west-2d. Sweep started 2026-11-17 23:55:43 UTC.
+- **140 placement/timeout estimates x 500,000 = 70,000,000 runs**, each with a 24 h horizon.
+  Both rate scenarios reuse these estimates. Sweep elapsed time: **303.796 s** (about 5.1 minutes).
+- Remote focused tests: **42 passed, 2 skipped**. Only the two renderer cases skipped because Matplotlib was
+  intentionally not installed on the compute VM; both renderer cases passed locally within the 63-test suite.
+- Runtime: Python 3.12.3, NumPy 2.3.5, SciPy 1.16.3, PyYAML 6.0.3; Rust 1.100.0, locked Cargo dependencies.
+- Output assertions passed; local post-fetch script/catalogue/placement SHA-256 checks matched the recorded inputs.
+  PNG/SVG rendered locally with Matplotlib 3.10.8 and visually inspected.
+- VM launched 23:53:59 UTC; termination requested 00:00:50 UTC (about 6 min 51 s after launch).
+  At the quoted $1.428/hour, that interval is **about $0.16 of compute**, not a billing receipt; storage,
+  public IPv4 and any transfer are additional. No running resources were left while awaiting user review.
+- Independent verification at **2026-11-18 00:02:37 UTC** confirmed the instance **terminated**, and **zero**
+  live instances, VPCs, subnets, route tables, internet gateways, security groups, key pairs, ENIs or volumes
+  with this run's Handle. Other handles were not touched. Evidence: `election-timeout-v2-logs/cleanup-verification.json`.
+
+### Results: protocol time availability
+
+All nines below are **mean-RSM protocol time availability**, not 5-second request-deadline success.
+Stalls count even when they end before triggering an election. The same assumed, unbounded Pareto duration
+law (minimum 50 ms, alpha 1.5) is used at both arrival rates.
+
+| Timeout | Failure-only nines | Low: 1 stall/leader-day | High: 1 stall/leader-hour | Low downtime s/day | High downtime s/day |
+|---|---:|---:|---:|---:|---:|
+| 5 ms (idealized) | 7.284 | 5.887 | 4.524 | 0.1120 | 2.5845 |
+| 10 ms (idealized) | 7.273 | 5.859 | 4.495 | 0.1196 | 2.7646 |
+| 20 ms (idealized) | 7.252 | 5.807 | 4.442 | 0.1348 | 3.1248 |
+| 50 ms (idealized) | 7.193 | 5.818 | 4.456 | 0.1313 | 3.0231 |
+| 100 ms (vote-RTT boundary) | 7.111 | 5.862 | 4.506 | 0.1188 | 2.6978 |
+| 200 ms | 6.982 | 5.840 | 4.491 | 0.1249 | 2.7906 |
+| 500 ms | 6.734 | 5.785 | 4.455 | 0.1416 | 3.0316 |
+| 1 s | 6.497 | 5.733 | 4.432 | 0.1597 | 3.1986 |
+| 2 s | 6.232 | 5.663 | 4.413 | 0.1878 | 3.3418 |
+| 5 s | 5.857 | 5.518 | 4.390 | 0.2619 | 3.5226 |
+| 10 s | 5.564 | 5.357 | 4.369 | 0.3800 | 3.6956 |
+| 20 s | 5.267 | 5.149 | 4.338 | 0.6130 | 3.9678 |
+| 30 s | 5.092 | 5.010 | 4.311 | 0.8451 | 4.2173 |
+| 60 s | 4.793 | 4.749 | 4.243 | 1.5398 | 4.9347 |
+
+At 10 s the conditional 95% MC intervals are **[5.3527, 5.3609]** nines (low) and **[4.3684, 4.3692]**
+(high). They do not include uncertainty in the stall law/rate, vote RTT, or approximation. The JSON/CSV retains
+all unrounded estimates, intervals, component contributions and per-placement values.
+
+Interpretation:
+
+- Adding the stall process materially lowers availability relative to failure-only MC. At 10 s, low/high
+  stalls give approximately **0.38 / 3.70 seconds of downtime per RSM-day**.
+- Failure-driven elections stay near **0.01544/RSM-day** across the grid. At 5 ms every modeled stall triggers
+  an election (1/day or 24/day); at 10 s the modeled stall-driven rates fall to **0.000207 / 0.004971 per day**.
+  Fewer elections do not remove the downtime from the original stalls themselves.
+- The independent-heartbeat-loss approximation contributes at most **2.765e-47 elections/RSM-day** under
+  these assumptions. That says nothing about correlated loss, retransmission bursts or ordinary WAN jitter.
+- The sampled maximum is at 5 ms, **inside the explicitly idealized sub-vote-RTT region**. The small short-T
+  non-monotonicity depends on the assumed 50 ms duration floor and fixed vote penalty. This is **not evidence
+  for deploying a 5 ms timeout**, or a validated production optimum. The one-round model cannot establish that.
+- No empirical calibration or extra lognormal sweep was performed. The numerical separation is a sensitivity
+  result under the user's temporarily accepted Pareto model, not a measurement of typical/noisy AWS behavior.
+
+### Result files
+
+- `outputs/figs/whatif/election_timeout-1x-spurious-v2.{json,csv,png,svg}` — full revised study.
+- `outputs/figs/whatif/election_timeout-1x-spurious-v2-run.json` — source commit, runtime and exact command.
+- `outputs/figs/whatif/election-timeout-v2-logs/` — command, binary/input checksums, pinned environment, sweep
+  log, VM identity and independent cleanup verification. Setup/provisioning logs remain local; no license was copied.
+- Original `outputs/figs/whatif/election_timeout.*` preserved as the legacy result. The script and renderer's
+  default now select the explicit `election_timeout-1x-spurious-v2` stem, so new results are not confused with it.
+- Final local verification after fetching: **63 tests passed again**; all **28 CSV rows** matched the JSON's
+  numeric values and the availability-to-downtime conversion. No additional MC experiments were needed.
+
+## 11. Follow-up: explicit pre-vote round missing from recovery timing (2026-11-18)
+
+The user correctly flagged that normal TiKV failure elections pre-vote before real voting. Verified against the
+pinned TiKV v8.5.8 configuration and raft-rs revision `ad13f3d90780f53aea2488c6a4b76c0d334bf136`: a successful
+pre-vote quorum immediately starts the real-vote phase, without a second full randomized timeout. The phases
+are sequential quorum response rounds. A first successful commit additionally involves replication/persistence.
+
+The completed v2 figure uses **one fixed 100 ms vote-round term**, not a measured pre-vote-plus-vote distribution.
+Its analytic loss filter assumes pre-vote, but the recovery clock does not separately account for the pre-vote
+round. Treat this as a known timing-model limitation; do not describe v2 as calibrated, pre-vote-aware election
+recovery. No values have been silently replaced or rerun. The user authorized VMs for actual latency testing;
+the proposed bounded private-path measurement and its limits are in
+`docs/plans/figs-03-aws-raft-latency-calibration.md`. Network RTT alone will not measure vote persistence,
+quorum-specific delays, split votes or the time to first successful commit. The user subsequently replaced
+the RTT-only proposal with actual TiKV leader-isolation trials: 1 s timeout, 3,000 samples each for RF3/RF5/RF7,
+in parallel across three Regions. The current experiment proposal is
+`docs/plans/figs-04-tikv-election-calibration.md`; no calibration VMs have launched.

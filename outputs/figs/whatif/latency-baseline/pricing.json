@@ -1,0 +1,35 @@
+{
+  "queried_utc": "2026-11-18T00:42:28.263873+00:00",
+  "quotes": [
+    {
+      "region": "us-east-1",
+      "type": "i4i.2xlarge",
+      "usd_per_hour": 0.686,
+      "sku": "KVFV3BR7NJPPKCQA",
+      "effective_date": "2026-11-01T00:00:00Z"
+    },
+    {
+      "region": "us-east-2",
+      "type": "i4i.2xlarge",
+      "usd_per_hour": 0.686,
+      "sku": "8ESS9QXCJT48TMPH",
+      "effective_date": "2026-11-01T00:00:00Z"
+    },
+    {
+      "region": "us-west-1",
+      "type": "i4i.2xlarge",
+      "usd_per_hour": 0.757,
+      "sku": "RGXAVMBGTG4XXM6X",
+      "effective_date": "2026-11-01T00:00:00Z"
+    },
+    {
+      "region": "us-west-2",
+      "type": "i4i.2xlarge",
+      "usd_per_hour": 0.686,
+      "sku": "GQ79SD74PFSDYPB6",
+      "effective_date": "2026-11-01T00:00:00Z"
+    }
+  ],
+  "four_vm_usd_per_hour": 2.8150000000000004,
+  "note": "Read-only quotes; no instances launched."
+}

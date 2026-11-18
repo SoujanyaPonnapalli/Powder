@@ -1,29 +1,30 @@
-"""What-if: Raft election timeout (availability) and elections per day under a network/stall model.
+"""Raft election-timeout what-if: 1x faults and two additional residual-stall rates.
 
-    python scripts/figs/election_timeout.py [--timeouts-s 1 2 5 10 20 30 60] [--runs 500000] [--horizon-h 24]
+    python scripts/figs/election_timeout.py [--runs 500000] [--horizon-h 24]
+    python scripts/figs/render.py election
 
-1. Availability (Rust MC). Election downtime after a leader failure = Uniform(T, 2T) (Raft's randomized election
-   timeout) + one vote round (0.1 s, ~US cross-region RTT). Same deployments, seeds and node replacement (600 s)
-   for every T (common random numbers). Deployments: 1x and 30x rho1 at the 50% budget (saved placements).
-   Failure-driven elections per day come from the MC's election counter.
+The default sweep is 5 ms--60 s. Rust MC supplies failure-only protocol time
+availability for a fixed deployment. An independent analytic overlay adds
+leader-local stalls and an independent-heartbeat-loss approximation. BOTH stall
+scenarios enter the main availability calculation; every unavailable second is
+counted, without applying a request deadline to just one source of downtime.
 
-2. Spurious elections (analytic; parameters are ASSUMPTIONS, swept over three scenarios, not sourced numbers).
-   TiKV defaults: heartbeat every T/5, pre-vote + check-quorum on, so one slow follower link cannot depose the
-   leader. A spurious election needs the leader cut off from a majority for longer than a follower's randomized
-   timeout U ~ Uniform(T, 2T):
-   * leader-side stalls (GC pauses, disk/NIC stalls, brownouts): Poisson rate r per node, duration
-     D ~ Pareto(x_m, alpha); spurious rate = r * E_U[P(D > U)].
-   * independent heartbeat loss p per message: a majority of follower links each lose ceil(U/h) consecutive
-     heartbeats: rate ~ (1/h) * C(n-1, q) * (p^k)^q (negligible; reported for completeness).
-   A stall blocks the RSM for L = min(D, U + vote). With exec #7's client policy (every request has a 5 s SLO), a
-   request arriving during the stall fails only if it would wait longer than the SLO, so the stall contributes
-   max(0, L - SLO) of unavailability: r * E[max(0, L - SLO)], added to the MC unavailability as an independent term.
-   (Election downtime in the MC is counted in full; with T >= 5 s nearly all of it is beyond the SLO anyway.)
+Stall rates and duration shape are sensitivity ASSUMPTIONS, not measurements.
+For D ~ Pareto(x_m, alpha) and effective follower timeout U ~ Uniform(T, 2T),
+a stall blocks service for D if D <= U, otherwise U + vote_s. An already-started
+election must finish even if the old leader resumes sooner. The default duration
+law is unbounded; --stall-max-s optionally conditions D below an explicit limit.
+The overlay represents additional non-crash processing/transport stalls, NOT
+baseline restart/reboot, maintenance or regional-failure episodes. No canonical
+10 s pause cutoff is assumed. See docs/plans/figs-02-raft-election-spurious.md for
+calibration, independence assumptions and the limits of the single-round model.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import math
 import os
@@ -39,97 +40,280 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as K  # noqa: E402
 
 VOTE_S = 0.1
-SLO_S = 5.0
-SCENARIOS = {  # assumed leader-side stall processes (per node): rate per hour, Pareto x_m (s), alpha
-    "calm": {"rate_per_h": 1 / 24, "x_m": 0.05, "alpha": 2.0},
-    "typical": {"rate_per_h": 1.0, "x_m": 0.05, "alpha": 1.5},
-    "noisy": {"rate_per_h": 10.0, "x_m": 0.1, "alpha": 1.2},
-}
-DEPLOYMENTS = {"1x": ("outputs/figs/deployments/rows/x1-rho1.json", "0.5"),
-               "30x": ("outputs/figs/deployments/rows/x30-rho1.json", "0.5")}
+DEFAULT_TIMEOUTS_S = (0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60)
+DEFAULT_STALL_RATES_PER_H = (1 / 24, 1.0)
+DEFAULT_ROW = K.ROOT / "outputs/figs/deployments/rows/x1-rho1.json"
+DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
 
 
-def pareto_sf(x, x_m, alpha):
+def pareto_sf(x, x_m, alpha, max_s=None):
+    """P(D > x), optionally conditioned on D < max_s (not capped at max_s)."""
     x = np.asarray(x, dtype=float)
-    return np.where(x <= x_m, 1.0, (x_m / np.maximum(x, 1e-300)) ** alpha)
+    sf = np.where(x <= x_m, 1.0, (x_m / np.maximum(x, x_m)) ** alpha)
+    if max_s is not None:
+        tail = (x_m / max_s) ** alpha
+        sf = np.where(x >= max_s, 0.0, np.maximum(0.0, sf - tail) / (1 - tail))
+    return sf
 
 
-def pareto_mean_min(c, x_m, alpha):
-    """E[min(D, c)] for D ~ Pareto(x_m, alpha)."""
+def pareto_mean_min(c, x_m, alpha, max_s=None):
+    """E[min(D, c)] for the same (optionally conditional) Pareto as pareto_sf."""
     c = np.asarray(c, dtype=float)
-    below = c  # c <= x_m: D >= x_m >= c
+    if max_s is not None:
+        c = np.minimum(c, max_s)
     if math.isclose(alpha, 1.0):
         above = x_m + x_m * np.log(np.maximum(c, x_m) / x_m)
     else:
         above = x_m + x_m ** alpha * (np.maximum(c, x_m) ** (1 - alpha) - x_m ** (1 - alpha)) / (1 - alpha)
-    return np.where(c <= x_m, below, above)
+    mean = np.where(c <= x_m, c, above)
+    if max_s is not None:
+        tail = (x_m / max_s) ** alpha
+        mean = (mean - tail * c) / (1 - tail)
+    return mean
 
 
-def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int = 2001) -> dict:
-    """Spurious elections/day and stall unavailability for one RSM of n replicas at election timeout T."""
-    u = np.linspace(T, 2 * T, grid)                     # follower's randomized timeout
-    r = scen["rate_per_h"] / 3600.0
-    spurious = r * float(np.mean(pareto_sf(u, scen["x_m"], scen["alpha"]))) * 86400
-    blocked = pareto_mean_min(u + VOTE_S, scen["x_m"], scen["alpha"])            # E[min(D, U + v)]
-    within_slo = pareto_mean_min(np.minimum(u + VOTE_S, SLO_S), scen["x_m"], scen["alpha"])
-    stall_unavail = r * float(np.mean(blocked - within_slo))                    # E[max(0, L - SLO)]
-    h = T / 5.0
-    q = n // 2                                           # followers that must miss (leader + q = majority)
-    k = math.ceil(T / h)
-    loss = (1 / h) * math.comb(n - 1, q) * (p_loss ** k) ** q * 86400
-    return {"spurious_per_day": spurious, "loss_spurious_per_day": loss, "stall_unavailability": stall_unavail}
+def _uniform_mean(values):
+    """Trapezoidal mean on a uniform grid (no endpoint over-weighting)."""
+    return float(np.mean((values[:-1] + values[1:]) * 0.5))
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--timeouts-s", type=float, nargs="+", default=[1, 2, 5, 10, 20, 30, 60])
+def loss_elections_per_s(T: float, n: int, p_loss: float) -> float:
+    """Rare independent-heartbeat-loss approximation, not a burst-loss model.
+
+    With pre-vote/check-quorum, a lone isolated follower cannot depose the leader:
+    a majority of all voters must miss heartbeats. For heartbeat h = T/5 and
+    U ~ Uniform(T, 2T), ceil(U/h) is uniformly 6..10, except measure-zero endpoints.
+    Sum the binomial majority-loss probability, then allow one attempt per h.
+    Overlapping missed-heartbeat windows make this an approximate event-rate bound.
+    """
+    majority = n // 2 + 1
+    prob = 0.0
+    for k in range(6, 11):
+        link_loss = p_loss ** k
+        prob += sum(math.comb(n - 1, j) * link_loss ** j * (1 - link_loss) ** (n - 1 - j)
+                    for j in range(majority, n)) / 5
+    return prob * 5 / T
+
+
+def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int = 2001,
+                  vote_s: float = VOTE_S) -> dict:
+    """Additional stall/loss downtime and elections for one otherwise healthy RSM.
+
+    Poisson interval coverage gives A_overlay = exp(-rate * E[blocked]). Combining
+    that with MC assumes independence and a stationary residual-stall process;
+    this is an analytic overlay, not a joint packet-level simulation.
+    """
+    if not math.isfinite(T) or T <= 0 or n < 3 or grid < 2:
+        raise ValueError("require a positive finite timeout, at least 3 replicas and grid >= 2")
+    if not math.isfinite(vote_s) or vote_s < 0 or not 0 <= p_loss <= 1:
+        raise ValueError("require a finite nonnegative vote duration and packet loss in [0, 1]")
+    rate, x_m, alpha = (float(scen[k]) for k in ("rate_per_h", "x_m", "alpha"))
+    max_s = scen.get("max_s")
+    if not all(math.isfinite(x) for x in (rate, x_m, alpha)) or rate < 0 or x_m <= 0 or alpha <= 0:
+        raise ValueError("require a finite nonnegative stall rate and positive finite Pareto parameters")
+    if max_s is not None and (not math.isfinite(max_s) or max_s <= x_m):
+        raise ValueError("stall max_s must be finite and greater than x_m")
+
+    u = np.linspace(T, 2 * T, grid)
+    exceedance = _uniform_mean(pareto_sf(u, x_m, alpha, max_s))
+    pre_vote_blocked = _uniform_mean(pareto_mean_min(u, x_m, alpha, max_s))
+    blocked = pre_vote_blocked + vote_s * exceedance
+    rate_s = rate / 3600
+    loss_rate_s = loss_elections_per_s(T, n, p_loss)
+    stall_load = rate_s * blocked
+    loss_load = loss_rate_s * vote_s
+    return {
+        "spurious_per_day": rate_s * exceedance * K.DAY_S,
+        "loss_spurious_per_day": loss_rate_s * K.DAY_S,
+        "timeout_exceedance_probability": exceedance,
+        "mean_blocked_s_per_stall": blocked,
+        "mean_vote_s_per_stall": vote_s * exceedance,
+        "stall_unavailability": -math.expm1(-stall_load),
+        "loss_unavailability": -math.expm1(-loss_load),
+        "spurious_unavailability": -math.expm1(-stall_load - loss_load),
+        "uptime_factor": math.exp(-stall_load - loss_load),
+    }
+
+
+def availability_summary(mean: float, se: float) -> dict:
+    """Conditional normal-approximation MC CI; None denotes unbounded nines."""
+    mean = min(1.0, max(0.0, mean))
+    lo, hi = max(mean - 1.96 * se, 0.0), min(mean + 1.96 * se, 1.0)
+
+    def nines(a):
+        return K.nines(a) if a < 1 else None
+
+    return {"mean_availability": mean, "downtime_s_per_day": (1 - mean) * K.DAY_S,
+            "se": se, "nines": nines(mean),
+            "availability_ci95": [lo, hi], "nines_ci95": [nines(lo), nines(hi)]}
+
+
+def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *, horizon_h: float,
+                      vote_s: float = VOTE_S, p_loss: float = 1e-3) -> dict:
+    """Weight repeated placements, applying each placement's overlay before averaging.
+
+    Repeated placements share an MC estimate, so their SE coefficient is their
+    multiplicity (not its square root). Overlay uncertainty is NOT in these CIs.
+    """
+    n_rsm = sum(counts.values())
+    mean = sum(c * stats[(T, p)].mean for p, c in counts.items()) / n_rsm
+    se = math.sqrt(sum((c * stats[(T, p)].se) ** 2 for p, c in counts.items())) / n_rsm
+    elections = sum(c * stats[(T, p)].elections_mean for p, c in counts.items()) / n_rsm * 24 / horizon_h
+    network = {}
+    for name, scenario in scenarios.items():
+        per = [(c, stats[(T, p)], network_model(T, len(p), scenario, p_loss=p_loss, vote_s=vote_s))
+               for p, c in counts.items()]
+        diagnostics = {key: sum(c * model[key] for c, _, model in per) / n_rsm for key in per[0][2]}
+        combined = sum(c * st.mean * model["uptime_factor"] for c, st, model in per) / n_rsm
+        combined_se = math.sqrt(sum((c * st.se * model["uptime_factor"]) ** 2 for c, st, model in per)) / n_rsm
+        network[name] = {
+            **diagnostics, **availability_summary(combined, combined_se),
+            "total_elections_per_rsm_day": elections + diagnostics["spurious_per_day"]
+            + diagnostics["loss_spurious_per_day"],
+        }
+    return {"timeout_s": T, "below_vote_round": T <= vote_s,
+            "failure_only": availability_summary(mean, se), "failure_elections_per_rsm_day": elections,
+            "network": network}
+
+
+def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
+    fields = ["timeout_s", "scenario", "stall_rate_per_h", "failure_only_availability", "failure_only_nines",
+              "mean_availability", "downtime_s_per_day", "se", "nines", "nines_ci95_low", "nines_ci95_high", "stall_unavailability",
+              "loss_unavailability", "failure_elections_per_rsm_day", "spurious_per_day", "loss_spurious_per_day",
+              "total_elections_per_rsm_day", "below_vote_round"]
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            for name, scenario in scenarios.items():
+                model = row["network"][name]
+                writer.writerow({
+                    "timeout_s": row["timeout_s"], "scenario": name, "stall_rate_per_h": scenario["rate_per_h"],
+                    "failure_only_availability": row["failure_only"]["mean_availability"],
+                    "failure_only_nines": row["failure_only"]["nines"],
+                    **{k: model[k] for k in ("mean_availability", "downtime_s_per_day", "se", "nines", "stall_unavailability",
+                                            "loss_unavailability", "spurious_per_day", "loss_spurious_per_day",
+                                            "total_elections_per_rsm_day")},
+                    "nines_ci95_low": model["nines_ci95"][0], "nines_ci95_high": model["nines_ci95"][1],
+                    "failure_elections_per_rsm_day": row["failure_elections_per_rsm_day"],
+                    "below_vote_round": row["below_vote_round"],
+                })
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--row", type=Path, default=DEFAULT_ROW, help="saved 1x fleet deployment")
+    ap.add_argument("--budget", default="0.5")
+    ap.add_argument("--timeouts-s", type=float, nargs="+", default=list(DEFAULT_TIMEOUTS_S))
+    ap.add_argument("--stall-rates-per-h", type=float, nargs=2, default=list(DEFAULT_STALL_RATES_PER_H),
+                    metavar=("LOW", "HIGH"), help="two additional residual-stall arrival rates, not election rates")
+    ap.add_argument("--stall-min-s", type=float, default=0.05)
+    ap.add_argument("--stall-max-s", type=float, default=None,
+                    help="optional conditional duration cutoff; default unbounded (no canonical 10 s cutoff)")
+    ap.add_argument("--stall-alpha", type=float, default=1.5)
+    ap.add_argument("--vote-round-s", type=float, default=VOTE_S)
+    ap.add_argument("--packet-loss", type=float, default=1e-3, help="independent per-heartbeat loss assumption")
     ap.add_argument("--runs", type=int, default=500_000)
     ap.add_argument("--horizon-h", type=float, default=24.0)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
-    ap.add_argument("--output", default=str(K.ROOT / "outputs/figs/whatif/election_timeout.json"))
-    a = ap.parse_args()
+    ap.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    a = ap.parse_args(argv)
+    if a.runs < 2 or a.threads < 1 or not math.isfinite(a.horizon_h) or a.horizon_h <= 0:
+        ap.error("require runs >= 2, threads >= 1 and a positive finite horizon")
+    if not all(math.isfinite(t) and t > 0 for t in a.timeouts_s) or len(set(a.timeouts_s)) != len(a.timeouts_s):
+        ap.error("timeouts must be distinct, finite and positive")
+    a.timeouts_s.sort()
+    low, high = a.stall_rates_per_h
+    if not math.isfinite(low) or not math.isfinite(high) or not 0 <= low < high:
+        ap.error("stall rates must be finite and satisfy 0 <= LOW < HIGH")
+    scenario = {"rate_per_h": high, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
+    try:
+        network_model(a.timeouts_s[0], 3, scenario, p_loss=a.packet_loss, vote_s=a.vote_round_s)
+    except ValueError as e:
+        ap.error(str(e))
+    return a
+
+
+def main(argv=None) -> int:
+    a = parse_args(argv)
     t0 = time.time()
-    out = {"timeouts_s": a.timeouts_s, "runs": a.runs, "horizon_h": a.horizon_h, "vote_round_s": VOTE_S, "client_slo_s": SLO_S,
-           "election_model": "Uniform(T, 2T) + vote round", "scenarios": SCENARIOS,
-           "scenario_note": "stall parameters are assumptions, not library-sourced measurements",
-           "deployments": {}}
-    for tag, (path, budget) in DEPLOYMENTS.items():
-        row = K.load_row(K.ROOT / path)
-        scale, price = float(row["rate_scale"]), row["price"]
-        dep = K.deployment(row, budget)
-        counts = Counter(dep)
-        by = K.machines(scale, price)
-        jobs = [(T, p) for T in a.timeouts_s for p in counts]
+    scenarios = {name: {"rate_per_h": rate, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
+                 for name, rate in zip(("low", "high"), a.stall_rates_per_h)}
+    row = K.load_row(a.row)
+    scale, price = float(row["rate_scale"]), row["price"]
+    if scale != 1.0:
+        raise ValueError("this study holds fault rates at 1x; supply a saved 1x deployment")
+    dep = K.deployment(row, a.budget)
+    if not dep:
+        raise ValueError("deployment has no placements")
+    counts = Counter(dep)
+    by = K.machines(scale, price)
+    print(f"[1x] {len(dep)} RSMs, {len(counts)} unique placements, {len(a.timeouts_s)} timeouts; "
+          f"extra stalls {a.stall_rates_per_h} per leader-hour (ASSUMED)", flush=True)
+    if min(a.timeouts_s) <= a.vote_round_s:
+        print(f"WARNING: T <= {a.vote_round_s:g}s is idealized: election retries/ordinary RTT delays are not modeled.",
+              flush=True)
+    jobs = [(T, p) for T in a.timeouts_s for p in counts]
 
-        def run(job):
-            T, p = job
-            return job, K.mc_stats([by[m].node_config for m in p], timeout_s=600, horizon_s=a.horizon_h * 3600,
-                                   runs=a.runs, seed=K.placement_seed(p), proto=K.protocol(T, VOTE_S))
+    def run(job):
+        T, p = job
+        return job, K.mc_stats([by[m].node_config for m in p], timeout_s=600, horizon_s=a.horizon_h * 3600,
+                               runs=a.runs, seed=K.placement_seed(p), proto=K.protocol(T, a.vote_round_s))
 
-        with ThreadPoolExecutor(a.threads) as pool:
-            stats = dict(pool.map(run, jobs))
-        n_rsm = len(dep)
-        rows = []
-        for T in a.timeouts_s:
-            mean = sum(c * stats[(T, p)].mean for p, c in counts.items()) / n_rsm
-            se = math.sqrt(sum((c * stats[(T, p)].se) ** 2 for p, c in counts.items())) / n_rsm
-            el = sum(c * stats[(T, p)].elections_mean for p, c in counts.items()) / n_rsm * 24 / a.horizon_h
-            net = {name: {k: sum(c * network_model(T, len(p), sc)[k] for p, c in counts.items()) / n_rsm
-                          for k in ("spurious_per_day", "loss_spurious_per_day", "stall_unavailability")}
-                   for name, sc in SCENARIOS.items()}
-            lo, hi = max(mean - 1.96 * se, 0.0), min(mean + 1.96 * se, 1 - 1e-15)
-            rows.append({"timeout_s": T, "mean_availability": mean, "se": se, "nines": K.nines(mean),
-                         "nines_ci95": [K.nines(lo), K.nines(hi)], "failure_elections_per_rsm_day": el,
-                         "network": {name: {**v, "nines_with_stalls": K.nines(mean - v["stall_unavailability"])}
-                                     for name, v in net.items()}})
-            print(f"[{tag}] T={T:g}s: {rows[-1]['nines']:.3f} nines, {el:.4f} failure elections/RSM/day; spurious/day "
-                  + ", ".join(f"{k} {v['spurious_per_day']:.3g}" for k, v in net.items()), flush=True)
-        out["deployments"][tag] = {"row": path, "budget": budget, "rate_scale": scale, "price": price,
-                                   "rf_counts": row["new_ilp"][budget].get("rf_counts"), "unique_placements": len(counts),
-                                   "results": rows}
-    out["seconds"] = time.time() - t0
-    Path(a.output).write_text(json.dumps(out, indent=1) + "\n")
-    print(f"wrote {a.output}")
+    stats = {}
+    with ThreadPoolExecutor(a.threads) as pool:
+        for i, (job, st) in enumerate(pool.map(run, jobs), 1):
+            stats[job] = st
+            if i % len(counts) == 0:
+                print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
+    rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h,
+                              vote_s=a.vote_round_s, p_loss=a.packet_loss) for T in a.timeouts_s]
+    for r in rows:
+        values = []
+        for name, model in r["network"].items():
+            nines = "unbounded" if model["nines"] is None else f"{model['nines']:.3f}"
+            values.append(f"{name} {nines} nines, {model['spurious_per_day']:.4g} stall elections/day")
+        print(f"[1x] T={r['timeout_s']:g}s: {', '.join(values)}", flush=True)
+    out = {
+        "schema_version": 2, "timeouts_s": a.timeouts_s, "runs": a.runs, "horizon_h": a.horizon_h,
+        "scenario_id": K.SCENARIO, "catalogue": K.CATALOGUE,
+        "catalogue_sha256": hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
+        "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "vote_round_s": a.vote_round_s, "client_slo_s": 0.0, "packet_loss_probability": a.packet_loss,
+        "availability_metric": "protocol time availability; every unavailable second counted for failures and stalls",
+        "election_model": "effective timeout Uniform(T, 2T), then one successful vote round",
+        "stall_model": "D if D <= U, otherwise U + vote; Pareto (optionally conditioned on D < max_s)",
+        "arrival_model": "Poisson stall onsets; exponential inter-arrival times; rate per otherwise healthy leader",
+        "composition": "per-placement A_MC * exp(-stall_rate * E[blocked] - loss_election_rate * vote_round)",
+        "scenarios": scenarios,
+        "scenario_note": "stall rates, tail shape, vote RTT and packet loss are sensitivity assumptions, not measurements",
+        "ci_note": "95% normal MC intervals conditional on fixed overlay parameters; exclude stall-model uncertainty",
+        "limitations": [
+            "T <= vote round is idealized: split votes, retries and ordinary heartbeat RTT/jitter are not simulated",
+            "effective single randomized timer, not the joint timers of all followers",
+            "stationary independent residual stalls; no correlated host stalls or load-induced election feedback",
+            "independent heartbeat-loss rare-event approximation; not TCP or correlated burst loss",
+            "residual non-crash stalls only; exclude baseline restart/reboot, maintenance and regional-failure episodes",
+            "heartbeat interval T/5 co-varies with T; not a sweep of only one TiKV configuration option",
+            "protocol time availability is not request-success probability with retries and deadlines",
+        ],
+        "deployments": {"1x": {
+            "row": str(a.row.relative_to(K.ROOT)) if a.row.is_relative_to(K.ROOT) else str(a.row),
+            "row_sha256": hashlib.sha256(a.row.read_bytes()).hexdigest(),
+            "budget": a.budget, "rate_scale": scale, "price": price, "num_rsms": len(dep),
+            "rf_counts": dict(sorted(Counter(map(len, dep)).items())), "unique_placements": len(counts),
+            "results": rows,
+            "per_placement": [{"timeout_s": T, "machines": list(p), "count": counts[p],
+                               "seed": K.placement_seed(p), "mean": st.mean, "se": st.se,
+                               "elections_mean": st.elections_mean}
+                              for (T, p), st in stats.items()],
+        }},
+        "seconds": time.time() - t0,
+    }
+    a.output.parent.mkdir(parents=True, exist_ok=True)
+    a.output.write_text(json.dumps(out, indent=1, allow_nan=False) + "\n")
+    write_csv(a.output.with_suffix(".csv"), rows, scenarios)
+    print(f"wrote {a.output} and {a.output.with_suffix('.csv')}", flush=True)
     return 0
 
 

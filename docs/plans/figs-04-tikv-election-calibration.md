@@ -1,0 +1,309 @@
+# TiKV election calibration: 1 s, RF 3/5/7, three Regions
+
+Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
+
+**Status: pilot + full-study budget approved; implementation is blocked at the stock-log timestamp validity gate;
+no VMs launched.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
+across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
+conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
+censoring gates. This supersedes the standalone four-Region RTT proposal in
+`figs-03-aws-raft-latency-calibration.md`; do not launch that older probe separately.
+
+## 0. Goal and fixed choices
+
+Measure actual **timeout-driven leader replacement** in pinned TiKV v8.5.8, with pre-vote enabled, and replace
+assumed election clocks with versioned empirical distributions for the matching measured deployment profiles.
+Do not infer a universal election distribution from one topology, timeout, load or failure type.
+
+| Setting | Proposed value |
+|---|---|
+| Regions | **us-east-1 (Virginia), us-east-2 (Ohio), us-west-2 (Oregon)** |
+| Data plane | Three independent clusters with **3, 5 and 7 TiKV voters**, distinct physical VMs |
+| Trial count | **3,000 per cluster**, 9,000 total; one targeted Raft Region election per physical isolation trial |
+| Concurrency | RF3/RF5/RF7 clusters run in parallel; trials within each cluster are sequential |
+| Software | Stock, SHA-verified pinned **TiKV/PD v8.5.8**; no PD oracle patch |
+| Data-host type | **i4i.2xlarge**, x86, 8 vCPU, local NVMe, on demand; no spot or heterogeneous fallback |
+| Nominal election timeout | **1 s**: base tick 100 ms, election ticks 10, explicit min/max 10/20 ticks |
+| Heartbeat | 2 ticks = **200 ms**; verify effective configuration after startup |
+| Maximum leader lease | **900 ms** (`raft-store-max-leader-lease`); preserve the default 9:10 lease/timeout ratio |
+| Pre-vote / quorum | Enabled; retain normal vote persistence and real network/OS/disk work |
+| Workload | One active target Region per cluster, small fixed-value raw KV writes at low rate |
+| Failure | Bidirectional peer-network isolation of the **current leader only**, keeping the surviving quorum connected |
+| Recovery | Reconnect only after replacement/commit is confirmed, or the safety deadline expires |
+
+At this setting the randomized election deadline is approximately **1–2 s after the last timer reset**,
+not an exactly 1 s outage. The earliest eligible follower, heartbeat phase, tick quantization, two voting phases,
+retries and persistence determine the observed recovery distribution.
+
+Use active low-load Regions so hibernation is not confused with ordinary active-Raft failover. Preserve the
+configured hibernation setting and record workload; do not describe this as an idle-Region or saturated-load
+profile. The timing includes real pre-vote and real voting, not two synthetic echo requests.
+
+### Topologies
+
+Voters are distributed as follows, fixed before collecting data:
+
+| Cluster | Virginia | Ohio | Oregon | Total voters |
+|---|---:|---:|---:|---:|
+| RF3 | 1 | 1 | 1 | 3 |
+| RF5 | 2 | 2 | 1 | 5 |
+| RF7 | 3 | 2 | 2 | 7 |
+
+Record exact AZ names/IDs and the old/new leader's store and Region. Use distinct AZs within a Region where
+available; record the actual mapping rather than treating the Region counts as a complete topology description.
+The profile fingerprint includes the concrete placement. These observations do not cover every possible
+RF5/RF7 placement. No faults to PD or controller VMs are included.
+
+Each data-plane cluster has its own **one controller VM also hosting one healthy PD process**, separate from
+all voters. This is sufficient for a static, raw-TiKV measurement and avoids a full SQL/HA-control-plane fleet.
+PD is not part of the measured Region's voter group; any PD/controller instability aborts the trial batch.
+No TiDB SQL servers, system-TiKV fleet or separate load-generator VMs are required. Keep the three control
+planes independent and explicitly record this non-HA management configuration.
+
+Resource counts: RF3 = 4 VMs, RF5 = 6 VMs, RF7 = 8 VMs, **18 VMs total**, all i4i.2xlarge for simplicity.
+Reuse existing scoped network/state/teardown components, but add an opt-in KV-only calibration launcher rather
+than silently weakening the normal TiDB deployment spec's validation or starting unnecessary SQL services.
+
+## 1. Define and separately retain the endpoints
+
+Per trial record:
+
+- **t0:** actual installation of the leader's data-plane isolation, bracketed by fault-agent timestamps.
+  An SSH send timestamp alone is not t0.
+- **t_campaign:** first observed pre-election start on surviving voters.
+- **t_vote:** real-vote phase start for the winning candidate, where instrumentation permits.
+- **t_leader:** winning candidate becomes leader in a higher term, cross-checked against peer/commit evidence.
+  An isolated old leader still calling itself leader does not count as recovery.
+- **t_commit:** first acknowledged, identified raw-KV write through the replacement leader.
+
+Produce at least these separate distributions:
+
+```
+D_election = t_leader - t0                 # simulator's leader-election recovery clock
+D_write_recovery = t_commit - t0          # diagnostic: includes commit/probe/client observation work
+D_campaign = t_leader - t_campaign        # diagnostic/component profile, when timestamp quality permits
+```
+
+Do not substitute PD's delayed Region heartbeat/leader map, a one-second prober, a graceful leader transfer,
+or SQL first-success timing for precise Raft leadership timestamps. Existing scheduled actions and PD log
+parsing are useful infrastructure, but are not already a sufficiently precise election benchmark.
+
+### Timestamp validity gate
+
+- Record local monotonic and wall-clock timestamps, clock-source information and measured synchronization/error
+  bounds. Prefer Nitro/AWS time synchronization where supported; do not merely assume hosts' clocks agree.
+- Verify the Raft event timestamp is captured at the state transition, not at asynchronous log flush/collection.
+- Target **<=5 ms total timing uncertainty**, preferably <=1 ms. Preserve uncertainty intervals in raw records.
+- Validate stock logs/diagnostics in a local prototype and then the live pilot. If they cannot meet the timing
+  definition, stop and propose a minimal source-level timing hook or an interval-censored measurement method;
+  do not spend hours collecting coarse PD-poll timings and call them exact elections. Any instrumented binary
+  must retain its source revision, patch and SHA, and its overhead must be checked against stock behavior.
+- First-write observations use bounded, explicit direct-to-peer raw KV requests with no hidden retry/backoff,
+  plus request send/ack timestamps. Their transport and probe-cadence uncertainty is reported separately.
+
+## 2. One isolation trial
+
+1. Require exactly the target RF, healthy peers, caught-up logs, no learners/pending membership change or PD
+   operators, and a stable target Region. Freeze unrelated balancing/moves/splits for this benchmark.
+2. Keep the target Region active with a declared low write rate (proposed 10 writes/s). Use a warm client/Region
+   context; do not put PD cache refresh or generic client retry backoff on the critical measurement path.
+3. Balance the **pre-fault leader** across voter stores in a seeded schedule. Administrative transfers are allowed
+   only between trials, followed by a healthy quiescence gate; never count them as measured failure elections.
+   Proposed counts: RF3 = 1,000/store; RF5 = 600/store; RF7 = 428 or 429/store. Retain per-store/Region strata.
+4. Wait for healthy operation, then introduce seeded jitter relative to heartbeat/tick phase. Do not always cut
+   the network at the same timer phase after a transfer or successful write.
+5. On the leader, atomically apply a trial-specific packet filter dropping its communication with **that cluster's
+   TiKV peers in both directions**, including established connections. Preserve controller/SSH, PD and collection
+   paths. This is a peer-network partition, not a crash, SIGSTOP, reboot, or disk fault.
+6. Observe pre-vote, real voting, new term/leader and the first committed write. The remaining voters must stay
+   mutually connected. Do not restore early and accidentally measure the old leader simply resuming.
+7. Proposed per-trial isolation deadline: **15 s** at the 1 s nominal setting. On expiration restore connectivity
+   regardless, record the observation as censored/unrecovered, and stop the batch for investigation. Never record
+   it as a successful 15 s election or silently discard it.
+8. Reconnect, verify the former leader catches up and all peers are healthy, then require a quiet interval before
+   the next trial. Record the reset duration separately. Never count reconnect/catch-up/leader-transfer time as
+   the next election delay.
+
+Use a local fault lease/watchdog to remove rules if the controller disappears. Each trial owns a uniquely named
+filter chain; cleanup removes only its rules, never flushes arbitrary host networking. No off-run targets.
+
+One host partition may also cause other Raft Regions to elect; those are diagnostics, **not extra independent
+samples toward the 3,000 target**. The unit is one physical leader-isolation trial for the designated Region.
+
+## 3. Staged execution and spend limits
+
+### A. Local implementation/prototype first
+
+No cloud resources required. Add tests for trial state transitions, safe scoped isolation/restore, interrupted
+runs, exact observation endpoints, timestamp uncertainty, duplicate leadership logs, term validation, censoring,
+profile metadata and Python/Rust sampling agreement. Check the low-level observation path on the pinned software.
+
+The existing `powder.simulation.Empirical` interpolates digitized quantiles; it is **not** exact resampling of
+raw observations. For an exact empirical law, a weighted mixture of existing `Constant` distributions (one per
+unique observed duration, with occurrence counts as weights) is already serializable by both Python and Rust.
+Prefer that or a tested native sample-resampling distribution over mislabeling a smoothed CDF as the raw ECDF.
+
+### B. Pilot: 30 trials per RF, all three clusters in parallel
+
+- Warm up first, then collect **30 fully audited isolation trials per RF** (90 total), with all raw attempts retained.
+- Verify event/clock precision, real pre-vote flow, stable membership, restored connectivity, actual trial/reset
+  durations, low observer load, and absence of unintended cross-cluster effects.
+- Pilot does not estimate a production tail. Qualifying pilot samples may count toward the 3,000 **only if** the
+  protocol/configuration is unchanged and that inclusion rule is fixed before collection. Instrumentation or
+  configuration changes require a new profile/version, not silently merging incompatible observations.
+- If only the pilot budget is approved, fetch everything and tear down before waiting for feedback.
+
+### C. Full run: 3,000 per RF
+
+- Proceed only after pilot validity gates and the full-run budget are approved. Continue valid profiles to
+  exactly 3,000 audited observations each; retain unsuccessful/censored attempts and all exclusion reasons.
+- Run independent clusters in parallel, not concurrent interfering partitions within one cluster.
+- Use checkpointed, monitored batches (e.g. 100 trials per RF), with health/clock/remaining-time/spend checks
+  after every batch. No unattended deployment left billing while waiting for the user.
+- Nominal waiting time at an illustrative 1.5 s/election is **75 min per cluster**, parallel across RFs;
+  real follower racing, tick phase, retries and reset time change this. Target roughly **2–3 h total**, not a promise.
+  Pilot timings determine whether that is feasible. Never lower the timeout, skip settle gates, pool correlated
+  elections, or add clusters just to hit the requested count before a cap.
+
+### Approved budget: pilot + full study, $60
+
+All three selected Regions were quoted at **$0.686/hour per i4i.2xlarge** on 2026-11-18. Thus:
+
+| Cluster | VMs including controller/PD | Compute $/hour |
+|---|---:|---:|
+| RF3 | 4 | 2.744 |
+| RF5 | 6 | 4.116 |
+| RF7 | 8 | 5.488 |
+| **Total** | **18** | **12.348** |
+
+These are compute price estimates, not billing receipts. Root EBS, public IPv4 and transfer are additional.
+
+- **Pilot-only option:** 60-minute VM lifetime/backstop, compute <=about **$12.35**, proposed **$15 pilot budget**
+  including ancillary allowance; stop and tear down after the pilot.
+- **Pilot + full-study option:** target <=3 h total (about **$37.05 compute**), absolute **4 h VM self-termination
+  backstop** (about **$49.40 compute**), proposed **$60 total budget** including ancillary allowance. Bounded
+  controller and per-trial timeouts as well. If validity/time/cost limits prevent 3,000/RF, stop with an explicitly
+  partial dataset; no silent extension. Do not launch a separate four-Region latency experiment.
+- Tag all resources with a unique run handle. Always fetch data, terminate, delete peers/networks/keys in
+  dependency order, and independently verify no live resources for **these handles only**, in all three Regions.
+  Preserve the owned IDs if cleanup is incomplete. Never touch other runs or untagged-by-run resources.
+
+The user selected **Pilot + full, $60** in the budget dialog. The pilot-only option above is retained for
+comparison, not the selected scope. No instance has been created: the local stock-log timing gate failed first,
+as documented in Section 6. Do not spend the full budget on observations that cannot meet the endpoint definition.
+
+## 4. Empirical profiles and simulator integration
+
+### Profiles, not a forced parametric family
+
+- Preserve raw per-trial records. Start with **three empirical profiles**, one per actual deployment; no need to
+  assume lognormal, Pareto or an exponential fit. Publish median/mean/p90/p95/p99, empirical CDFs, uncertainty and
+  censoring/invalid-trial counts. Keep old-leader and winner Region/store strata for later reweighting.
+- Use trial/time-block-aware uncertainty and held-out batches, not a claim that 3,000 sequential observations
+  are automatically IID. About 30 observations lie beyond p99 and only about three beyond p99.9 per profile;
+  this does **not** calibrate one-in-a-million election tails or establish five-/six-nine availability accuracy.
+- Do not truncate censored failures, add an unsupported fitted tail, or promote a successful-only conditional
+  sample as an unconditional recovery distribution. Resolve censoring explicitly before changing defaults.
+- Version the measurements as primary source data with exact binaries/config, placement, network route, workload,
+  failure type, endpoint, clock uncertainty and hashes. Used profiles are immutable; changes require a new version.
+
+### Use in the simulator
+
+- Store/load the appropriate measured profile per matching RF/deployment, with dataset hash in result provenance
+  and **all score/cache keys**. Never mix cached scores from the old Exponential/Uniform models with the new law.
+- The primary full-election profile includes **detection + pre-vote + real voting**. Sample it **directly** as the
+  recovery delay for matching leader-isolation/healthy-surviving-quorum events; do not add another Uniform(1,2)
+  detection delay or fixed 100 ms on top. First-write recovery remains a separately named endpoint.
+- Audit figure/scorer/optimizer protocol factories before switching their defaults. Allow explicit old-model
+  selection for reproducing legacy results, but label it as legacy rather than silently using it on cache misses.
+- The initial calibration is **T=1 s, these three Regions/topologies, active low load, leader partition with a
+  surviving quorum**. It is not evidence for every RF placement, 5 ms--60 s timeout, idle/load regime or quorum-loss
+  recovery. Reject/warn on unsupported-profile use and make any approximation explicit. Campaign-only samples may
+  support a later validated detector+campaign model; do not assume subtracting 1.5 s or scaling samples with T works.
+- Markov calculations can use the profile mean for their documented exponential approximation; Rust MC should
+  use the measured shape. Do not claim a CTMC exactly represents the empirical distribution.
+- Re-test distribution moments/quantiles, sample frequencies/ties, deterministic seeds, metadata compatibility,
+  conditional profile selection and cache invalidation. Validate predicted versus held-out recovery distributions
+  before making the new profiles the default for supported configurations.
+
+## 5. Planned artifacts and non-goals
+
+- Plan/specs + bounded runner/probe/analyzer under `infra/tidb/` and/or `scripts/` with shared code in `powder/deploy/`.
+- Raw trial data and manifests under `outputs/tidb/<calibration-handle>/`; compact immutable distribution/source
+  artifacts in the fault library only after measurement validation. Never commit SSH keys or wholesale raw logs.
+- Per-RF plots/tables, clock/error audit, exclusions/censoring, source/binary hashes, cost estimate and cleanup proof.
+- No extra four-Region RTT fleet, fault-rate multiplier sweep, spurious-rate experiment or 70M-run what-if sweep
+  is implicitly included. Existing Pareto stall-duration assumptions are not replaced by an election-duration dataset.
+- No result yet and no fabricated measurement entry. The earlier 100 ms one-round figure remains an explicitly
+  limited exploratory result until a measured profile is validated and the affected results are rerun.
+
+## 6. Local validation record and measurement blocker (2026-11-18)
+
+### Implemented and tested, not a completed calibration
+
+- `infra/tidb/election_agent.py`: authenticated private fault/log/clock agent, owned atomic packet-filter chain,
+  monotonic 15 s maximum lease, heal/watchdog, auditable t0 brackets and chrony uncertainty. The lease is armed
+  **before** applying rules, including when a syscall times out after a possible kernel commit. Unit tests never
+  alter host networking; a rootless `iptables-restore-translate` check accepted the intended chain syntax.
+- `infra/tidb/electionprobe/`: portable Go direct RawPut gateway, loopback-only HTTP and exact upstream allowlist,
+  explicit Region/epoch/peer context, no PD lookup/leader following/application backoff or gRPC wire retries.
+  Distinguishes not-leader, transport, deadline, Region and KV errors. It supplies a first-write diagnostic,
+  **not an internal leader-election timestamp**.
+- `powder/faults/election_profiles.py`: immutable-by-version, hashed measured-profile contract and exact empirical
+  resampling using weighted `Mixture(Constant)` distributions. Validates compatibility, provenance hashes,
+  clock metadata, censoring and explicit measurement validation. **No measured profiles/defaults were fabricated.**
+- Tests: **172 Python cases passed** across the new profile/agent tests and existing figure/MC regressions.
+  Go unit, race and vet checks passed; gateway tests include transparent-retry refusal, not just one application call.
+- Local real-system prototype verified the pinned PD/TiKV archive hashes, started 3 TiKV processes, waited until
+  all five initial Regions had three actual voters (not learners) and no pending/down peers, and successfully
+  committed a direct RawPut through the new gateway. All local processes were stopped afterwards. These startup
+  and loopback observations are **not AWS calibration samples and do not count toward 3,000/RF**.
+- TiKV rejects a 1 s election timeout with its default 9 s leader lease. Setting the lease to **900 ms** was
+  accepted by the pinned binary. This is a necessary configuration consistency change, now explicit in Section 0.
+
+### Why stock log timestamps cannot be the election clock
+
+Pinned-source findings:
+
+1. TiKV v8.5.8 `components/server/src/setup.rs:155–163` enables async logging with a literal true argument.
+2. `components/tikv_util/src/logger/mod.rs:98–106` puts the formatter behind `slog_async::Async`.
+3. The text formatter samples `chrono::Local::now()` in `write_log_header` at `:598–608`, **after dequeue**.
+   JSON's formatter has the same timing problem at `:247–250`; switching formats does not solve it.
+4. The async queue has **10,240 records**, overflow strategy **Drop**. Neither scheduling/backlog delay nor dropped
+   events have a sufficiently bounded relationship to the transition. Millisecond display precision is not
+   millisecond event accuracy.
+5. raft-rs `ad13f3d90780f53aea2488c6a4b76c0d334bf136` records pre-candidate and candidate INFO messages after their
+   assignments, and its leader INFO message occurs after role assignment plus bookkeeping/empty-entry append.
+   Even making formatting synchronous would not define the exact assignment timestamp and could perturb timing.
+6. No stock runtime configuration or precise status endpoint fixing this was verified. The stock executable exposes
+   static log metadata for these transitions, but no directly named executable transition symbols were found in a
+   bounded `nm -C` check; do not assume an off-the-shelf function uprobe will supply peer/term transitions.
+
+**Gate result: FAILED for precise stock-log election measurement.** No cloud/pilot/full experiment has started,
+no 9,000-sample dataset exists, and simulator defaults remain unchanged. It would be misleading to collect or
+promote stock log-flush times as the requested leader-election distribution.
+
+### Proposed next step: minimal capture-at-source timing hook
+
+Before any rebuild or paid measurement, review a narrowly instrumented build:
+
+- Keep consensus logic, membership, timeouts, persistence and transport unchanged.
+- At each PreCandidate/Candidate/Leader role assignment, capture immutable wall-clock and local-monotonic
+  timestamps/brackets plus an event sequence number, peer ID, role and term. Join Region/store identity with
+  the fixed logger/process manifest. Capture the leader endpoint at the assignment, not its later INFO print.
+- Send those **already captured numeric values** through the normal async logger. Queue delays then affect
+  collection time, not event time; sequence/drop checks and cross-checks must reject incomplete trial evidence.
+- Retain exact source/patch/compiler/binary SHA and configuration; do not overwrite the official binary pins.
+- Validate capture overhead versus stock behavior and clock/fault-application uncertainty before the live pilot.
+- Any build VM must fit within the existing **$60 combined budget**, with its own short backstop and cleanup,
+  and be torn down before the measurement fleet launches. Do not add unbounded build cost or change the endpoint
+  to first-write latency without explicitly discussing that choice.
+
+Alternatively, an unmodified stock build can measure **disconnect-to-first-acknowledged-write** with a stated
+observer/probe error, but that is a different endpoint—not a precise internal election-duration distribution.
+
+Source links:
+- https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
+- https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L98-L110
+- https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L598-L608
+- https://github.com/tikv/raft-rs/blob/ad13f3d90780f53aea2488c6a4b76c0d334bf136/src/raft.rs#L1176-L1277

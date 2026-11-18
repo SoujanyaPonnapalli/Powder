@@ -301,46 +301,91 @@ def _per(rate_per_h: float) -> str:
     return f"{rate_per_h * 24:g}/day" if rate_per_h < 1 else f"{rate_per_h:g}/h"
 
 
-def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout.json")) -> None:
+def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json")) -> None:
+    """1x faults: two combined-availability curves, not just election counters."""
     d = json.loads(Path(path).read_text())
-    T = d["timeouts_s"]
-    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6.4, 6.0), sharex=True)
-    colors = {"1x": BLUE, "30x": ORANGE}
-    for tag, dep in d["deployments"].items():
-        rs = dep["results"]
-        y = [r["nines"] for r in rs]
-        err = [[r["nines"] - r["nines_ci95"][0] for r in rs], [r["nines_ci95"][1] - r["nines"] for r in rs]]
-        ax.errorbar(T, y, yerr=err, color=colors[tag], marker="o", markersize=5, linewidth=2, capsize=2,
-                    label=f"{tag} faults (MC)")
-        ax.plot(T, [r["network"]["noisy"]["nines_with_stalls"] for r in rs], color=colors[tag], linestyle="--",
-                linewidth=1.2, label=f"{tag} + noisy-network stalls")
-        ax2.plot(T, [r["failure_elections_per_rsm_day"] for r in rs], color=colors[tag], marker="o", markersize=5,
-                 linewidth=2, label=f"failure-driven, {tag} faults (MC)")
-    scen_col = {"calm": AQUA, "typical": VIOLET, "noisy": MAGENTA}
-    rs = d["deployments"]["1x"]["results"]
-    for name, col in scen_col.items():
-        sc = d["scenarios"][name]
-        ax2.plot(T, [max(r["network"][name]["spurious_per_day"], 1e-7) for r in rs], color=col, linestyle=":",
-                 marker="s", markersize=4, linewidth=1.5,
-                 label=f"spurious, {name} (stalls {_per(sc['rate_per_h'])}, Pareto x_m={sc['x_m'] * 1000:g} ms, "
-                       f"a={sc['alpha']:g})")
+    if d.get("schema_version") != 2:
+        raise ValueError("rerun scripts/figs/election_timeout.py to produce the combined-availability schema")
+    dep = d["deployments"]["1x"]
+    rs = dep["results"]
+    T = [r["timeout_s"] for r in rs]
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 6.5), sharex=True,
+                                  gridspec_kw={"height_ratios": [1.3, 1]})
+    fig.subplots_adjust(top=0.84, bottom=0.19, hspace=0.23, right=0.95)
+
+    def number(value):
+        return math.nan if value is None else value
+
+    def availability_curve(values, color, marker, linestyle, label):
+        ax.plot(T, [number(v["nines"]) for v in values], color=color, marker=marker, markersize=6,
+                markeredgecolor="white", markeredgewidth=1.2, linewidth=1.6, linestyle=linestyle, label=label)
+        ax.fill_between(T, [number(v["nines_ci95"][0]) for v in values],
+                        [number(v["nines_ci95"][1]) for v in values], color=color, alpha=0.1, linewidth=0)
+
+    baseline = [r["failure_only"] for r in rs]
+    availability_curve(baseline, MUTED, ".", ":", "Failure-only baseline (MC)")
+    ax2.plot(T, [r["failure_elections_per_rsm_day"] for r in rs], color=MUTED, linestyle=":", linewidth=1.6,
+             label="Failure-driven elections (MC)")
+    label_i = min(next((i for i, t in enumerate(T) if t > 2 * d["vote_round_s"]), len(T) - 1), len(T) // 2)
+    if baseline[label_i]["nines"] is not None:
+        ax.annotate("Failure only", (T[label_i], baseline[label_i]["nines"]), xytext=(6, 7),
+                    textcoords="offset points", fontsize=7, color=INK2)
+    for name, color, marker, linestyle in (("low", BLUE, "o", "-"), ("high", ORANGE, "s", "--")):
+        scenario = d["scenarios"][name]
+        values = [r["network"][name] for r in rs]
+        label = f"1x + {name} stalls ({_per(scenario['rate_per_h'])} per leader)"
+        availability_curve(values, color, marker, linestyle, label)
+        # Zero elections cannot be shown on a log axis: omit them, never invent a floor.
+        positive = [(t, v["spurious_per_day"]) for t, v in zip(T, values) if v["spurious_per_day"] > 0]
+        if positive:
+            tx, rates = zip(*positive)
+            ax2.plot(tx, rates, color=color, marker=marker, markersize=6, markeredgecolor="white",
+                     markeredgewidth=1.2, linestyle=linestyle, linewidth=1.6,
+                     label=f"Spurious elections, {name} stalls")
+            i = min(label_i, len(positive) - 1)
+            ax2.annotate(f"{name.capitalize()} stalls", positive[i], xytext=(6, 6), textcoords="offset points",
+                         fontsize=7, color=INK2)
+        if values[label_i]["nines"] is not None:
+            ax.annotate(f"{name.capitalize()} stalls", (T[label_i], values[label_i]["nines"]), xytext=(6, 6),
+                        textcoords="offset points", fontsize=7, color=INK2)
+    vote_s = d["vote_round_s"]
     for a in (ax, ax2):
-        a.axvline(10, color=INK, linestyle=":", linewidth=0.8)
-    ax.text(10, ax.get_ylim()[1], " TiKV default (10 ticks x 1 s)", fontsize=7, color=INK2, va="top")
-    ax.set_ylabel("Availability (nines)")
-    ax.legend(fontsize=7, loc="lower left")
-    ax.set_title(f"What-if: Raft election timeout T (downtime Uniform(T, 2T) + {d['vote_round_s']:g} s vote; "
-                 f"{d['horizon_h']:g} h, {d['runs'] // 1000}k runs/RSM, 50% budget)", fontsize=8.5, loc="left", color=INK)
+        if T[0] < vote_s:
+            a.axvspan(T[0], min(vote_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
+        if T[0] <= 10 <= T[-1]:
+            a.axvline(10, color=INK2, linestyle=":", linewidth=0.8)
+        a.set_xscale("log")
+        a.tick_params(axis="x", which="minor", bottom=False)
+    if T[0] < vote_s:
+        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= vote RTT",
+                transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=7, color=INK2)
+    if T[0] <= 10 <= T[-1]:
+        ax.text(10, 0.98, " TiKV default: 10 s", transform=ax.get_xaxis_transform(),
+                fontsize=7, color=INK2, va="top")
+    ax.set_ylabel("Protocol availability (nines)")
+    ax.margins(y=0.13)
+    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
+    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n"
+                 f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
+                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=31)
     ax2.set_yscale("log")
-    ax2.set_xscale("log")
-    ax2.set_xticks(T, [f"{t:g}s" for t in T])
-    ax2.minorticks_off()
+    ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
+    ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
+    ax2.set_xlim(T[0] / 1.1, T[-1] * 1.1)
     ax2.set_ylabel("Leader elections\nper RSM per day")
-    ax2.set_xlabel("Election timeout T")
-    ax2.legend(fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
-    fig.text(0.01, -0.13, "Stall scenarios are assumptions (pre-vote + check-quorum on; heartbeat T/5). Stall downtime "
-             f"counts only waits beyond the {d.get('client_slo_s', 5):g} s client SLO.", fontsize=6.5, color=MUTED)
-    save(fig, Path(path).parent / "election_timeout")
+    ax2.set_xlabel("Election timeout T (log scale)")
+    ax2.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
+    first_scenario = d["scenarios"]["low"]
+    cutoff = first_scenario.get("max_s")
+    tail_note = "unbounded tail" if cutoff is None else f"conditioned below {cutoff:g} s"
+    fig.text(0.125, 0.08,
+             f"Assumed residual stalls: Pareto, min {first_scenario['x_m'] * 1000:g} ms, "
+             f"alpha {first_scenario['alpha']:g}, {tail_note}; vote round {vote_s * 1000:g} ms.\n"
+             "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
+             "Independent packet-loss contribution is included in availability, not plotted.\n"
+             "Rates and tail shape are assumptions, not calibrated production measurements.",
+             fontsize=6.5, color=INK2, va="top", linespacing=1.5)
+    save(fig, Path(path).with_suffix(""))
 
 # ------------------------------------------------------------------------------------------------ Pareto
 

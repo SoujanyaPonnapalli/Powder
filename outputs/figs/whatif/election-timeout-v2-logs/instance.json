@@ -1,0 +1,9 @@
+[
+    {
+        "InstanceId": "i-019e572e0b11ed9a6",
+        "Type": "c7i.8xlarge",
+        "AZ": "us-west-2d",
+        "ImageId": "ami-0346507e743a5ffc6",
+        "LaunchTime": "2026-11-17T23:53:59+00:00"
+    }
+]
