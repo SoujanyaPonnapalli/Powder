@@ -454,3 +454,21 @@ Interpretation:
   default now select the explicit `election_timeout-1x-spurious-v2` stem, so new results are not confused with it.
 - Final local verification after fetching: **63 tests passed again**; all **28 CSV rows** matched the JSON's
   numeric values and the availability-to-downtime conversion. No additional MC experiments were needed.
+
+## 11. Follow-up: explicit pre-vote round missing from recovery timing (2026-11-18)
+
+The user correctly flagged that normal TiKV failure elections pre-vote before real voting. Verified against the
+pinned TiKV v8.5.8 configuration and raft-rs revision `ad13f3d90780f53aea2488c6a4b76c0d334bf136`: a successful
+pre-vote quorum immediately starts the real-vote phase, without a second full randomized timeout. The phases
+are sequential quorum response rounds. A first successful commit additionally involves replication/persistence.
+
+The completed v2 figure uses **one fixed 100 ms vote-round term**, not a measured pre-vote-plus-vote distribution.
+Its analytic loss filter assumes pre-vote, but the recovery clock does not separately account for the pre-vote
+round. Treat this as a known timing-model limitation; do not describe v2 as calibrated, pre-vote-aware election
+recovery. No values have been silently replaced or rerun. The user authorized VMs for actual latency testing;
+the proposed bounded private-path measurement and its limits are in
+`docs/plans/figs-03-aws-raft-latency-calibration.md`. Network RTT alone will not measure vote persistence,
+quorum-specific delays, split votes or the time to first successful commit. The user subsequently replaced
+the RTT-only proposal with actual TiKV leader-isolation trials: 1 s timeout, 3,000 samples each for RF3/RF5/RF7,
+in parallel across three Regions. The current experiment proposal is
+`docs/plans/figs-04-tikv-election-calibration.md`; no calibration VMs have launched.
