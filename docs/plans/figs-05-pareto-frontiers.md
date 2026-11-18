@@ -1,6 +1,6 @@
 # Up-to-date cost vs availability Pareto frontiers anchored on the baselines
 
-Status: **approved (2026-11-18)**. Branch `pareto-frontier` (off `main` at 40b86b0), worktree
+Status: **run 2026-11-18; 7 of 8 configurations done** (network 30x rho0 unfinished at the 4.5 h limit). Branch `pareto-frontier` (off `main` at 40b86b0), worktree
 `../Powder-pareto`. Nothing below has been run yet.
 
 ## Goal
@@ -148,8 +148,9 @@ So the point's cost can be below cost(b).
 
 - [x] 1 code + tests (`tests/test_pareto_anchors.py`)
 - [x] 2 local smoke (machines-only and network; 10 RSMs, 2-3 min each)
-- [ ] 3 32-vCPU VM run (8 configurations), fetched, VM torn down and verified
-- [ ] 4 figures + results written up
+- [x] 3 32-vCPU VM run: 7/8 configurations; stopped at the 4.5 h limit; fetched (rows, logs, warm MC caches); VM torn down and verified
+- [x] 4 figures + results written up
+- [ ] network 30x rho0 (rerun alone with the committed caches: `--scales 30 --prices rho0 --write-gb-per-s 1.31072e-4`)
 
 ## Decisions (user, 2026-11-18)
 
@@ -171,3 +172,53 @@ So the point's cost can be below cost(b).
   `target_met: false`; the table marks it `*`.
 - Validation now reports the s.e. of the deployment mean (pooled over chunks and placements) and `nines_ci95`. The
   renderer draws these as whiskers.
+
+## Results (2026-11-18, `outputs/figs/pareto/`)
+
+**Run.**
+- Commit `b46ecb5` on a c7i.8xlarge, 8 configurations concurrently, from 09:03 to 13:36 UTC.
+- The first launch (`6253daa`) crashed after 6 min: a wrong field name in the new validation s.e. Its logs are in
+  `failed-1/`.
+- Per-configuration wall time: 1x 53-88 min; 30x 3.4-4.4 h. Concurrency slowed everything down. So did baseline
+  validation, which repeats identical placements across price models and cost models.
+- Network 30x rho0 did not finish by the 4.5 h limit (5 of 6 min-cost anchors done), so the VM was stopped as planned.
+  Its panel reads "not finished". The warm MC caches are committed, so it can be rerun alone.
+- VM total: about 5.1 h, about $7.3. Teardown verified: no instance or VPC tagged `pareto`.
+
+**Outputs.** `pareto-{machines,network}.{png,svg}`, with tables in `pareto-{machines,network}.md`. All values are
+validated nines (1M runs per placement at 1x, 200k at 30x).
+
+**Same cost, more availability (max-availability ILP at the baseline's cost):**
+- At the price-blind baselines' costs, the ILP reaches the frontier's plateau: about 6.0 nines at 1x (vs 4.9 / 5.93 / 6.03
+  for RF 3 / 5 / 7) and about 4.5 nines at 30x (vs 1.96 / 3.81 / 4.50). It also usually costs less than the budget:
+  the tie-break stops buying once availability saturates.
+- At the cheapest-first baselines' costs the gains are smaller at 1x: +0.1-0.3 nines. At 30x they are large: RF5
+  2.43 -> 3.29-3.51 nines, RF7 3.75 -> 4.36-4.42 nines.
+
+**Same availability, lower cost (min-cost ILP at the baseline's availability):**
+
+| Baseline | Saving |
+|---|---|
+| Price-blind | 47-76% |
+| Cheapest-first RF5 | 1-39% (16-39% except network 1x rho1, 1%) |
+| Cheapest-first RF7 | 0-56% |
+| Cheapest-first RF3 | 3-5% (already near the cheapest possible deployment) |
+
+- Network cost: 1 Mibit/s adds $0.9 / $1.7 / $2.6 per hour per RF 3 / 5 / 7 deployment. Savings change little;
+  replication-aware placements keep followers in the same region where they can.
+
+**Caveats.**
+- **Min-cost points often land just under their target.** 13 of 42 have a 95% CI entirely below the baseline's
+  validated availability:
+  - most by 0.01-0.1 nines, typically against the near-saturated RF7 price-blind target;
+  - three by more: 1x RF5 price-blind 5.93 -> 5.77 (machines rho1) and 5.72 (network rho0); 1x RF7 cheapest-first
+    5.84 -> 5.56 (network rho0).
+
+  The constraint uses the optimizer's 3-batch scores. Minimizing cost under that constraint picks placements whose
+  scores are optimistic (the same winner's-curse effect as on the max-availability side), so a margin or an
+  upper-confidence-bound constraint would be needed to guarantee the target.
+- **17 of 42 min-cost points are the B_hi budget's deployment itself.** The ILP over the bracketing pools found nothing
+  cheaper that was verified. Example: 30x rho0 RF7 cheapest-first ($7.81, 0% saving, but 4.38 vs 3.93 nines). A
+  denser budget grid near such targets would tighten them.
+- One max-availability point is marginally below its baseline: 1x rho1 RF5 cheapest-first, 5.61 vs 5.62 nines, at
+  $4.50 vs $5.17. The tie-break traded 0.01 nines for cost.

@@ -1,0 +1,61 @@
+[x1 rho0     11s] clusters + table seeds done; budgets [2.98, 4.47, 5.96, 8.94, 14.9]
+[x1 rho1     11s] clusters + table seeds done; budgets [3.08, 4.61, 6.15, 9.23, 15.38]
+[x30 rho0     13s] clusters + table seeds done; budgets [2.98, 4.47, 5.96, 8.94, 14.9]
+[x30 rho1     13s] clusters + table seeds done; budgets [3.08, 4.61, 6.15, 9.23, 15.38]
+concurrent.futures.process._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/concurrent/futures/process.py", line 263, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/process.py", line 212, in _process_chunk
+    return [fn(*args) for args in chunk]
+            ^^^^^^^^^
+  File "/home/ubuntu/powder-repo/scripts/pilot_fleet_frontier.py", line 599, in run_one
+    b["validated"] = validate(b["placements"], by_id, protocol, strategy, horizon_s, network, vruns,
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/powder-repo/scripts/pilot_fleet_frontier.py", line 236, in validate
+    parts = list(pool.map(one, [(ids, j) for ids in counts for j in range(chunks)]))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.12/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/powder-repo/scripts/pilot_fleet_frontier.py", line 233, in one
+    return ids, hi - lo, b.mean, b.std
+                                 ^^^^^
+AttributeError: 'BatchSummary' object has no attribute 'std'
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/ubuntu/powder-repo/scripts/pilot_fleet_frontier.py", line 906, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/ubuntu/powder-repo/scripts/pilot_fleet_frontier.py", line 892, in main
+    list(pool.map(run_one, [a] * len(todo), *zip(*todo)))
+  File "/usr/lib/python3.12/concurrent/futures/process.py", line 642, in _chain_from_iterable_of_lists
+    for element in iterable:
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+AttributeError: 'BatchSummary' object has no attribute 'std'

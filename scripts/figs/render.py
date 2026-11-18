@@ -393,7 +393,7 @@ def pareto(directory: str) -> None:
             r = rows.get((k, pm))
             ax.set_title(f"{k:g}x faults, {PARETO_PRICES[pm]}", fontsize=9, color=INK, loc="left")
             if r is None:
-                ax.text(0.5, 0.5, "not run", transform=ax.transAxes, ha="center", color=MUTED)
+                ax.text(0.5, 0.5, "not finished", transform=ax.transAxes, ha="center", color=MUTED)
                 continue
             pts = pareto_points(r)
             ilp = [p[key] for p in pts for key in ("max", "min") if p[key]]
@@ -436,7 +436,7 @@ def pareto(directory: str) -> None:
     rate = next((r["write_gb_per_s"] for r in rows.values() if r.get("write_gb_per_s")), 0)
     note = (f"Cost includes Raft replication at {rate * 1e9 / 2**20 * 8:g} Mibit/s per RSM to each follower "
             "(AWS transfer prices; same AZ free). " if network else "No network cost. ")
-    runs = ", ".join(f"{r['validate_runs'] / 1000:g}k at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
+    runs = ", ".join((f"{r['validate_runs'] / 1e6:g}M" if r['validate_runs'] >= 1e6 else f"{r['validate_runs'] / 1000:g}k") + f" at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
                      or (k, prices[0]) not in rows)
     n_rsms = len(next(iter(rows.values()))["baselines"]["rf3-blind"]["placements"])
     fig.text(0.01, -0.01, note + f"Availability: independent validation ({runs} runs per placement), 95% CI whiskers; "

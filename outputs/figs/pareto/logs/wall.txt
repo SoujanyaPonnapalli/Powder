@@ -1,0 +1,2 @@
+machines 14479 rc=0
+stopped at 4.5 h (plan limit) 13:36 UTC; network x30-rho0 unfinished (5/6 min-cost anchors done)
