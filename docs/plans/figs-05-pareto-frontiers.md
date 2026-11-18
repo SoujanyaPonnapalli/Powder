@@ -341,3 +341,10 @@ solution. They cost about 40% of their on-demand twins, and their interruptions 
 - Outputs:
   - `outputs/figs/pareto-gates/pareto-{machines,network,ondemand}.{png,svg,md}`
   - the user-only curves stay in `outputs/figs/pareto/` for comparison
+
+### Run X1 (user request 2026-11-18): 1x, no network pricing, with and without spot
+
+- `infra/cpu/pareto_gates.sh X1` on one c7i.8xlarge (handle `pareto-x1`): machines-only x1 rho0/rho1 (all machines)
+  and on-demand-only x1 rho0/rho1, both gates, the same flags as above.
+- MC cache seeded from `outputs/figs/pareto/cache` (`exact-x1-b3-is1.json`, `table-x1.json`).
+- Limits: estimate 1-1.5 h; backstop 150 min; stop at 2.5 h; cap $4; teardown verified.
