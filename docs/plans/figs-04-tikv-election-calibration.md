@@ -2,8 +2,8 @@
 
 Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
 
-**Status: pilot + full-study budget approved; implementation is blocked at the stock-log timestamp validity gate;
-no VMs launched.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
+**Status: pilot + full-study budget approved; implementing the user's smaller file-based timing hook;
+no calibration VMs launched yet.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
 across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
 conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
 censoring gates. This supersedes the standalone four-Region RTT proposal in
@@ -283,7 +283,7 @@ Pinned-source findings:
 no 9,000-sample dataset exists, and simulator defaults remain unchanged. It would be misleading to collect or
 promote stock log-flush times as the requested leader-election distribution.
 
-### Proposed next step: minimal capture-at-source timing hook
+### Earlier proposal (replaced by the smaller file-only hook in Section 7)
 
 Before any rebuild or paid measurement, review a narrowly instrumented build:
 
@@ -301,6 +301,32 @@ Before any rebuild or paid measurement, review a narrowly instrumented build:
 
 Alternatively, an unmodified stock build can measure **disconnect-to-first-acknowledged-write** with a stated
 observer/probe error, but that is a different endpoint—not a precise internal election-duration distribution.
+
+## 7. User refinement: minimal file capture, not a logging-framework change
+
+The user proposed an out-of-band failure broadcast with local receipt timestamps, or synchronized-clock analysis
+using separate small timestamp files. Adopt the **synchronized-clock, file-based** variant:
+
+- Keep the existing fault agent's before/after disconnect wall/monotonic timestamps as the t0 interval.
+- Add **one call site immediately after the actual `Leader` role assignment** in pinned raft-rs. No global logger
+  changes, no synchronous TiKV logging, and no pre-candidate/candidate hooks required for the primary endpoint.
+- Capture wall time and a local monotonic bracket **before any file lock or I/O**, then append a small record with
+  peer ID and term to a pre-opened/per-process file under an explicitly RAM-backed directory (`/dev/shm`). A path
+  merely named `/tmp` is not necessarily memory-backed. No fsync; collection happens after/between batches.
+- Ordinary async log timestamps are not used for duration. A delayed file write cannot change the captured event
+  time; failed/truncated/missing event records invalidate the affected observation rather than being ignored.
+- Verify clock-error bounds, detect clock steps and audit capture/write overhead in the pilot. Compute
+  `t_new_leader - t_disconnect`, with clock and fault-application uncertainty retained. Same-host monotonic values
+  are diagnostic; cross-host subtraction uses synchronized wall time plus its measured error bound.
+- Broadcast arrival timestamps alone would shift the start by an unknown region-dependent delivery delay.
+  A marker can identify trials, but does not eliminate failure-time uncertainty without additional calibration.
+- Keep the 1 s / 900 ms lease, 3,000 per RF, three Regions and **$60 combined cap** unchanged.
+
+A separate bounded build VM may be used **before** the fleet: m7i.8xlarge (32 vCPU, 128 GiB), us-west-2,
+quoted $1.6128/hour on 2026-11-18, with a 120-minute build limit and a 135-minute termination backstop.
+Reserve **$4.50** of the existing $60 for build compute/storage/IPv4; do not copy Gurobi credentials. Fetch the
+binary/patch/provenance and tear the builder down before launching measurement VMs. If the build or subsequent
+validity gates cannot finish within the remaining budget, stop rather than add spend or promote approximations.
 
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
