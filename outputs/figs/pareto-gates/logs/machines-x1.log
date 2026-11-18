@@ -1,0 +1,136 @@
+[x1 rho1     10s] clusters + table seeds done; budgets [3.08, 4.61, 6.15, 9.23, 15.38]; gates ['meta T=45s RF(3, 5, 7)', 'system T=45s RF(3, 5, 7)']
+[x1 rho0     10s] clusters + table seeds done; budgets [2.98, 4.47, 5.96, 8.94, 14.9]; gates ['meta T=45s RF(3, 5, 7)', 'system T=45s RF(3, 5, 7)']
+[x1 rho0     75s] baseline rf3-blind: believed 4.687 -> validated 4.857 nines
+[x1 rho1     82s] baseline rf3-blind: believed 4.858 -> validated 4.832 nines
+[x1 rho0    111s] baseline rf3-cheap: believed 3.828 -> validated 3.740 nines
+[x1 rho1    130s] baseline rf3-cheap: believed 3.785 -> validated 3.681 nines
+[x1 rho0    173s] baseline rf5-blind: believed 5.772 -> validated 5.790 nines
+[x1 rho1    193s] baseline rf5-blind: believed 5.772 -> validated 5.790 nines
+[x1 rho0    252s] baseline rf5-cheap: believed 5.401 -> validated 5.471 nines
+[x1 rho1    290s] baseline rf5-cheap: believed 5.406 -> validated 5.450 nines
+[x1 rho0    344s] baseline rf7-blind: believed 6.014 -> validated 6.012 nines
+[x1 rho1    382s] baseline rf7-blind: believed 6.014 -> validated 6.012 nines
+[x1 rho0    463s] baseline rf7-cheap: believed 5.818 -> validated 5.820 nines
+[x1 rho0    463s] baselines scored
+[x1 rho0    474s] old ILP rescored
+[x1 rho0    478s] budget $4.47: 8 fleets, 1811 placements, table 15055
+Set parameter WLSAccessID
+Set parameter WLSSecret
+Set parameter LicenseID to value 2879381
+Academic license 2879381 - for non-commercial use only - registered to re___@berkeley.edu
+[x1 rho0    493s] cost tie-break: $4.43 -> $4.38/h at 5.895 nines (4 rounds)
+[x1 rho0    493s] main ILP 5.890 (6 rounds, ILP 5s, MC 3s, +0 consolidation columns) -> lattice 5.902 (7 rounds on 96 columns, ILP 1s, MC 1s)
+[x1 rho0    493s] new ILP 15%: 5.90 nines $4.38/h, 2088 cands, 6 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    497s] budget $5.96: 10 fleets, 2161 placements, table 15055
+[x1 rho1    516s] baseline rf7-cheap: believed 5.767 -> validated 5.765 nines
+[x1 rho1    516s] baselines scored
+[x1 rho1    525s] old ILP rescored
+[x1 rho0    525s] cost tie-break: $5.92 -> $5.85/h at 5.957 nines (4 rounds)
+[x1 rho0    525s] main ILP 5.962 (7 rounds, ILP 16s, MC 3s, +0 consolidation columns) -> lattice 5.965 (5 rounds on 146 columns, ILP 1s, MC 3s)
+[x1 rho0    525s] new ILP 20%: 5.96 nines $5.85/h, 2438 cands, 7 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    530s] budget $8.94: 11 fleets, 2402 placements, table 15055
+[x1 rho1    531s] budget $3.08: 8 fleets, 1274 placements, table 15055
+Set parameter WLSAccessID
+Set parameter WLSSecret
+Set parameter LicenseID to value 2879381
+Academic license 2879381 - for non-commercial use only - registered to re___@berkeley.edu
+[x1 rho0    540s] cost tie-break: $8.73 -> $8.42/h at 6.018 nines (4 rounds)
+[x1 rho0    540s] main ILP 6.018 (1 rounds, ILP 1s, MC 0s, +0 consolidation columns) -> lattice 6.025 (12 rounds on 311 columns, ILP 2s, MC 3s)
+[x1 rho0    540s] new ILP 30%: 6.02 nines $8.42/h, 2679 cands, 1 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    545s] budget $14.90: 12 fleets, 2687 placements, table 15055
+[x1 rho1    556s] cost tie-break: $3.05 -> $2.97/h at 4.935 nines (7 rounds)
+[x1 rho1    556s] main ILP 4.935 (15 rounds, ILP 7s, MC 10s, +0 consolidation columns) -> lattice 4.939 (4 rounds on 23 columns, ILP 0s, MC 1s)
+[x1 rho1    556s] new ILP 10%: 4.93 nines $2.97/h, 1556 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    560s] budget $4.61: 8 fleets, 1671 placements, table 15055
+[x1 rho0    564s] cost tie-break: $14.30 -> $13.30/h at 6.052 nines (1 rounds)
+[x1 rho0    564s] main ILP 6.056 (2 rounds, ILP 1s, MC 1s, +0 consolidation columns) -> lattice 6.060 (15 rounds on 589 columns, ILP 7s, MC 7s)
+[x1 rho0    564s] new ILP 50%: 6.05 nines $13.30/h, 2964 cands, 2 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    568s] budget $11.70: 11 fleets, 2357 placements, table 15055
+[x1 rho0    573s] cost tie-break: $11.63 -> $11.11/h at 6.038 nines (1 rounds)
+[x1 rho0    573s] main ILP 6.040 (1 rounds, ILP 0s, MC 0s, +0 consolidation columns) -> lattice 6.047 (6 rounds on 462 columns, ILP 1s, MC 2s)
+[x1 rho0    573s] new ILP 39%: 6.04 nines $11.11/h, 2634 cands, 1 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    576s] budget $2.76: 2 fleets, 312 placements, table 15055
+[x1 rho0    582s] cost tie-break: $2.76 -> $2.76/h at 4.410 nines (1 rounds)
+[x1 rho0    582s] main ILP 4.409 (5 rounds, ILP 1s, MC 2s, +0 consolidation columns) -> lattice 4.410 (3 rounds on 51 columns, ILP 0s, MC 0s)
+[x1 rho0    582s] new ILP 9%: 4.41 nines $2.76/h, 588 cands, 5 rounds
+[x1 rho0    586s] budget $20.17: 11 fleets, 2514 placements, table 15055
+[x1 rho0    597s] cost tie-break: $19.36 -> $15.71/h at 6.059 nines (1 rounds)
+[x1 rho0    597s] main ILP 6.060 (2 rounds, ILP 1s, MC 1s, +0 consolidation columns) -> lattice 6.068 (6 rounds on 1128 columns, ILP 2s, MC 5s)
+[x1 rho0    597s] new ILP 68%: 6.06 nines $15.71/h, 2791 cands, 2 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    598s] cost tie-break: $4.61 -> $4.61/h at 5.719 nines (15 rounds)
+[x1 rho1    598s] main ILP 5.617 (15 rounds, ILP 12s, MC 7s, +0 consolidation columns) -> lattice 5.719 (11 rounds on 80 columns, ILP 1s, MC 2s)
+[x1 rho1    598s] new ILP 15%: 5.72 nines $4.61/h, 1953 cands, 15 rounds
+[x1 rho0    600s] budget $5.33: 9 fleets, 1824 placements, table 15055
+[x1 rho1    601s] budget $6.15: 10 fleets, 2078 placements, table 15055
+[x1 rho0    632s] cost tie-break: $5.32 -> $4.87/h at 5.912 nines (3 rounds)
+[x1 rho0    632s] main ILP 5.888 (15 rounds, ILP 21s, MC 5s, +0 consolidation columns) -> lattice 5.920 (8 rounds on 154 columns, ILP 1s, MC 2s)
+[x1 rho0    632s] new ILP 18%: 5.91 nines $4.87/h, 2101 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    637s] budget $27.73: 11 fleets, 2660 placements, table 15055
+[x1 rho1    645s] cost tie-break: $6.07 -> $5.02/h at 5.834 nines (4 rounds)
+[x1 rho1    645s] main ILP 5.668 (15 rounds, ILP 22s, MC 12s, +0 consolidation columns) -> lattice 5.842 (7 rounds on 159 columns, ILP 1s, MC 4s)
+[x1 rho1    645s] new ILP 20%: 5.83 nines $5.02/h, 2360 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    648s] cost tie-break: $21.81 -> $18.20/h at 6.062 nines (2 rounds)
+[x1 rho0    648s] main ILP 6.062 (2 rounds, ILP 1s, MC 0s, +400 consolidation columns) -> lattice 6.069 (8 rounds on 1598 columns, ILP 2s, MC 3s)
+[x1 rho0    648s] new ILP 93%: 6.06 nines $18.20/h, 2937 cands, 2 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    651s] budget $9.23: 12 fleets, 2648 placements, table 15055
+[x1 rho0    652s] budget $7.82: 11 fleets, 2367 placements, table 15055
+[x1 rho0    658s] cost tie-break: $7.78 -> $7.41/h at 6.006 nines (1 rounds)
+[x1 rho0    658s] main ILP 6.008 (1 rounds, ILP 0s, MC 0s, +0 consolidation columns) -> lattice 6.014 (14 rounds on 200 columns, ILP 1s, MC 2s)
+[x1 rho0    658s] new ILP 26%: 6.01 nines $7.41/h, 2644 cands, 1 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    679s] min-cost @ rf3-blind (4.857 nines, $11.70/h): $4.38/h at 5.895 believed nines (15 rounds, 2374 columns, B_hi 0.15)
+[x1 rho0    681s] min-cost @ rf3-cheap (3.740 nines, $2.76/h): $2.69/h at 4.116 believed nines (4 rounds, 592 columns, B_hi 0.0925423)
+[x1 rho0    684s] min-cost @ rf5-blind (5.790 nines, $20.17/h): $3.86/h at 5.793 believed nines (3 rounds, 2374 columns, B_hi 0.15)
+[x1 rho0    696s] min-cost @ rf5-cheap (5.471 nines, $5.33/h): $3.39/h at 5.485 believed nines (8 rounds, 2374 columns, B_hi 0.15)
+[x1 rho0    698s] min-cost @ rf7-blind (6.012 nines, $27.73/h): $7.60/h at 6.013 believed nines (1 rounds, 4885 columns, B_hi 0.3)
+[x1 rho0    701s] min-cost @ rf7-cheap (5.820 nines, $7.82/h): $3.97/h at 5.823 believed nines (4 rounds, 2374 columns, B_hi 0.15)
+[x1 rho1    707s] cost tie-break: $9.09 -> $8.71/h at 5.973 nines (6 rounds)
+[x1 rho1    707s] main ILP 5.955 (15 rounds, ILP 23s, MC 12s, +0 consolidation columns) -> lattice 5.981 (12 rounds on 217 columns, ILP 1s, MC 6s)
+[x1 rho1    707s] new ILP 30%: 5.97 nines $8.71/h, 2930 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    716s] budget $15.38: 11 fleets, 2441 placements, table 15055
+[x1 rho0    736s] validated @ rf3-blind: max-avail 6.01172885161107 min-cost 5.76598172698847 nines
+[x1 rho1    770s] cost tie-break: $15.31 -> $13.03/h at 6.015 nines (6 rounds)
+[x1 rho1    770s] main ILP 6.014 (15 rounds, ILP 28s, MC 7s, +0 consolidation columns) -> lattice 6.022 (15 rounds on 284 columns, ILP 2s, MC 8s)
+[x1 rho1    770s] new ILP 50%: 6.02 nines $13.03/h, 2723 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho0    771s] validated @ rf3-cheap: max-avail 4.292313107894558 min-cost 4.115759160960391 nines
+[x1 rho1    774s] budget $12.47: 11 fleets, 2382 placements, table 15055
+[x1 rho0    807s] validated @ rf5-blind: max-avail 6.028750162736262 min-cost 5.65275714869144 nines
+[x1 rho0    846s] validated @ rf5-cheap: max-avail 5.663921889472948 min-cost 5.280465868617823 nines
+[x1 rho1    865s] cost tie-break: $12.46 -> $10.29/h at 5.988 nines (6 rounds)
+[x1 rho1    865s] main ILP 5.984 (15 rounds, ILP 64s, MC 8s, +0 consolidation columns) -> lattice 5.996 (9 rounds on 281 columns, ILP 1s, MC 7s)
+[x1 rho1    865s] new ILP 41%: 5.99 nines $10.29/h, 2664 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    868s] budget $2.65: 3 fleets, 477 placements, table 15055
+[x1 rho1    878s] cost tie-break: $2.65 -> $2.64/h at 4.369 nines (3 rounds)
+[x1 rho1    878s] main ILP 4.369 (10 rounds, ILP 4s, MC 5s, +0 consolidation columns) -> lattice 4.369 (1 rounds on 16 columns, ILP 0s, MC 0s)
+[x1 rho1    878s] new ILP 9%: 4.37 nines $2.64/h, 759 cands, 10 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    883s] budget $22.82: 11 fleets, 2564 placements, table 15055
+[x1 rho0    889s] validated @ rf7-blind: max-avail 6.031544488720595 min-cost 5.965167539510081 nines
+[x1 rho1    903s] cost tie-break: $22.72 -> $20.42/h at 6.042 nines (4 rounds)
+[x1 rho1    903s] main ILP 6.051 (1 rounds, ILP 1s, MC 0s, +0 consolidation columns) -> lattice 6.051 (15 rounds on 333 columns, ILP 2s, MC 11s)
+[x1 rho1    903s] new ILP 74%: 6.04 nines $20.42/h, 2846 cands, 1 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    907s] budget $5.17: 10 fleets, 2112 placements, table 15055
+[x1 rho0    929s] validated @ rf7-cheap: max-avail 5.967880588639968 min-cost 5.614994415276858 nines
+[x1 rho0    929s] done
+[x1 rho1    964s] cost tie-break: $5.13 -> $5.13/h at 5.593 nines (15 rounds)
+[x1 rho1    964s] main ILP 5.434 (15 rounds, ILP 19s, MC 12s, +0 consolidation columns) -> lattice 5.593 (7 rounds on 73 columns, ILP 1s, MC 2s)
+[x1 rho1    964s] new ILP 17%: 5.59 nines $5.13/h, 2393 cands, 15 rounds
+[x1 rho1    969s] budget $30.22: 11 fleets, 2467 placements, table 15055
+[x1 rho1    972s] cost tie-break: $26.74 -> $23.63/h at 6.051 nines (1 rounds)
+[x1 rho1    972s] main ILP 6.054 (1 rounds, ILP 0s, MC 0s, +0 consolidation columns) -> lattice 6.060 (3 rounds on 329 columns, ILP 0s, MC 1s)
+[x1 rho1    972s] new ILP 98%: 6.05 nines $23.63/h, 2749 cands, 1 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1    976s] budget $7.62: 11 fleets, 2395 placements, table 15055
+[x1 rho1   1081s] cost tie-break: $7.56 -> $6.40/h at 5.899 nines (6 rounds)
+[x1 rho1   1081s] main ILP 5.871 (15 rounds, ILP 80s, MC 12s, +0 consolidation columns) -> lattice 5.907 (13 rounds on 209 columns, ILP 1s, MC 6s)
+[x1 rho1   1081s] new ILP 25%: 5.90 nines $6.40/h, 2676 cands, 15 rounds (cost tie-break within 0.01 nines of the best)
+[x1 rho1   1083s] min-cost @ rf3-blind (4.832 nines, $12.47/h): $2.89/h at 4.832 believed nines (3 rounds, 1939 columns, B_hi 0.1)
+[x1 rho1   1085s] min-cost @ rf3-cheap (3.681 nines, $2.65/h): $2.52/h at 4.021 believed nines (3 rounds, 759 columns, B_hi 0.0861027)
+[x1 rho1   1104s] min-cost @ rf5-blind (5.790 nines, $22.82/h): $5.02/h at 5.834 believed nines (15 rounds, 4307 columns, B_hi 0.2)
+[x1 rho1   1129s] min-cost @ rf5-cheap (5.450 nines, $5.17/h): $4.61/h at 5.719 believed nines (15 rounds, 3099 columns, B_hi 0.15)
+[x1 rho1   1131s] min-cost @ rf7-blind (6.012 nines, $30.22/h): $11.07/h at 6.013 believed nines (1 rounds, 5108 columns, B_hi 0.5)
+[x1 rho1   1135s] min-cost @ rf7-cheap (5.765 nines, $7.62/h): $4.22/h at 5.767 believed nines (3 rounds, 4307 columns, B_hi 0.2)
+[x1 rho1   1166s] validated @ rf3-blind: max-avail 5.95282391000933 min-cost 4.687369766221379 nines
+[x1 rho1   1199s] validated @ rf3-cheap: max-avail 4.309638474605127 min-cost 4.012398113975049 nines
+[x1 rho1   1238s] validated @ rf5-blind: max-avail 6.014040587152972 min-cost 5.671594816708514 nines
+[x1 rho1   1255s] validated @ rf5-cheap: max-avail 5.58733756572141 min-cost 5.58733756572141 nines
+[x1 rho1   1286s] validated @ rf7-blind: max-avail 6.020571512952969 min-cost 5.918279684532499 nines
+[x1 rho1   1317s] validated @ rf7-cheap: max-avail 5.808951690904225 min-cost 5.683514304517194 nines
+[x1 rho1   1317s] done

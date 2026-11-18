@@ -4,6 +4,7 @@
 #
 #   bash infra/cpu/pareto_gates.sh A   # machines-only 1x+30x (rho0, rho1) + network 30x rho0
 #   bash infra/cpu/pareto_gates.sh B   # network 1x (rho0, rho1) + network 30x rho1 + on-demand 1x+30x (rho0, rho1)
+#   bash infra/cpu/pareto_gates.sh X1  # 1x only, no network pricing: all machines (with spot) + on-demand only
 #
 # 12 configurations over two VMs, three 30x configurations each. Every point's availability = mean user-RSM
 # availability x schema metadata x system tables (both gates: outages counted beyond the 45 s schema lease, RF
@@ -13,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [[ -d powder ]] || cd ../..
 . .venv/bin/activate
-ROLE=${1:?usage: pareto_gates.sh A|B}
+ROLE=${1:?usage: pareto_gates.sh A|B|X1}
 OUT=outputs/figs/pareto-gates
 mkdir -p $OUT/logs
 cat COMMIT > $OUT/logs/commit-$ROLE.txt 2>/dev/null || git log -1 --format=%h > $OUT/logs/commit-$ROLE.txt
@@ -40,7 +41,11 @@ case $ROLE in
     run network-x30-rho1 --scales 30 --prices rho1 --workers 1 "${NET[@]}" --output $OUT/network
     run ondemand --scales 1 30 --prices rho0 rho1 --workers 4 --tier ondemand --output $OUT/ondemand
     ;;
-  *) echo "role must be A or B" >&2; exit 2 ;;
+  X1)
+    run machines-x1 --scales 1 --prices rho0 rho1 --workers 2 --output $OUT/machines
+    run ondemand-x1 --scales 1 --prices rho0 rho1 --workers 2 --tier ondemand --output $OUT/ondemand
+    ;;
+  *) echo "role must be A, B or X1" >&2; exit 2 ;;
 esac
 rc=0
 while read -r name pid; do

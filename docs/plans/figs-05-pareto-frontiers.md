@@ -341,3 +341,43 @@ solution. They cost about 40% of their on-demand twins, and their interruptions 
 - Outputs:
   - `outputs/figs/pareto-gates/pareto-{machines,network,ondemand}.{png,svg,md}`
   - the user-only curves stay in `outputs/figs/pareto/` for comparison
+
+### Run X1 (user request 2026-11-18): 1x, no network pricing, with and without spot
+
+- `infra/cpu/pareto_gates.sh X1` on one c7i.8xlarge (handle `pareto-x1`): machines-only x1 rho0/rho1 (all machines)
+  and on-demand-only x1 rho0/rho1, both gates, the same flags as above.
+- MC cache seeded from `outputs/figs/pareto/cache` (`exact-x1-b3-is1.json`, `table-x1.json`).
+- Limits: estimate 1-1.5 h; backstop 150 min; stop at 2.5 h; cap $4; teardown verified.
+
+#### Results X1 (2026-11-18, `outputs/figs/pareto-gates/`)
+
+**Run.**
+- Commit `ed3b169` on a c7i.8xlarge, 23:17-23:46 UTC (all machines 22 min, on-demand 29 min), rc=0.
+- About 40 min of VM time, about $1. Teardown verified (nothing tagged `pareto-x1`).
+
+**Outputs.** Figures `pareto-machines` (all machines, with spot) and `pareto-ondemand` (no spot), with tables
+alongside. Availability = mean RSM x schema metadata x system tables (outages beyond 45 s), independently
+validated.
+
+**Gates.**
+- The ILP places them on RF7 in 85 of 96 picks (otherwise RF5, or RF3 twice). Gate availability is >= 5.2 nines with
+  spot and >= 6.9 nines on-demand.
+- Baselines place them by their own policy and get gates as weak as 4.2 nines.
+- Against the user-only curves (`outputs/figs/pareto/`, all machines):
+  - the baselines lose 0.01-0.36 nines, most for cheapest-first RF3 (4.10 -> 3.74);
+  - the max-availability ILP points change by -0.10 to +0.06 nines, within noise for most.
+  - So the gates widen the ILP's advantage over the baselines.
+
+**With vs. without spot.**
+
+| | Cheapest point | Ceiling |
+|---|---|---|
+| With spot | $2.5-2.8/h at 3.7-4.3 nines | about 6.0 nines from about $10/h |
+| On-demand only | about $9.8/h, already 5.3-5.9 nines | about 6.0 nines (no higher) |
+
+- Spot buys the cheap end of the curve; the plateau is the same.
+- Savings of the min-cost ILP against the baselines are similar in both settings: 37-81% vs. price-blind and RF5/RF7
+  cheapest-first, 0-5% vs. cheapest-first RF3.
+
+**Caveat.** The min-cost shortfall persists: 16 of 24 min-cost points have a 95% CI entirely below their target. The
+fix (constrain on a pessimistic bound) is not yet implemented.
