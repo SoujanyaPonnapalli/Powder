@@ -19,6 +19,11 @@ rustup toolchain install nightly-2026-01-30 --profile minimal --component rust-s
 export RUSTUP_TOOLCHAIN=nightly-2026-01-30
 rustc --version > "$OUT/rustc.txt"
 clang --version > "$OUT/clang.txt"
+c++ --version > "$OUT/cxx.txt"
+# Legacy bundled Abseil relied on transitive integer-type includes removed by
+# modern libstdc++. This only supplies the missing standard declarations.
+export CXXFLAGS="${CXXFLAGS:-} -include cstdint"
+printf '%s\n' "$CXXFLAGS" > "$OUT/cxxflags.txt"
 git clone --depth 1 --branch v8.5.8 --filter=blob:none https://github.com/tikv/tikv.git "$SOURCE/tikv"
 git clone --filter=blob:none --no-checkout https://github.com/tikv/raft-rs.git "$SOURCE/raft-rs"
 git -C "$SOURCE/raft-rs" checkout ad13f3d90780f53aea2488c6a4b76c0d334bf136

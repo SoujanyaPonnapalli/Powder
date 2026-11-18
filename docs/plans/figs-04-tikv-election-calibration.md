@@ -328,6 +328,20 @@ Reserve **$4.50** of the existing $60 for build compute/storage/IPv4; do not cop
 binary/patch/provenance and tear the builder down before launching measurement VMs. If the build or subsequent
 validity gates cannot finish within the remaining budget, stop rather than add spend or promote approximations.
 
+### Build attempt 1 and bounded compatibility retry
+
+- Attempt `election-build-20261118-175846` prepared the exact source/lock override successfully, then failed in
+  bundled `grpcio-sys`/Abseil C++ compilation: legacy headers reference `uint8_t`/`uint64_t` without `<cstdint>`
+  on modern libstdc++. No instrumented server or calibration dataset was produced.
+- Instance launched 17:59:03 UTC and termination was requested 18:03:16 UTC on 2026-11-18: about **$0.1133 compute**
+  at the quoted rate, plus small ancillary charges. Independent scoped checks confirmed termination and no VPC,
+  subnet, route table, gateway, security group, key pair, ENI or volume remaining for that build handle.
+- Downloaded the exact gRPC crate locally, checked its Cargo.lock checksum, and reproduced the header compile
+  failure with a syntax-only test. `-include cstdint` made the same test pass. Apply that **standard-header-only
+  CXXFLAGS workaround**, recording compiler/flags, without modifying dependency caches or protocol code.
+- One retry retains the 120-minute build / 135-minute lifetime limits. Its maximum compute plus attempt 1 and
+  small ancillary charges still fit the reserved $4.50. Do not silently exceed that cumulative build reservation.
+
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
 - https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L98-L110
