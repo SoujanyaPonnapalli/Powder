@@ -218,6 +218,9 @@ class PlacementSolution:
     full_access_availability: float | None = None
     global_access_availability: float | None = None
     per_shard_access: Mapping[str, float] | None = None
+    # Shared "gate" RSMs (e.g. TiDB schema metadata, system tables): one chosen candidate per gate, in the order
+    # the gates were given (solve_unique_cost_gurobi(gates=...)). Empty without gates.
+    gate_selected: tuple[PlacementCandidate, ...] = ()
 
     @cached_property
     def total_rsms(self) -> int:

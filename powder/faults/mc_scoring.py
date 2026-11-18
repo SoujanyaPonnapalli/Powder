@@ -176,9 +176,15 @@ def catalogue_batch_sampler(lib, cat: dict, machine_ids: Sequence[str], scenario
     return sample
 
 
-def node_config_batch_sampler(configs: Sequence, protocol, strategy, *, horizon_s: float, network=None):
+def node_config_batch_sampler(configs: Sequence, protocol, strategy, *, horizon_s: float, network=None,
+                              episode_threshold_seconds: float | None = None):
     """One fixed-horizon Rust MC RSM job over explicit NodeConfigs (e.g. scaled catalogue machines).
-    The engine returns only its aggregates (``--summary-only``), not one record per run."""
+    The engine returns only its aggregates (``--summary-only``), not one record per run.
+
+    With ``episode_threshold_seconds`` T, ``mean`` is 1 - (mean post-threshold tail) / horizon: only the part of
+    each outage episode beyond T counts (sum over episodes of max(d - T, 0); e.g. TiDB's 45 s schema lease). The
+    engine reports no per-run spread of that tail; per run it is at most the total downtime, so ``sample_std`` is
+    then the bound sqrt(E[downtime fraction^2]) from the plain availability's mean and std (an upper bound)."""
     from powder.mc_backend import run_monte_carlo_summary
     from powder.simulation import ClusterState, NetworkState, NodeState
 
@@ -188,9 +194,13 @@ def node_config_batch_sampler(configs: Sequence, protocol, strategy, *, horizon_
     def sample(count: int, seed: int) -> BatchSummary:
         summary = run_monte_carlo_summary(cluster, strategy, protocol, num_simulations=count,
                                           max_time=horizon_s, stop_on_data_loss=False, seed=seed,
-                                          network_config=network)
+                                          network_config=network, episode_threshold_seconds=episode_threshold_seconds)
         if summary["num_runs"] != count:
             raise ValueError("Rust MC returned fewer runs than requested")
+        if episode_threshold_seconds is not None:
+            tail = float(summary["episode_summary"]["post_threshold_seconds_mean"])
+            down_rms = math.hypot(float(summary["availability_std"]), 1.0 - float(summary["availability_mean"]))
+            return BatchSummary(count, 1.0 - tail / horizon_s, down_rms)
         return BatchSummary(count, float(summary["availability_mean"]), float(summary["availability_std"]))
 
     return sample
