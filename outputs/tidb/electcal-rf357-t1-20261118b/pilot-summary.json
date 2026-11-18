@@ -1,0 +1,38 @@
+{
+  "status": "pilot_only_not_promoted",
+  "endpoint": "disconnect_to_leader",
+  "samples_per_rf": 30,
+  "cohorts": {
+    "3": {
+      "n": 30,
+      "mean_s": 4.722706261133333,
+      "median_s": 4.724009006499999,
+      "min_s": 3.918813452,
+      "max_s": 6.521641145,
+      "max_uncertainty_s": 0.0020510585,
+      "mean_cycle_s": 9.198380749566669
+    },
+    "5": {
+      "n": 30,
+      "mean_s": 4.265319415733333,
+      "median_s": 4.053357128,
+      "min_s": 3.811149601,
+      "max_s": 8.846404949,
+      "max_uncertainty_s": 0.0019661945000000003,
+      "mean_cycle_s": 9.138253188533346
+    },
+    "7": {
+      "n": 30,
+      "mean_s": 4.106125428533334,
+      "median_s": 4.0357297845,
+      "min_s": 3.860145936,
+      "max_s": 5.023633489,
+      "max_uncertainty_s": 0.0020940679999999997,
+      "mean_cycle_s": 9.607141904500002
+    }
+  },
+  "full_phase_started": false,
+  "cleanup_verified": true,
+  "projected_3000_cycle_hours": 8.005951587083336,
+  "note": "Descriptive pilot, not a 3000-sample calibrated profile. Retained source captures and fault timing cross-checked; no defaults changed."
+}

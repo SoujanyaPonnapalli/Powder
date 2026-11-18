@@ -2,9 +2,9 @@
 
 Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
 
-**Status: first cloud startup attempt stopped before trials; cleanup verified; preparing a cheaper staged
-startup retry within the same approved budget.** Minimal file hook is built and locally validated. There are
-zero calibration samples and no measured profile or new simulator default has been promoted. The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
+**Status: source-timed pilot passed (30/RF, 90 elections); full phase intentionally stopped by runtime gate;
+all 18 VMs and scoped resources verified deleted. Awaiting collection-scope/budget decision.** No 3,000-sample
+profile or new simulator default has been promoted from the small pilot. The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
 across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
 conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
 censoring gates. This supersedes the standalone four-Region RTT proposal in
@@ -397,6 +397,63 @@ validity gates cannot finish within the remaining budget, stop rather than add s
 
 Relevant lifecycle source: https://github.com/systemd/systemd/blob/v255/src/shared/clean-ipc.c and
 https://github.com/systemd/systemd/blob/v255/src/login/logind-user.c .
+
+## 8. Successful pilot, runtime gate and scope decision
+
+Run `electcal-rf357-t1-20261118b` passed no-fault RF3 startup validation, then ran **30 physical leader-isolation
+trials per RF concurrently**. All **90 source-timed trials** passed the clock, identity, higher-term replacement,
+write-confirmation, heal and catch-up gates. The /run-based source files were retained successfully. Raw source
+captures and fault timestamp arithmetic were rechecked locally. This is a pilot, **not a 3,000-sample profile**.
+
+| RF | N | Mean election s | Median s | Min s | Max s | Max audited timing uncertainty | Mean full cycle s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 30 | 4.722706 | 4.724009 | 3.918813 | 6.521641 | 2.0511 ms | 9.198381 |
+| 5 | 30 | 4.265319 | 4.053357 | 3.811150 | 8.846405 | 1.9662 ms | 9.138253 |
+| 7 | 30 | 4.106125 | 4.035730 | 3.860146 | 5.023633 | 2.0941 ms | 9.607142 |
+
+Effective startup configuration was checked: 100 ms base tick, election/min/max ticks 10/10/20, heartbeat ticks 2,
+lease 900 ms, hibernate-regions=true. The low-load pilot's measured total is not simply Uniform(1,2)+one RTT.
+In the first RF3 example, diagnostic log prints place the surviving candidate's campaign about 4.43 s after
+isolation, real voting around 4.49 s, and Leader around 4.55 s; the precise file capture gave 4.552602 s. These
+**ordinary log phase times are qualitative only**, not the primary measurement clock. Much of the observed delay
+preceded campaigning. Hibernation/wake-up behavior is a possible factor; no unverified causal claim or configuration
+change is used to erase the measured delay.
+
+At the slowest measured cycle mean, 3,000 separate physical trials/RF need **about 8.01 h in parallel**, before
+one-time setup/cleanup; roughly **$99 compute** for that interval alone. Thus the original four-hour/$60 scope was
+not feasible. The runtime gate stopped **before the full phase**, rather than weakening reset gates or collecting
+incomplete data and promoting it. Cleanup verified deletion of 18 instances, all tagged network resources/keys,
+ENIs and volumes in the three Regions. There are no study VMs left running while awaiting user feedback.
+
+Pilot compute estimate: **$2.8267**. Cumulative build + failed startup + pilot compute estimate: **$6.0954**,
+plus storage/IPv4/transfer. These are launch-to-termination-request price estimates, not a bill. Before any new
+allocation round cumulative prior spend up conservatively and include it in the financial envelope.
+
+Evidence: `outputs/tidb/electcal-rf357-t1-20261118b/{pilot-summary.json,cleanup.json,cost-estimate.json}` and retained
+cohort trial/cycle/fault/source-capture files. No default profile changed.
+
+### Choices requiring review before another paid run
+
+1. **Batch five real Raft groups per host fault (recommended within the original $60).** Use the five initial
+   TiKV Regions, with all five leaders placed on the selected store before isolation. Hold the same physical
+   leader partition once, measure all five actual elections from their source captures, confirm all groups,
+   then reconnect/catch up. **600 physical faults/RF x 5 elections = 3,000 election observations/RF**. Run the
+   RF3/RF5/RF7 clusters in parallel across the same three AWS Regions. This is a **new five-active-group workload
+   profile**, not silently pooled with the one-target-Region pilot. Retain fault-group IDs and whole five-election
+   vectors; uncertainty is clustered by physical fault/time block, not falsely IID across 3,000 observations.
+   Keep clock/health/censoring gates and the $60 cumulative budget; use a shorter affordable lifetime and a new
+   pilot to verify runtime. No extra measurement VMs or binary rebuild needed.
+2. **Retain one measured Region per physical fault and 3,000 physical trials/RF.** At observed cycle time, plan
+   about 8 h plus setup. A proposed **$140 total cap** accommodates the already spent amount, the unchanged 18-VM
+   fleet, a maximum ten-hour VM backstop (~$123.48 compute), and ancillary reserve. This is **not authorized** by
+   the earlier $60 selection; require explicit approval before changing caps/timeouts.
+3. **Collect 1,000 physical trials/RF (3,000 total)** within the original $60. Expected about 2.7 h of cycles plus
+   setup; reduce lifetime to an affordable ceiling after accounting for prior spend. Less tail precision and
+   explicitly fewer than the requested 3,000 per deployment. Requires approval of the count change.
+4. Stop after the pilot; preserve the validated tooling and descriptive pilot only.
+
+Do not start another fleet or reinterpret correlated elections as independent physical trials without that
+choice. Clock/file instrumentation remains the user's small direct-capture method in every option.
 
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
