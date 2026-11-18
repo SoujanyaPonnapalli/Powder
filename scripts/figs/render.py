@@ -5,6 +5,7 @@
     python scripts/figs/render.py sensitivity       # outputs/figs/sensitivity/sensitivity.json
     python scripts/figs/render.py scalability       # outputs/figs/scalability/past_runs.json
     python scripts/figs/render.py reconfig DIR      # outputs/reconfig-cadence*/summary.json
+    python scripts/figs/render.py pareto DIR        # outputs/figs/pareto/{machines,network} (rows/*.json)
 
 Palette: the dataviz reference categorical order (blue, orange, aqua, yellow, ...); text in ink tokens.
 """
@@ -341,11 +342,116 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout.json
              f"counts only waits beyond the {d.get('client_slo_s', 5):g} s client SLO.", fontsize=6.5, color=MUTED)
     save(fig, Path(path).parent / "election_timeout")
 
+# ------------------------------------------------------------------------------------------------ Pareto
+
+PARETO_BASELINES = {"blind": ("Price-blind baseline", "o"), "cheap": ("Cheapest-first baseline", "s")}
+PARETO_PRICES = {"rho0": "independent prices", "rho1": "reliability-ranked prices"}
+
+
+def _vnines(r: dict) -> tuple[float, float, float]:
+    """(nines, lower, upper) of a row's independent validation (believed nines if it was not validated)."""
+    v = r.get("validated")
+    if not v:
+        return r["nines"], r["nines"], r["nines"]
+    lo, hi = v.get("nines_ci95", [v["nines"], v["nines"]])
+    return v["nines"], lo, min(hi, v["nines"] + 0.5)   # an upper bound at A = 1 is unbounded in nines: clip
+
+
+def pareto_points(row: dict) -> list[dict]:
+    """Per baseline: the baseline, the max-availability ILP at its cost and the min-cost ILP at its availability."""
+    out = []
+    for name, e in row["anchored"].items():
+        base, mx, mc = row["baselines"][name], row["new_ilp"][e["budget_key"]], e["min_cost"]
+        out.append({"name": name, "rf": int(name[2]), "policy": name.split("-")[1],
+                    "base": (base["cost_per_hour"], *_vnines(base)),
+                    "max": (mx["cost_per_hour"], *_vnines(mx)) if mx.get("feasible") else None,
+                    "min": (mc["cost_per_hour"], *_vnines(mc)) if mc.get("feasible") else None,
+                    "target_met": mc.get("target_met", True)})
+    return out
+
+
+def pareto_envelope(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Non-dominated (cost, nines) points, cheapest first: each costs more and is more available than the last."""
+    env = []
+    for c, n in sorted(points, key=lambda p: (p[0], -p[1])):
+        if not env or n > env[-1][1]:
+            env.append((c, n))
+    return env
+
+
+def pareto(directory: str) -> None:
+    d = Path(directory)
+    rows = {(r["rate_scale"], r["price"]): r for r in map(lambda f: json.loads(f.read_text()), sorted(d.glob("rows/*.json")))}
+    scales, prices = sorted({k for k, _ in rows}), ["rho0", "rho1"]
+    network = any(r.get("write_gb_per_s") for r in rows.values())
+    fig, axes = plt.subplots(len(scales), 2, figsize=(9.2, 3.6 * len(scales)), squeeze=False)
+    table = ["| faults | prices | baseline | $/h | nines | max-avail $/h | nines | min-cost $/h | nines | saving |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for i, k in enumerate(scales):
+        for j, pm in enumerate(prices):
+            ax = axes[i][j]
+            r = rows.get((k, pm))
+            ax.set_title(f"{k:g}x faults, {PARETO_PRICES[pm]}", fontsize=9, color=INK, loc="left")
+            if r is None:
+                ax.text(0.5, 0.5, "not finished", transform=ax.transAxes, ha="center", color=MUTED)
+                continue
+            pts = pareto_points(r)
+            ilp = [p[key] for p in pts for key in ("max", "min") if p[key]]
+            env = pareto_envelope([(c, n) for c, n, _, _ in ilp])
+            xs, ys = [], []
+            for (c, n), nxt in zip(env, env[1:] + [None]):
+                xs += [c] if nxt is None else [c, nxt[0]]
+                ys += [n] if nxt is None else [n, n]
+            ax.plot(xs, ys, color=INK2, linewidth=1.4, zorder=2, label="ILP Pareto frontier")
+            for p in pts:
+                bc, bn = p["base"][:2]
+                for key, color in (("max", BLUE), ("min", ORANGE)):
+                    if p[key]:
+                        ax.annotate("", xy=p[key][:2], xytext=(bc, bn), zorder=1,
+                                    arrowprops={"arrowstyle": "-|>", "color": MUTED, "lw": 0.7, "shrinkA": 5,
+                                                "shrinkB": 5, "mutation_scale": 7})
+                label, marker = PARETO_BASELINES[p["policy"]]
+                ax.errorbar([bc], [bn], yerr=[[bn - p["base"][2]], [p["base"][3] - bn]], fmt=marker, ms=7,
+                            mfc="white", mec=INK2, mew=1.3, ecolor=MUTED, elinewidth=0.8, zorder=4)
+                ax.annotate(f"RF{p['rf']}", (bc, bn), xytext=(6, -3), textcoords="offset points", fontsize=7,
+                            color=INK2)
+                for key, color in (("max", BLUE), ("min", ORANGE)):
+                    if p[key]:
+                        c, n, lo, hi = p[key]
+                        ax.errorbar([c], [n], yerr=[[n - lo], [hi - n]], fmt="o", ms=5.5, color=color, mec="white",
+                                    mew=1.2, ecolor=color, elinewidth=0.8, zorder=5)
+                m, x = p["max"], p["min"]
+                table.append(f"| {k:g}x | {pm} | {p['name']} | {bc:.2f} | {bn:.2f} | "
+                             + (f"{m[0]:.2f} | {m[1]:.2f} | " if m else "- | - | ")
+                             + (f"{x[0]:.2f} | {x[1]:.2f}{'' if p['target_met'] else '*'} | {1 - x[0] / bc:.0%} |"
+                                if x else "- | - | - |"))
+            ax.set_xlabel("Cluster cost, $/h" + (" (machines + replication)" if network else " (machines)"))
+            ax.set_ylabel("Availability (nines)")
+    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="ILP Pareto frontier"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white", label="ILP: max availability at baseline cost"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=ORANGE, mec="white", label="ILP: min cost at baseline availability"),
+               *[plt.Line2D([], [], ls="", marker=mk, ms=7, mfc="white", mec=INK2, label=lb)
+                 for lb, mk in PARETO_BASELINES.values()]]
+    fig.legend(handles=handles, loc="upper center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
+    rate = next((r["write_gb_per_s"] for r in rows.values() if r.get("write_gb_per_s")), 0)
+    note = (f"Cost includes Raft replication at {rate * 1e9 / 2**20 * 8:g} Mibit/s per RSM to each follower "
+            "(AWS transfer prices; same AZ free). " if network else "No network cost. ")
+    runs = ", ".join((f"{r['validate_runs'] / 1e6:g}M" if r['validate_runs'] >= 1e6 else f"{r['validate_runs'] / 1000:g}k") + f" at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
+                     or (k, prices[0]) not in rows)
+    n_rsms = len(next(iter(rows.values()))["baselines"]["rf3-blind"]["placements"])
+    fig.text(0.01, -0.01, note + f"Availability: independent validation ({runs} runs per placement), 95% CI whiskers; "
+             f"{n_rsms} RSMs, 720 h.", fontsize=6.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.01, 1, 0.93))
+    name = f"pareto-{d.name}"
+    save(fig, d.parent / name)
+    (d.parent / f"{name}.md").write_text("\n".join(table) + "\n\n* target not met at or below the baseline's cost "
+                                         "(max-availability deployment at that cost shown)\n")
+
 
 def main() -> int:
     cmd, *rest = sys.argv[1:] or ["help"]
     fns = {"whatif": whatif, "ladder": ladder, "sensitivity": sensitivity, "scalability": scalability,
-           "reconfig": reconfig, "election": election}
+           "reconfig": reconfig, "election": election, "pareto": pareto}
     if cmd not in fns:
         print(__doc__)
         return 2
