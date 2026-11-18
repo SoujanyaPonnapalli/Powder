@@ -287,7 +287,9 @@ solution. They cost about 40% of their on-demand twins, and their interruptions 
 
 **Optimization.**
 - `solve_unique_cost_gurobi(gates=...)` adds one binary per gate candidate, with exactly one chosen per gate.
-- Gate replicas take machine slots (capacity is shared with user replicas), and their machines are billed.
+- Gate machines are billed, but gate replicas take **no** partition slots: metadata Regions are tiny (MBs) next
+  to a user partition (`gate_uses_capacity=True` opts in). Smoke finding: with slots, the cheapest-first RF3 fleet
+  (every slot full) could not host gates within its own budget.
 - Gate unavailability enters the summed unavailability `num_rsms` times. For availabilities near 1,
   mean x prod(gates) ~= 1 - mean unavailability - sum of gate unavailability, so the objective stays linear and is
   the composite.
@@ -331,7 +333,11 @@ solution. They cost about 40% of their on-demand twins, and their interruptions 
   - hard cap $16;
   - fetch every 20 min;
   - teardown verified for both handles.
-- Before the VMs: a local smoke run (10 RSMs, both gates, machines and on-demand) to check the gate path end to end.
+- Local smoke (2026-11-18, passed): 10 RSMs, both gates, `--rounds 3`, 20k validation; machines-only x1 rho0
+  (2 min) and on-demand x1 rho1 (2 min). All anchored points were present, composite = user x gates, ILP points cost
+  <= their baselines, the on-demand rows have no spot ids, and both figures rendered. The ILP gives the gates RF7
+  placements on machines it already pays for (tail beyond 45 s about 9+ nines at 1x). Gates lower weak baselines:
+  cheapest-first RF3 drops from 3.83 to 3.43 validated nines.
 - Outputs:
   - `outputs/figs/pareto-gates/pareto-{machines,network,ondemand}.{png,svg,md}`
   - the user-only curves stay in `outputs/figs/pareto/` for comparison

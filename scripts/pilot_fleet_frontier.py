@@ -947,9 +947,9 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
             times.update({"main_rounds": rounds, "main_ilp_s": t_ilp, "main_mc_s": t_mc,
                           "consolidation_columns": consolidated, "ascent_rounds": a_rounds,
                           "ascent_ilp_s": a_ilp, "ascent_mc_s": a_mc, "ascent_columns": a_pool})
-            log(f"main ILP {main['nines']:.3f} ({rounds} rounds, ILP {t_ilp:.0f}s, MC {t_mc:.0f}s, "
+            log(f"main ILP {main.get('nines', float('nan')):.3f} ({rounds} rounds, ILP {t_ilp:.0f}s, MC {t_mc:.0f}s, "
                 f"+{consolidated} consolidation columns) -> lattice "
-                f"{row_f.get('max_availability', row_f)['nines']:.3f} ({a_rounds} rounds on {a_pool} columns, ILP {a_ilp:.0f}s, MC {a_mc:.0f}s)")
+                f"{row_f.get('max_availability', row_f).get('nines', float('nan')):.3f} ({a_rounds} rounds on {a_pool} columns, ILP {a_ilp:.0f}s, MC {a_mc:.0f}s)")
         times["budget_wall_s"] = time.time() - t_budget          # optimization only (excludes validation)
         if vruns and not a.min_cost_anchors and row_f.get("feasible"):  # anchors: validated after carry-forward
             row_f["validated"] = validate_row(row_f)

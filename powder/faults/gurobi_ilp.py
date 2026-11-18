@@ -46,14 +46,16 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                              rsm_cost: Sequence[float] | None = None,
                              gates: Sequence[Sequence[PlacementCandidate]] = (),
                              gate_weight: float | None = None,
-                             gate_warm_start: Sequence[tuple[str, ...]] = ()) -> PlacementSolution:
+                             gate_warm_start: Sequence[tuple[str, ...]] = (),
+                             gate_uses_capacity: bool = False) -> PlacementSolution:
     """Max summed availability (or, with ``minimize_cost``, min $/h under an unavailability cap) over candidate
     counts; each used machine is billed once. ``rsm_cost[j]`` ($/h, optional) is billed per RSM that uses
     candidate j, so the budget and the cost objective cover machines + running cost (total $/h).
 
     ``gates[g]`` is the candidate menu of shared gate RSM g (``availability`` = 1 - its gating unavailability,
-    e.g. a post-threshold tail): exactly one is chosen per gate, its replicas take machine slots like any RSM's,
-    and its unavailability enters the summed unavailability ``gate_weight`` times (default ``num_rsms``: an
+    e.g. a post-threshold tail): exactly one is chosen per gate, its machines are billed (and, with
+    ``gate_uses_capacity``, its replicas take slots like any RSM's; by default not: TiDB's metadata Regions are
+    tiny next to a user partition, so they do not use up the per-machine partition capacity), and its unavailability enters the summed unavailability ``gate_weight`` times (default ``num_rsms``: an
     outage of a gate stops all of them; for availabilities near 1, mean RSM availability x prod(gates)
     ~= 1 - mean unavailability - sum gate unavailability). The cap ``max_unavailability_ppm`` covers both.
     ``gate_warm_start``: one placement per gate."""
@@ -92,7 +94,8 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                 gate_by_machine[m].append((g, k))
                 model.addConstr(z[g, k] <= y[m])
     for m in used:
-        model.addConstr(gp.quicksum(x[j] for j in by_machine.get(m, ())) + gp.quicksum(z[gk] for gk in gate_by_machine[m])
+        model.addConstr(gp.quicksum(x[j] for j in by_machine.get(m, ()))
+                        + (gp.quicksum(z[gk] for gk in gate_by_machine[m]) if gate_uses_capacity else 0)
                         <= capacity * y[m])
     bill = gp.quicksum(price[m] * y[m] for m in used)
     if rsm_cost is not None:

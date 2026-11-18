@@ -73,8 +73,12 @@ def test_gate_weight_buys_a_reliable_gate_and_bills_its_machines():
     # Budget for the user machines only: the gate must share them.
     sol = solve_unique_cost_gurobi([USER], PRICE, capacity=3, num_rsms=2, budget=3.0, gates=[[cheap_gate, good_gate]])
     assert sol.gate_selected == (cheap_gate,) and sol.total_cost_per_hour == pytest.approx(3.0)
-    # Gate replicas take slots: capacity 2 leaves no room next to 2 user RSMs, so the gate needs other machines.
-    sol = solve_unique_cost_gurobi([USER], PRICE, capacity=2, num_rsms=2, budget=None, gates=[[cheap_gate, good_gate]])
+    # By default gate replicas take no slots (metadata Regions are tiny): a full fleet still hosts the gate.
+    sol = solve_unique_cost_gurobi([USER], PRICE, capacity=2, num_rsms=2, budget=3.0, gates=[[cheap_gate, good_gate]])
+    assert sol.gate_selected == (cheap_gate,)
+    # With gate_uses_capacity, capacity 2 leaves no room next to 2 user RSMs, so the gate needs other machines.
+    sol = solve_unique_cost_gurobi([USER], PRICE, capacity=2, num_rsms=2, budget=None, gates=[[cheap_gate, good_gate]],
+                                   gate_uses_capacity=True)
     assert sol.gate_selected == (good_gate,)
 
 
