@@ -75,13 +75,22 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--out", default="outputs/figs/fault-rates")
+    ap.add_argument("--deployment", help="plot the machines of a saved deployment instead (rows/x*-rho*.json)")
+    ap.add_argument("--budget-key", default="0.5")
     a = ap.parse_args()
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     cat = C.load(CAT)
-    ms = pick(cat["machines"], a.n)
+    if a.deployment:
+        used = {i for p in json.loads((ROOT / a.deployment).read_text())["new_ilp"][a.budget_key]["placements"] for i in p}
+        ms = [m for m in cat["machines"] if m["id"] in used]
+        name = f"fault_rates_{Path(a.deployment).stem}-b{a.budget_key}"
+        unit = "machines"
+    else:
+        ms = pick(cat["machines"], a.n)
+        name, unit = "fault_rates_100_types", "types"
     span_h = max(m["causes"][c]["hazard"]["edges_h"][-1] for m in ms for c in TRANSIENT
                  if c in m["causes"] and m["causes"][c].get("kind") == "curve")
     days = int(span_h // 24)
@@ -101,7 +110,7 @@ def main() -> int:
             data["machines"].append({"id": m["id"], "recipe": m["recipe_key"], "tier": tier,
                                      "transient_per_year_daily": daily.round(6).tolist()})
         med = np.median(ys, axis=0)
-        ax.plot(np.arange(days), med, color=MEDIAN, lw=2, label=f"median of {len(ys)} types")
+        ax.plot(np.arange(days), med, color=MEDIAN, lw=2, label=f"median of {len(ys)} {unit}")
         style(ax)
         ax.set_title(title, loc="left", fontsize=10, color=INK)
         ax.set_ylabel("events / machine-year (7-day avg)", fontsize=8, color=MUTED)
@@ -127,14 +136,14 @@ def main() -> int:
         data["machines"].append({"id": m["id"], "recipe": m["recipe_key"], "tier": m["tier"],
                                  "disk_age_at_t0_y": age0, "disk_afr_pct_30d": (y * 8766 * 100).round(4).tolist()})
     style(ax)
-    ax.set_title(f"Permanent faults (disk), age-curve sources only: {n_curve} of {len(ms)} types "
+    ax.set_title(f"Permanent faults (disk), age-curve sources only: {n_curve} of {len(ms)} {unit} "
                  f"({n_const} use a constant-rate disk source)", loc="left", fontsize=10, color=INK)
     ax.set_ylabel("annualized failure rate (%)", fontsize=8, color=MUTED)
     ax.set_xlabel("years from t = 0 (each line ends where its age curve's data ends)", fontsize=8, color=MUTED)
     fig.tight_layout()
-    fig.savefig(out / "fault_rates_100_types.png", dpi=150)
-    (out / "fault_rates_100_types.json").write_text(json.dumps(data) + "\n")
-    print(out / "fault_rates_100_types.png", f"{days} days, disk curves {n_curve}, constant {n_const}")
+    fig.savefig(out / f"{name}.png", dpi=150)
+    (out / f"{name}.json").write_text(json.dumps(data) + "\n")
+    print(out / f"{name}.png", f"{days} days, disk curves {n_curve}, constant {n_const}")
     return 0
 
 
