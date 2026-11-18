@@ -479,7 +479,11 @@ def pareto(directory: str) -> None:
                  for lb, mk in PARETO_BASELINES.values()]]
     fig.legend(handles=handles, loc="upper center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
     rate = next((r["write_gb_per_s"] for r in rows.values() if r.get("write_gb_per_s")), 0)
-    note = (f"Cost includes Raft replication at {rate * 1e9 / 2**20 * 8:g} Mibit/s per RSM to each follower "
+    gates = next((r["gates"] for r in rows.values() if r.get("gates")), [])
+    gate_note = ("Availability = mean RSM availability x " + " x ".join(
+        f"{g['name']} (outages beyond {g['threshold_s']:g} s)" for g in gates) + "; gates placed by the ILP. "
+        if gates else "")
+    note = gate_note + (f"Cost includes Raft replication at {rate * 1e9 / 2**20 * 8:g} Mibit/s per RSM to each follower "
             "(AWS transfer prices; same AZ free). " if network else "No network cost. ")
     runs = ", ".join((f"{r['validate_runs'] / 1e6:g}M" if r['validate_runs'] >= 1e6 else f"{r['validate_runs'] / 1000:g}k") + f" at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
                      or (k, prices[0]) not in rows)

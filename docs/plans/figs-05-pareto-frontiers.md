@@ -222,3 +222,122 @@ validated nines (1M runs per placement at 1x, 200k at 30x).
   denser budget grid near such targets would tighten them.
 - One max-availability point is marginally below its baseline: 1x rho1 RF5 cheapest-first, 5.61 vs 5.62 nines, at
   $4.50 vs $5.17. The tie-break traded 0.01 nines for cost.
+
+## Follow-up A: on-demand-only frontier, cluster cost only (`--tier` done 2026-11-18; run folded into Follow-up C)
+
+**Question.** What does the frontier look like without spot instances? Spot machines are 69-99% of every current
+solution. They cost about 40% of their on-demand twins, and their interruptions dominate permanent failures.
+
+**Change (code only).**
+- New flag `--tier ondemand` in `pilot_fleet_frontier.py`. It filters the catalogue to its 1,000 on-demand machines
+  (`tier == "ondemand"`) before anything else runs: baselines, random-menu ILP, clusters, fleets, ILP.
+- Rows record the tier. The default (all 2,000 machines) is unchanged.
+- Test: the filter keeps only on-demand ids.
+- Local smoke: 10 RSMs, as in stage 2.
+
+**Run.**
+- 4 configurations: 1x / 30x x rho0 / rho1, machines only (no `--write-gb-per-s`).
+- All other flags are identical to the machines run (same sampling, anchors and validation):
+  ```
+  pilot_fleet_frontier.py --tier ondemand --scales 1 30 --prices rho0 rho1 \
+    --budget-fractions 0.1 0.15 0.2 0.3 0.5 --baseline-budgets --skip-near 0.1 --min-cost-anchors \
+    --min-batches 3 --rounds 15 --validate-runs 1000000 --validate-runs-scaled --validate-baselines \
+    --workers 4 --mc-threads 8 --gurobi-threads 8 \
+    --output outputs/figs/pareto/ondemand --cache-dir outputs/figs/pareto/cache
+  ```
+- The shared exact cache is keyed by machine ids, so on-demand placements already scored are reused.
+- Optional on the same VM: the missing network 30x rho0 configuration (Follow-up B).
+- The min-cost constraint stays as is (believed scores), so the points compare directly with the spot-inclusive
+  frontier. The known shortfall is reported, not fixed here.
+
+**Compute.**
+- One c7i.8xlarge (32 vCPU, ~$1.43/h).
+- 4 configurations instead of 8, so less contention. The 30x configurations dominate: 3.4-4.4 h each under 8-way
+  sharing, an estimated 2-3 h here.
+- Backstop: self-termination after 270 min. Stop at 4 h of run time.
+- Hard cap: $7 for A alone, $9 with B.
+- Teardown verified as before.
+
+**Output.** `outputs/figs/pareto/pareto-ondemand.{png,svg,md}`, the same 2x2 layout.
+
+## Follow-up C: TiDB metadata gates optimized by the ILP (code done 2026-11-18; not run)
+
+**Decisions (user, 2026-11-18).**
+- Model both the schema metadata and the system tables.
+- Their replicas are placed by the ILP like every other replica.
+- Regenerate every curve with them: machines-only, network (including the missing 30x rho0), and the new
+  on-demand-only curve.
+- Code changes only for now; nothing is run.
+
+**Model: two shared "gate" RSMs.**
+- **G1, schema metadata** (the `m` key range). TiDB must reload schema within the 45 s DDL lease, otherwise writes
+  fail with 8027. Only the post-threshold tail counts: sum over outage episodes of max(d - 45 s, 0)
+  (`episode_threshold_seconds`, Phase 1 of `tidb-write-availability-dependencies.md`).
+- **G2, system tables** (`mysql.*`).
+  - All system-table Regions are pinned by one label-constraint placement rule to exactly the chosen stores, as the
+    exec #7 `machine_class=system` rule does. They therefore share one replica set and fail together, so one RSM
+    models all of them. The model only needs at least one of them to be on the write path, not which one.
+  - Evidence that one is: at G3, cluster-wide 8027 errors appeared when `tidb_mdl_info` / `tidb_background_subtask`
+    lost voters.
+  - 8027 is the lease error, so G2 also uses T = 45 s. Configurable: `--gate system:0` counts every second.
+- **Reported availability** = (mean user-RSM availability) x (1 - tail(G1)/H) x (1 - tail(G2)/H), assuming
+  independence.
+- **Validated s.e.:** delta method over the user and gate estimates. Gate s.e. comes from >= 16 independent chunks,
+  because the engine reports only the mean tail.
+
+**Optimization.**
+- `solve_unique_cost_gurobi(gates=...)` adds one binary per gate candidate, with exactly one chosen per gate.
+- Gate machines are billed, but gate replicas take **no** partition slots: metadata Regions are tiny (MBs) next
+  to a user partition (`gate_uses_capacity=True` opts in). Smoke finding: with slots, the cheapest-first RF3 fleet
+  (every slot full) could not host gates within its own budget.
+- Gate unavailability enters the summed unavailability `num_rsms` times. For availabilities near 1,
+  mean x prod(gates) ~= 1 - mean unavailability - sum of gate unavailability, so the objective stays linear and is
+  the composite.
+- The min-cost cap and the cost tie-break cap use the same composite.
+- **Gate candidates:**
+  - the best `--gate-candidates` (300) placements of the budget's pool, by thresholded exact score where known and
+    the centroid-table estimate otherwise;
+  - the table estimate is plain availability, so it never overstates a gate;
+  - any RF in {3, 5, 7}, which the ILP chooses (PingCAP's example uses 5 for metadata);
+  - selected gate placements get the same three-batch exact MC (thresholded, cached per T) before a solution counts.
+- Gate choices stay open in the lattice ascent, the cost tie-break and the min-cost anchors.
+- **Baselines** place their gates by their own policy: the baseline's first two placements, as PD would place them.
+- **Network curves** bill gate machines, not gate traffic, which is negligible for metadata.
+- The random-menu ILP reference rows are user-only (`gates_not_modeled`). They are not plotted.
+
+**Code.**
+
+| Where | What |
+|---|---|
+| `powder/faults/gurobi_ilp.py` | `gates`, `gate_weight`, `gate_warm_start`; `PlacementSolution.gate_selected` |
+| `powder/faults/mc_scoring.py` | `node_config_batch_sampler(episode_threshold_seconds=)` |
+| `scripts/pilot_fleet_frontier.py` | `--gate NAME:T[:RFS]`, `--gate-candidates`, `--tier`, `Exact(threshold_s=)`, `validate_gate`, `compose_validated`; gate-aware solve loop, lattice ascent, tie-break, anchors and summaries |
+| `scripts/figs/render.py` | footnote states the composite |
+| `tests/test_gate_rsms.py` | 9 tests, including one with the real engine |
+
+**Run plan (needs approval and authorization of paid VMs).**
+- Two c7i.8xlarge VMs, handles `pareto-gates-a` and `pareto-gates-b`, each running `infra/cpu/pareto_gates.sh A|B`.
+- 12 configurations in total, three 30x configurations per VM:
+
+| VM | Configurations |
+|---|---|
+| A | machines-only 1x/30x x rho0/rho1; network 30x rho0 |
+| B | network 1x rho0/rho1; network 30x rho1; on-demand 1x/30x x rho0/rho1 |
+
+- Seed `outputs/figs/pareto-gates/cache` with the committed `outputs/figs/pareto/cache`; user-RSM scores carry over
+  (same engine and seeds).
+- Estimate: 3.5-4.5 h per VM, about $12-13 in total.
+- Limits:
+  - backstop self-termination after 330 min;
+  - stop at 5 h of run time and report whatever finished;
+  - hard cap $16;
+  - fetch every 20 min;
+  - teardown verified for both handles.
+- Local smoke (2026-11-18, passed): 10 RSMs, both gates, `--rounds 3`, 20k validation; machines-only x1 rho0
+  (2 min) and on-demand x1 rho1 (2 min). All anchored points were present, composite = user x gates, ILP points cost
+  <= their baselines, the on-demand rows have no spot ids, and both figures rendered. The ILP gives the gates RF7
+  placements on machines it already pays for (tail beyond 45 s about 9+ nines at 1x). Gates lower weak baselines:
+  cheapest-first RF3 drops from 3.83 to 3.43 validated nines.
+- Outputs:
+  - `outputs/figs/pareto-gates/pareto-{machines,network,ondemand}.{png,svg,md}`
+  - the user-only curves stay in `outputs/figs/pareto/` for comparison

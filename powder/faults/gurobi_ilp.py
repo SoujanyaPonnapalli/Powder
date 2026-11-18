@@ -1,7 +1,8 @@
 """Candidate ILP with unique machine billing, solved by Gurobi (docs/plans/ilp-fleet-sampling.md).
 
 The original count-based model remains the default; its optional ``rsm_cost`` adds a per-RSM running
-cost (e.g. replication traffic) of each candidate to the bill. ``solve_transition_gurobi``
+cost (e.g. replication traffic) of each candidate to the bill, and optional ``gates`` add shared RSMs (one
+placement each, e.g. TiDB's schema metadata and system tables) whose unavailability gates every RSM. ``solve_transition_gurobi``
 adds a named-shard choice, recurring replication transfer and one-time migration
 amortized over an explicit decision horizon. Both models charge a physical machine
 once when used, regardless of whether it was part of the previous deployment.
@@ -42,10 +43,22 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                              warm_start: Sequence[tuple[str, ...]] = (), time_limit: float = 120.0,
                              mip_gap: float = 1e-5, threads: int = 1, seed: int = 0, minimize_cost: bool = False,
                              max_unavailability_ppm: float | None = None,
-                             rsm_cost: Sequence[float] | None = None) -> PlacementSolution:
+                             rsm_cost: Sequence[float] | None = None,
+                             gates: Sequence[Sequence[PlacementCandidate]] = (),
+                             gate_weight: float | None = None,
+                             gate_warm_start: Sequence[tuple[str, ...]] = (),
+                             gate_uses_capacity: bool = False) -> PlacementSolution:
     """Max summed availability (or, with ``minimize_cost``, min $/h under an unavailability cap) over candidate
     counts; each used machine is billed once. ``rsm_cost[j]`` ($/h, optional) is billed per RSM that uses
-    candidate j, so the budget and the cost objective cover machines + running cost (total $/h)."""
+    candidate j, so the budget and the cost objective cover machines + running cost (total $/h).
+
+    ``gates[g]`` is the candidate menu of shared gate RSM g (``availability`` = 1 - its gating unavailability,
+    e.g. a post-threshold tail): exactly one is chosen per gate, its machines are billed (and, with
+    ``gate_uses_capacity``, its replicas take slots like any RSM's; by default not: TiDB's metadata Regions are
+    tiny next to a user partition, so they do not use up the per-machine partition capacity), and its unavailability enters the summed unavailability ``gate_weight`` times (default ``num_rsms``: an
+    outage of a gate stops all of them; for availabilities near 1, mean RSM availability x prod(gates)
+    ~= 1 - mean unavailability - sum gate unavailability). The cap ``max_unavailability_ppm`` covers both.
+    ``gate_warm_start``: one placement per gate."""
     import gurobipy as gp
 
     t0 = time.time()
@@ -53,7 +66,11 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
         rsm_cost = [float(v) for v in rsm_cost]
         if len(rsm_cost) != len(candidates) or any(not math.isfinite(v) or v < 0 for v in rsm_cost):
             raise ValueError("rsm_cost needs one finite nonnegative $/h per candidate")
-    used = sorted({m for c in candidates for m in c.machine_ids})
+    gates = [list(g) for g in gates]
+    if any(not g for g in gates):
+        raise ValueError("every gate needs at least one candidate")
+    weight = float(num_rsms if gate_weight is None else gate_weight)
+    used = sorted({m for c in candidates for m in c.machine_ids} | {m for g in gates for c in g for m in c.machine_ids})
     model = gp.Model("fleet_ilp")
     model.Params.OutputFlag = 0
     model.Params.TimeLimit = float(time_limit)
@@ -66,16 +83,28 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
     by_machine: dict[str, list[int]] = {m: [] for m in used}
     for j, c in enumerate(candidates):
         for m in c.machine_ids:
-            by_machine[m].append(j)
+            by_machine.setdefault(m, []).append(j)
             model.addConstr(x[j] <= capacity * y[m])
-    for m, js in by_machine.items():
-        model.addConstr(gp.quicksum(x[j] for j in js) <= capacity * y[m])
+    z = {(g, k): model.addVar(vtype=gp.GRB.BINARY) for g, menu in enumerate(gates) for k in range(len(menu))}
+    gate_by_machine: dict[str, list[tuple[int, int]]] = {m: [] for m in used}
+    for g, menu in enumerate(gates):
+        model.addConstr(gp.quicksum(z[g, k] for k in range(len(menu))) == 1)
+        for k, c in enumerate(menu):
+            for m in c.machine_ids:
+                gate_by_machine[m].append((g, k))
+                model.addConstr(z[g, k] <= y[m])
+    for m in used:
+        model.addConstr(gp.quicksum(x[j] for j in by_machine.get(m, ()))
+                        + (gp.quicksum(z[gk] for gk in gate_by_machine[m]) if gate_uses_capacity else 0)
+                        <= capacity * y[m])
     bill = gp.quicksum(price[m] * y[m] for m in used)
     if rsm_cost is not None:
         bill += gp.quicksum(rsm_cost[j] * x[j] for j in range(len(candidates)) if rsm_cost[j])
     if budget is not None:
         model.addConstr(bill <= budget)
     unavailability = gp.quicksum((1.0 - c.availability) * 1e6 * x[j] for j, c in enumerate(candidates))
+    if gates:
+        unavailability += gp.quicksum(weight * (1.0 - gates[g][k].availability) * 1e6 * v for (g, k), v in z.items())
     if minimize_cost:
         if max_unavailability_ppm is None:
             raise ValueError("minimize_cost needs max_unavailability_ppm")
@@ -92,6 +121,12 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
             for p, n in counts.items():
                 x[index[p]].Start = n
             on = {m for p in counts for m in p}
+            gate_start = [tuple(sorted(p)) for p in gate_warm_start]
+            if gates and len(gate_start) == len(gates):
+                for g, menu in enumerate(gates):
+                    for k, c in enumerate(menu):
+                        z[g, k].Start = 1 if c.machine_ids == gate_start[g] else 0
+                on |= {m for p in gate_start for m in p}
             for m in used:
                 y[m].Start = 1 if m in on else 0
     model.optimize()
@@ -102,7 +137,8 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                                  solver_runtime_seconds=time.time() - t0)
     counts = {j: int(round(x[j].X)) for j in range(len(candidates)) if x[j].X > 0.5}
     selected = tuple(SelectedCandidate(candidates[j], n) for j, n in counts.items())
-    active = {m for it in selected for m in it.candidate.machine_ids}
+    gate_selected = tuple(next(menu[k] for k in range(len(menu)) if z[g, k].X > 0.5) for g, menu in enumerate(gates))
+    active = {m for it in selected for m in it.candidate.machine_ids} | {m for c in gate_selected for m in c.machine_ids}
     machine_usd_h = sum(price[m] for m in active)
     running_usd_h = sum(rsm_cost[j] * n for j, n in counts.items()) if rsm_cost is not None else None
     return PlacementSolution(status, "", "sum_availability",
@@ -111,7 +147,7 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                              solver_runtime_seconds=time.time() - t0, mip_gap=model.MIPGap,
                              best_bound=model.ObjBound,
                              machine_cost_per_hour=machine_usd_h if rsm_cost is not None else None,
-                             replication_cost_per_hour=running_usd_h)
+                             replication_cost_per_hour=running_usd_h, gate_selected=gate_selected)
 
 
 def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Mapping[str, float], *,
