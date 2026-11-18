@@ -34,8 +34,16 @@ def test_one_second_config_has_consistent_lease_and_preserves_prevote():
 def test_bootstrap_has_lifetime_and_tmpfs_gates_before_experiment():
     script = F.user_data()
     assert script.index('shutdown -h +240') < script.index('apt-get update')
-    assert '/dev/shm/powder-election' in script and 'grep -qx tmpfs' in script
+    assert 'mkdir -p /run/powder-election' in script and 'grep -qx tmpfs' in script
+    assert 'mkdir -p /dev/shm/powder-election' not in script
     assert '169.254.169.123' in script and 'election-bootstrap.done' in script
+
+
+def test_retries_cannot_spend_the_budget_again_from_zero():
+    assert F.budget_envelope(4.0)['estimated_total_ceiling_usd'] == pytest.approx(57.392)
+    for prior in (7., -1., float('nan'), float('inf')):
+        with pytest.raises(ValueError):
+            F.budget_envelope(prior)
 
 
 def test_services_do_not_auto_restart_or_accept_injected_commands():

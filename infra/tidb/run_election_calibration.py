@@ -79,7 +79,7 @@ def live_preflight(ctx, plans):
         azs[region] = aws_nodes.choose_azs(ctx, region, plans)
         quota = ctx.clients.get("service-quotas", region).get_service_quota(
             ServiceCode="ec2", QuotaCode=aws.EC2_STANDARD_VCPU_QUOTA[1])["Quota"]["Value"]
-        count = sum(n.region == region for n in plans) * 8
+        count = sum(n.region == region and n.name not in ctx.state.instances for n in plans) * 8
         used = 0
         for row in ctx.clients.ec2(region).describe_instances(Filters=[{
             "Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]}])["Reservations"]:
@@ -171,14 +171,14 @@ def setup_cohort(ctx, root, rf, build, probe):
                f"--status-addr 0.0.0.0:20180 --pd {cip}:2379 --data-dir /data/election/tikv "
                f"--config {REMOTE}/code/tikv.toml --log-file /data/election/tikv.log")
         service(runner, node.name, "powder-election-tikv", F.service_unit("powder-election-tikv", cmd,
-                environment="Environment=POWDER_ELECTION_TRACE_DIR=/dev/shm/powder-election"),
+                environment="Environment=POWDER_ELECTION_TRACE_DIR=/run/powder-election"),
                 local / f"{node.name}.service")
         pid = int(runner.run(node.name, "systemctl show -p MainPID --value powder-election-tikv", timeout=15).stdout.strip())
         if pid <= 1:
             raise ValueError("TiKV did not start")
         ticks = int(runner.run(node.name, f"python3 -I -c 'from pathlib import Path; print(Path(\"/proc/{pid}/stat\").read_text().rsplit(\")\",1)[1].split()[19])'", timeout=15).stdout.strip())
         agent = {"handle": ctx.handle + "-" + node.name, "peers": [state.instances[n.name].private_ip for n in voters if n.name != node.name],
-                 "log_file": f"/dev/shm/powder-election/leader-{pid}.csv", "audit_file": "/data/election/fault-audit.jsonl",
+                 "log_file": f"/run/powder-election/leader-{pid}.csv", "audit_file": "/data/election/fault-audit.jsonl",
                  "token": token, "process_pid": pid, "process_start_ticks": ticks, "dry_run": False}
         put_text(runner, node.name, json.dumps(agent), f"{REMOTE}/private/agent.json", local / f"{node.name}-agent-private.json")
         runner.put(node.name, ROOT / "infra/tidb/election_agent.py", f"{REMOTE}/code/election_agent.py")
@@ -237,9 +237,7 @@ def run_phase(state, root, target):
     return result
 
 
-def collect_available(state, root):
-    if not (root / "cohorts.json").exists():
-        return  # Setup never reached a measurement; do not delay teardown on dead hosts.
+def collect_available(state, root, *, diagnostics=False):
     for rf in F.PLACEMENTS:
         ctl = f"rf{rf}-ctl"
         if ctl not in state.instances or not state.instances[ctl].public_ip:
@@ -250,23 +248,44 @@ def collect_available(state, root):
         try:
             runner.get(ctl, "/data/election/results", dest, timeout=120)
         except Exception as e:
-            (dest / "collection-error.txt").write_text(type(e).__name__ + "\n")
+            (dest / "collection-error.txt").write_text(str(e) + "\n")
+        if diagnostics:
+            for suffix in ("stores", "regions", "operators"):
+                try:
+                    response = runner.run(ctl, f"curl -s --max-time 3 http://127.0.0.1:2379/pd/api/v1/{suffix}", timeout=10, check=False)
+                    (dest / f"diagnostic-{suffix}.json").write_text(response.stdout)
+                except Exception:
+                    pass
+            try:
+                runner.get(ctl, "/data/election/pd.log", dest / "pd-startup.log", timeout=20)
+            except Exception:
+                pass
         for name, node in state.instances.items():
             if not name.startswith(f"rf{rf}-v") or not node.private_ip:
                 continue
             nd = dest / name
             nd.mkdir(exist_ok=True)
-            for source in ("/dev/shm/powder-election", "/data/election/fault-audit.jsonl"):
+            for source in ("/run/powder-election", "/data/election/fault-audit.jsonl"):
                 try:
                     runner.get(name, source, nd, timeout=30)
                 except Exception as e:
-                    (nd / "collection-error.txt").write_text(type(e).__name__ + "\n")
+                    (nd / "collection-error.txt").write_text(str(e) + "\n")
+            if diagnostics:
+                try:
+                    response = runner.run(name, "systemctl status powder-election-tikv --no-pager; "
+                        "journalctl -u powder-election-tikv -n 80 --no-pager; "
+                        "ls -ld /run/powder-election /dev/shm/powder-election; chronyc tracking", timeout=15, check=False)
+                    (nd / "startup-diagnostic.txt").write_text(response.stdout + response.stderr)
+                    runner.get(name, "/data/election/tikv.log", nd / "tikv-startup.log", timeout=20)
+                except Exception as e:
+                    (nd / "startup-collection-error.txt").write_text(type(e).__name__ + "\n")
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--build-dir", type=Path)
     ap.add_argument("--probe", type=Path)
+    ap.add_argument("--prior-spend-estimate-usd", type=float, help="cumulative build/failed-attempt spend, rounded up")
     ap.add_argument("--handle", default="electcal-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"))
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -276,6 +295,9 @@ def main(argv=None):
         print(json.dumps(F.preview(), indent=2)); return 0
     if not a.yes:
         ap.error("billable deployment requires explicit --yes after budget approval")
+    if a.prior_spend_estimate_usd is None:
+        ap.error("declare cumulative prior spend before starting another billable run")
+    budget = F.budget_envelope(a.prior_spend_estimate_usd)
     if not a.build_dir or not a.probe or not a.probe.is_file():
         ap.error("a verified timing build and portable direct probe are required")
     if not a.handle.startswith("electcal-") or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in a.handle):
@@ -304,15 +326,28 @@ def main(argv=None):
     ctx = aws_net.Ctx(clients, a.handle, "election-calibration", state.created_at, state, save, log=lambda s: print(s, flush=True))
     record = {"plan": F.preview(), "artifact": artifact, "created_at": utcnow(), "status": "starting",
               "source_commit": source_commit, "source_hashes": F.fingerprint([ROOT / p for p in sources]),
-              "probe_sha256": sha(a.probe), "management_pd_per_cohort": 1,
+              "budget_envelope": budget, "probe_sha256": sha(a.probe), "management_pd_per_cohort": 1,
               "management_pd_colocated_with_controller": True}
     manifest = root / "manifest.json"
     manifest.write_text(json.dumps(record, indent=2) + "\n")
     save()
     try:
-        deploy(ctx, root, F.nodes())
-        with futures.ThreadPoolExecutor(3) as pool:
-            cohorts = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve()), F.PLACEMENTS))
+        # Validate one real three-region startup before allocating all 18 VMs.
+        # No faults/trials here; measured cohorts still run concurrently below.
+        plans = F.nodes()
+        live_preflight(ctx, plans)
+        deploy(ctx, root, [n for n in plans if n.name.startswith("rf3-")])
+        first = setup_cohort(ctx, root, 3, build, a.probe.resolve())
+        ready = runner_for(state, 3).run("rf3-ctl", f"timeout --kill-after=10s 6m python3 -I {REMOTE}/code/infra/tidb/election_controller.py "
+            f"--config {REMOTE}/private/controller.json --prepare-only", timeout=380, check=False)
+        (root / "startup-validation.stdout").write_text(ready.stdout)
+        (root / "startup-validation.stderr").write_text(ready.stderr)
+        if ready.returncode:
+            raise RuntimeError("RF3 startup validation failed; not allocating RF5/RF7 voters")
+        deploy(ctx, root, [n for n in plans if not n.name.startswith("rf3-")])
+        with futures.ThreadPoolExecutor(2) as pool:
+            rest = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve()), (5, 7)))
+        cohorts = [first, *rest]
         (root / "cohorts.json").write_text(json.dumps(cohorts, indent=2) + "\n")
         pilot_start = time.monotonic()
         record["pilot"] = run_phase(state, root, 30)
@@ -335,7 +370,7 @@ def main(argv=None):
         except OSError:
             print("Cannot write final manifest; cleanup still proceeds", file=sys.stderr)
         try:
-            collect_available(state, root)
+            collect_available(state, root, diagnostics=record.get("status") != "measurement_completed")
         except Exception as e:
             record["collection_error"] = type(e).__name__
             print("Collection failed; cleanup still proceeds: " + type(e).__name__, file=sys.stderr)

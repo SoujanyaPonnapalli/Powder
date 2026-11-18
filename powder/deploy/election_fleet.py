@@ -43,6 +43,17 @@ def preview() -> dict:
             "note": "No deployment performed. Builder cost and ancillary charges also consume the $60 budget."}
 
 
+def budget_envelope(prior_spend_usd: float) -> dict:
+    import math
+    if not math.isfinite(prior_spend_usd) or prior_spend_usd < 0:
+        raise ValueError("prior spend estimate must be finite and nonnegative")
+    projected = prior_spend_usd + len(nodes()) * RATE_USD_PER_H * MAX_HOURS + 4.0
+    if projected > MAX_BUDGET_USD:
+        raise ValueError("full lifetime plus prior spend and ancillary reserve would exceed the approved $60")
+    return {"prior_spend_estimate_usd": prior_spend_usd, "ancillary_reserve_usd": 4.0,
+            "estimated_total_ceiling_usd": projected, "approved_budget_usd": MAX_BUDGET_USD}
+
+
 def user_data() -> str:
     base = (ROOT / "infra/tidb/node_bootstrap.sh").read_text()
     # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
@@ -55,10 +66,11 @@ chronyc reload sources || systemctl restart chrony
 # Also add it explicitly at runtime if the image omitted the sources.d include.
 chronyc add server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4 || true
 chronyc makestep || true
-mkdir -p /dev/shm/powder-election /data/election
-chown ubuntu:ubuntu /dev/shm/powder-election /data/election
-chmod 700 /dev/shm/powder-election
-findmnt -n -o FSTYPE -T /dev/shm/powder-election | grep -qx tmpfs
+# Unlike /dev/shm, this tmpfs path is outside logind RemoveIPC cleanup.
+mkdir -p /run/powder-election /data/election
+chown ubuntu:ubuntu /run/powder-election /data/election
+chmod 700 /run/powder-election
+findmnt -n -o FSTYPE -T /run/powder-election | grep -qx tmpfs
 printf done > /var/lib/powder/election-bootstrap.done
 ''')
 

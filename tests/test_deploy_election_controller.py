@@ -50,6 +50,17 @@ def test_no_spend_without_yes_and_dry_run_is_pure(capsys, monkeypatch):
     assert '"instances": 18' in capsys.readouterr().out
 
 
+def test_bootstrap_collects_dead_process_state_before_waiting_for_pd(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, 'http_json', lambda *args, **kwargs: {
+        'process_alive':False, 'trace_directory_exists':False, 'dry_run':False})
+    monkeypatch.setattr(C, 'admin', lambda *args, **kwargs: pytest.fail('dead voter must stop before PD polling'))
+    cfg={'nodes':[{'name':'synthetic-v1','agent_url':'http://127.0.0.1:1'}],
+         'token':'synthetic-only','pd_url':'http://127.0.0.1:2'}
+    with pytest.raises(RuntimeError, match='disappeared'):
+        C.discover(cfg,tmp_path)
+    assert (tmp_path/'bootstrap-health.json').is_file()
+
+
 def test_cleanup_proof_required_before_reusing_a_build(tmp_path):
     (tmp_path / "cleanup-verification.json").write_text('{"verified":false,"instance":{"State":"running"}}')
     with pytest.raises(ValueError, match="torn down"):

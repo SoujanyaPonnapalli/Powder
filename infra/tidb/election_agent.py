@@ -134,7 +134,7 @@ class FaultController:
                     alive = False
             return {"active": self.active, "last": self.last, "dry_run": self.dry_run, "chain": self.chain,
                     "watchdog_error": self.watchdog_error, "watchdog_failures": self.watchdog_failures,
-                    "process_alive": alive}
+                    "process_alive": alive, "trace_directory_exists": self.log_file.parent.is_dir()}
 
     def close(self):
         self.heal(reason="agent_shutdown")
@@ -198,7 +198,8 @@ def make_handler(controller, token):
                 return self.reply(200, clock_snapshot())
             if parsed.path in ("/health", "/state"):
                 state = controller.state()
-                failed = state["watchdog_failures"] or state["process_alive"] is False
+                failed = (state["watchdog_failures"] or state["process_alive"] is False
+                          or not state["trace_directory_exists"])
                 return self.reply(503 if parsed.path == "/health" and failed else 200, state)
             if parsed.path == "/log":
                 try:

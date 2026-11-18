@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from powder.deploy.election_trial import ElectionTrial, Node, TrialConfig, http_json
@@ -39,10 +40,27 @@ def discover(cfg, output, timeout=180):
     """Resolve bootstrap metadata, then validate the probe's actual key range."""
     until = time.monotonic() + timeout
     while time.monotonic() < until:
+        health = {}
+        for node in cfg["nodes"]:
+            try:
+                health[node["name"]] = http_json("GET", node["agent_url"] + "/health",
+                    headers={"Authorization": "Bearer " + cfg["token"]}, timeout=2)
+            except HTTPError as e:
+                try:
+                    health[node["name"]] = json.loads(e.read())
+                except Exception:
+                    health[node["name"]] = {"error": "HTTP" + str(e.code)}
+            except Exception as e:
+                health[node["name"]] = {"error": type(e).__name__}
+        (output / "bootstrap-health.json").write_text(json.dumps(health, indent=2) + "\n")
+        if any(h.get("process_alive") is False or h.get("trace_directory_exists") is False for h in health.values()):
+            raise RuntimeError("voter process or trace directory disappeared during startup; see bootstrap-health.json")
         stores = admin("GET", cfg["pd_url"] + "/pd/api/v1/stores")
         by_addr = {s["store"]["address"]: s["store"] for s in stores.get("stores", [])}
         doc = admin("GET", cfg["pd_url"] + "/pd/api/v1/regions")
         regions = doc.get("regions", [])
+        (output / "bootstrap-stores.json").write_text(json.dumps(stores, indent=2) + "\n")
+        (output / "bootstrap-regions.json").write_text(json.dumps(doc, indent=2) + "\n")
         if (len(by_addr) == cfg["rf"] and regions and all(
             len(r.get("peers", [])) == cfg["rf"] and r.get("leader")
             and not r.get("pending_peers") and not r.get("down_peers")
@@ -140,9 +158,10 @@ def fence_and_settle(trial, workload, pool, timeout=5):
             if time.monotonic() >= until:
                 raise RuntimeError("former leader/peer has not caught up")
             time.sleep(.05)
-        ops = admin("GET", trial.config.pd_url + "/pd/api/v1/operators")
-        if ops:
-            raise RuntimeError("pending membership/scheduling operator")
+        while admin("GET", trial.config.pd_url + "/pd/api/v1/operators"):
+            if time.monotonic() >= until:
+                raise RuntimeError("pending membership/scheduling operator")
+            time.sleep(.05)
         return event
     finally:
         workload.resume()
@@ -187,9 +206,10 @@ def schedule(nodes, seed, count=3000):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", type=Path, required=True)
-    ap.add_argument("--target", type=int, required=True)
+    ap.add_argument("--target", type=int)
+    ap.add_argument("--prepare-only", action="store_true", help="verify stock startup/clock/catch-up, no isolation")
     a = ap.parse_args(argv)
-    if not 0 < a.target <= 3000:
+    if not a.prepare_only and (a.target is None or not 0 < a.target <= 3000):
         ap.error("target must be in 1..3000")
     cfg = json.loads(a.config.read_text())
     output = Path(cfg["output"])
@@ -239,6 +259,13 @@ def main(argv=None):
             raise RuntimeError("no startup capture; was the file hook enabled?")
         workload = Workload(tc, trial.nodes[leader.peer_id], output)
         workload.start()
+        if a.prepare_only:
+            event = fence_and_settle(trial, workload, pool)
+            ready = {"rf": cfg["rf"], "voters": len(nodes), "source_leader": event.as_dict(),
+                     "clocks": trial.snapshot_clocks(), "status": "ready_no_faults"}
+            (output / "startup-ready.json").write_text(json.dumps(ready, indent=2) + "\n")
+            print(json.dumps({"rf": cfg["rf"], "status": "ready_no_faults"}), flush=True)
+            return 0
         targets = schedule(nodes, cfg["seed"], 3000)
         rng = random.Random(cfg["seed"] + len(prior))
         with path.open("a") as f, (output / "attempts.jsonl").open("a") as attempts, cycles_path.open("a") as cycle_file:

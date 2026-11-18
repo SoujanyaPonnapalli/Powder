@@ -2,8 +2,9 @@
 
 Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
 
-**Status: pilot + full-study budget approved; minimal file hook built and validated locally;
-ready for bounded AWS pilot, no calibration VMs launched yet.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
+**Status: first cloud startup attempt stopped before trials; cleanup verified; preparing a cheaper staged
+startup retry within the same approved budget.** Minimal file hook is built and locally validated. There are
+zero calibration samples and no measured profile or new simulator default has been promoted. The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
 across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
 conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
 censoring gates. This supersedes the standalone four-Region RTT proposal in
@@ -311,7 +312,8 @@ using separate small timestamp files. Adopt the **synchronized-clock, file-based
 - Add **one call site immediately after the actual `Leader` role assignment** in pinned raft-rs. No global logger
   changes, no synchronous TiKV logging, and no pre-candidate/candidate hooks required for the primary endpoint.
 - Capture wall time and a local monotonic bracket **before any file lock or I/O**, then append a small record with
-  peer ID and term to a pre-opened/per-process file under an explicitly RAM-backed directory (`/dev/shm`). A path
+  peer ID and term to a pre-opened/per-process file under an explicitly RAM-backed directory (`/run/powder-election`,
+  on tmpfs, outside logind IPC cleanup). A path
   merely named `/tmp` is not necessarily memory-backed. No fsync; collection happens after/between batches.
 - Ordinary async log timestamps are not used for duration. A delayed file write cannot change the captured event
   time; failed/truncated/missing event records invalidate the affected observation rather than being ignored.
@@ -366,6 +368,35 @@ validity gates cannot finish within the remaining budget, stop rather than add s
   --probe <portable-probe>`. It refuses dirty/untracked measurement sources or a build without verified teardown,
   runs 30 trials/RF first, checks the projected remaining runtime, and only then continues to 3,000/RF.
   It collects available records and independently checks scoped cleanup, including volumes and ENIs.
+
+### First cloud startup attempt: stopped before any isolation
+
+- Workflow `electcal-rf357-t1-20261118a` allocated the 18-VM fleet, but every cohort failed its bootstrap-membership
+  gate before any isolation. **Zero calibration trials/samples** were collected; the full run did not start.
+- All 18 instances were independently confirmed terminated. Scoped cleanup verified deletion of the three VPCs,
+  peerings, route tables/gateways/groups/keys, nine subnets, and all tagged ENIs/volumes. No billable resources
+  were retained for debugging. Compute estimate **$2.2177**; cumulative build + startup compute **$3.2687**, plus
+  small ancillary charges. Evidence lives under `outputs/tidb/electcal-rf357-t1-20261118a/`.
+- Existing diagnostics retained bootstrap controller errors and fault-agent initialization, but not enough
+  startup server logs to conclusively identify the cause on the terminated instances. No leader capture directory
+  was collectable on any voter. Reproducing the exact cloud PD/TiKV settings locally succeeded, ruling out a
+  simple TOML/timer/labels or baseline RPC incompatibility.
+- Offline source audit found a concrete lifecycle hazard: systemd's `RemoveIPC` path can recursively remove
+  ordinary-user-owned `/dev/shm` files/directories when login sessions end, even if a system service uses that UID.
+  This is a **candidate cause, not a claim proved from the lost server logs**. The implementation now uses the
+  ordinary `/run` tmpfs outside POSIX IPC cleanup, with a directory-existence health gate. No binary rebuild is
+  necessary; the hook already takes its directory from the environment.
+- Before another full allocation, validate one RF3 startup using **only four VMs**, without faults or counted
+  trials. Only then allocate RF5/RF7 and run all three measured cohorts in parallel. On every startup failure,
+  retain agent/PID/directory state, PD stores/Regions/operators, systemd status and bounded server startup logs
+  **before** teardown. Do not repeat the blind 18-VM bootstrap attempt.
+- The next invocation declares prior spend conservatively as **$4.00**, and the launcher rejects any lifetime
+  envelope whose prior spend + worst-case four-hour compute + $4 ancillary reserve exceeds the original $60.
+  Full proposed ceiling at that declaration is **$57.392**, not a new budget authorization.
+- This retry is still gated on local tests and successful four-VM startup; no invalid/partial data is promoted.
+
+Relevant lifecycle source: https://github.com/systemd/systemd/blob/v255/src/shared/clean-ipc.c and
+https://github.com/systemd/systemd/blob/v255/src/login/logind-user.c .
 
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
