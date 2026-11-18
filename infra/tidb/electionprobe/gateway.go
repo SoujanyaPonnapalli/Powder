@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pingcap/kvproto/pkg/debugpb"
 	"github.com/pingcap/kvproto/pkg/kvrpcpb"
 	"github.com/pingcap/kvproto/pkg/metapb"
 	"github.com/pingcap/kvproto/pkg/tikvpb"
@@ -61,6 +62,7 @@ type writeResult struct {
 type upstream struct {
 	conn   *grpc.ClientConn
 	client tikvpb.TikvClient
+	debug  debugpb.DebugClient
 }
 
 type gateway struct {
@@ -108,7 +110,7 @@ func newGateway(addrs []string) (*gateway, error) {
 			g.Close()
 			return nil, fmt.Errorf("create connection for %s: %w", addr, err)
 		}
-		g.upstreams[addr] = upstream{conn: conn, client: tikvpb.NewTikvClient(conn)}
+		g.upstreams[addr] = upstream{conn: conn, client: tikvpb.NewTikvClient(conn), debug: debugpb.NewDebugClient(conn)}
 		conn.Connect() // Warm once, retain the channel; never dial per HTTP request.
 	}
 	return g, nil
@@ -149,6 +151,8 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, writeResult{OK: true})
 	case "/write":
 		g.write(w, r)
+	case "/inspect":
+		g.inspect(w, r)
 	default:
 		respond(w, http.StatusNotFound, writeResult{ErrorKind: "invalid_request", Error: "unknown endpoint"})
 	}

@@ -1,0 +1,120 @@
+"""Opt-in KV-only election-calibration fleet; no AWS actions at import time.
+
+15 physically separate voters + 3 controller/PD hosts in one scoped, three-region
+network. This deliberately does not relax the ordinary TiDB deployment spec.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from .spec import NodePlan
+
+REGIONS = ("us-east-1", "us-east-2", "us-west-2")
+TYPE = "i4i.2xlarge"
+PLACEMENTS = {3: (1, 1, 1), 5: (2, 2, 1), 7: (3, 2, 2)}
+RATE_USD_PER_H = 0.686
+MAX_HOURS = 4
+MAX_BUDGET_USD = 60.0
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def nodes() -> list[NodePlan]:
+    result = []
+    for rf, counts in PLACEMENTS.items():
+        result.append(NodePlan(f"rf{rf}-ctl", "calibration-controller", REGIONS[0], TYPE))
+        i = 0
+        for region, count in zip(REGIONS, counts):
+            for _ in range(count):
+                i += 1
+                result.append(NodePlan(f"rf{rf}-v{i}", "tikv", region, TYPE))
+    return result
+
+
+def preview() -> dict:
+    plan = nodes()
+    return {"regions": list(REGIONS), "type": TYPE, "instances": len(plan), "voters": 15,
+            "controllers": 3, "compute_usd_per_hour_quote": len(plan) * RATE_USD_PER_H,
+            "max_compute_usd": len(plan) * RATE_USD_PER_H * MAX_HOURS,
+            "approved_total_budget_usd": MAX_BUDGET_USD, "timeout_s": 1,
+            "trials_per_rf": 3000, "pilot_per_rf": 30,
+            "cohorts": {str(rf): dict(zip(REGIONS, counts)) for rf, counts in PLACEMENTS.items()},
+            "note": "No deployment performed. Builder cost and ancillary charges also consume the $60 budget."}
+
+
+def user_data() -> str:
+    base = (ROOT / "infra/tidb/node_bootstrap.sh").read_text()
+    # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
+    # this experiment's TTL before any package work and add its own final marker.
+    body = base.split("\n", 1)[1]
+    return (f'#!/usr/bin/env bash\nshutdown -h +{MAX_HOURS * 60} "election calibration backstop"\n' + body + r'''
+# Prefer the local AWS time service; leave the distro file intact.
+printf 'server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4\n' > /etc/chrony/sources.d/powder-election.sources
+chronyc reload sources || systemctl restart chrony
+# Also add it explicitly at runtime if the image omitted the sources.d include.
+chronyc add server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4 || true
+chronyc makestep || true
+mkdir -p /dev/shm/powder-election /data/election
+chown ubuntu:ubuntu /dev/shm/powder-election /data/election
+chmod 700 /dev/shm/powder-election
+findmnt -n -o FSTYPE -T /dev/shm/powder-election | grep -qx tmpfs
+printf done > /var/lib/powder/election-bootstrap.done
+''')
+
+
+def tikv_config(region: str, az: str, host: str) -> str:
+    if region not in REGIONS or not host.startswith(("rf3-v", "rf5-v", "rf7-v")):
+        raise ValueError("unsupported calibration voter")
+    labels = ", ".join(f'{key} = {json.dumps(value)}' for key, value in
+                       (("region", region), ("zone", az), ("host", host)))
+    return f'''# Pinned active low-load calibration; all other consensus/storage settings remain stock.
+[server]
+labels = {{ {labels} }}
+[raftstore]
+raft-base-tick-interval = "100ms"
+raft-heartbeat-ticks = 2
+raft-election-timeout-ticks = 10
+raft-min-election-timeout-ticks = 10
+raft-max-election-timeout-ticks = 20
+raft-store-max-leader-lease = "900ms"
+prevote = true
+'''
+
+
+def pd_config(rf: int) -> str:
+    if rf not in PLACEMENTS:
+        raise ValueError("unsupported replication factor")
+    return f'''[replication]
+max-replicas = {rf}
+location-labels = ["region", "zone", "host"]
+[schedule]
+leader-schedule-limit = 0
+merge-schedule-limit = 0
+hot-region-schedule-limit = 0
+'''
+
+
+def service_unit(name: str, command: str, *, root: bool = False, environment: str = "") -> str:
+    if "\n" in command or "\n" in environment or not name.startswith("powder-election"):
+        raise ValueError("invalid calibration service")
+    user = "root" if root else "ubuntu"
+    return f'''[Unit]
+Description={name}
+After=network-online.target
+[Service]
+Type=simple
+User={user}
+LimitNOFILE=1000000
+Environment=TZ=UTC
+{environment}
+ExecStart={command}
+Restart=no
+TimeoutStopSec=10
+[Install]
+WantedBy=multi-user.target
+'''
+
+
+def fingerprint(paths: list[Path]) -> dict[str, str]:
+    return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}

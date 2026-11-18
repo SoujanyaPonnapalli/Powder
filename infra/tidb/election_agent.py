@@ -35,6 +35,11 @@ class FaultController:
         if type(self.dry_run) is not bool:
             raise ValueError("dry_run must be a JSON boolean")
         self.log_file = Path(config["log_file"])
+        self.process_pid = config.get("process_pid")
+        self.process_start_ticks = config.get("process_start_ticks")
+        if self.process_pid is not None and (type(self.process_pid) is not int or self.process_pid <= 0
+                or type(self.process_start_ticks) is not int or self.process_start_ticks <= 0):
+            raise ValueError("watched process requires a positive PID and start tick")
         self.audit = Path(config["audit_file"])
         self.audit.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -118,8 +123,18 @@ class FaultController:
 
     def state(self):
         with self.lock:
+            alive = None
+            if self.process_pid is not None:
+                try:
+                    stat = Path(f"/proc/{self.process_pid}/stat").read_text()
+                    fields = stat.rsplit(")", 1)[1].split()
+                    start = int(fields[19])
+                    alive = start == self.process_start_ticks and fields[0] not in ("Z", "X")
+                except (OSError, ValueError, IndexError):
+                    alive = False
             return {"active": self.active, "last": self.last, "dry_run": self.dry_run, "chain": self.chain,
-                    "watchdog_error": self.watchdog_error, "watchdog_failures": self.watchdog_failures}
+                    "watchdog_error": self.watchdog_error, "watchdog_failures": self.watchdog_failures,
+                    "process_alive": alive}
 
     def close(self):
         self.heal(reason="agent_shutdown")
@@ -183,7 +198,8 @@ def make_handler(controller, token):
                 return self.reply(200, clock_snapshot())
             if parsed.path in ("/health", "/state"):
                 state = controller.state()
-                return self.reply(503 if parsed.path == "/health" and state["watchdog_failures"] else 200, state)
+                failed = state["watchdog_failures"] or state["process_alive"] is False
+                return self.reply(503 if parsed.path == "/health" and failed else 200, state)
             if parsed.path == "/log":
                 try:
                     q = parse_qs(parsed.query)

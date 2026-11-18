@@ -1,6 +1,7 @@
 """No-root safety tests: never run iptables or deploy anything."""
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,6 +111,15 @@ def test_lease_stays_armed_if_restore_times_out_after_possible_kernel_commit(tmp
     c.tick()
     assert c.active is None and c.last["reason"] == "lease_expired"
     assert "DROP" not in calls[-1][1]["input"]
+
+
+def test_watched_process_identity_is_not_just_a_reused_pid(tmp_path):
+    pid = os.getpid()
+    ticks = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19])
+    c = A.FaultController(config(tmp_path, dry_run=True, process_pid=pid, process_start_ticks=ticks))
+    assert c.state()['process_alive'] is True
+    c.process_start_ticks += 1
+    assert c.state()['process_alive'] is False
 
 
 def test_chrony_bound_requires_sync_and_all_error_terms():

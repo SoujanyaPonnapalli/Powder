@@ -2,8 +2,8 @@
 
 Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
 
-**Status: pilot + full-study budget approved; implementing the user's smaller file-based timing hook;
-no calibration VMs launched yet.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
+**Status: pilot + full-study budget approved; minimal file hook built and validated locally;
+ready for bounded AWS pilot, no calibration VMs launched yet.** The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
 across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
 conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
 censoring gates. This supersedes the standalone four-Region RTT proposal in
@@ -341,6 +341,31 @@ validity gates cannot finish within the remaining budget, stop rather than add s
   CXXFLAGS workaround**, recording compiler/flags, without modifying dependency caches or protocol code.
 - One retry retains the 120-minute build / 135-minute lifetime limits. Its maximum compute plus attempt 1 and
   small ancillary charges still fit the reserved $4.50. Do not silently exceed that cumulative build reservation.
+
+### Build success and final local preflight
+
+- Retry `election-build-20261118-181136` succeeded with official distribution features/profile and pinned
+  nightly-2026-01-30. Binary SHA-256: `76c7ac4516bc4e2d66c7ed490895bed2251259f41d8a606066761e97487a61b9`.
+  Raft timing patch SHA-256: `80cdf9d0c51773411894fc2f97657fd21a230567cbc1d890bf04e9b8e727162c`.
+- Retry launched 18:11:55 UTC; termination requested 18:46:48 UTC on 2026-11-18. Compute estimate **$0.9377**.
+  Independent scoped checks confirmed instance termination and zero remaining network/ENI/volume/key resources.
+  Cumulative build compute estimate: **$1.0510**, plus small storage/IPv4/transfer charges; no measurement VMs yet.
+- New binary was tested with a local, fully replicated 3-TiKV/PD cluster, a real successful direct RawPut and
+  read-only per-voter `RegionInfo` inspection. The new RAM-backed source files recorded the five bootstrap
+  leaders. Largest local clock-read bracket was **1,044 ns**. This is not an AWS election sample or a bound on
+  all scheduler/measurement errors; local processes were stopped after the check.
+- A separate **synthetic local hook microbenchmark**, not elections, measured enabled tmpfs capture p99 **4,516 ns**
+  over 10,000 calls. It is a local overhead sanity check, not a production tail claim or part of 3,000/RF.
+- Final offline suite: **221 Python tests passed**, Go race/vet passed, and two standalone Rust hook tests passed.
+  Controller RPC collection supports parallel per-voter reads; this avoids adding seven sequential WAN waits
+  to each trial. Invalid clock metadata remains JSON-auditable and cannot start isolation.
+- Cohorts now use read-only per-voter apply-index inspection around a committed fence to verify catch-up, rather
+  than assuming a restored socket or a PD map proves readiness. Balanced pre-fault leader rotations are seeded;
+  transfers remain outside measured trials. Reset time is recorded separately for the pilot runtime projection.
+- The bounded KV-only launcher is `infra/tidb/run_election_calibration.py --yes --build-dir <verified-build-dir>
+  --probe <portable-probe>`. It refuses dirty/untracked measurement sources or a build without verified teardown,
+  runs 30 trials/RF first, checks the projected remaining runtime, and only then continues to 3,000/RF.
+  It collects available records and independently checks scoped cleanup, including volumes and ENIs.
 
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
