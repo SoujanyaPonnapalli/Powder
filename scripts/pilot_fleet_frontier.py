@@ -230,7 +230,7 @@ def validate(placements, by_id, protocol, strategy, horizon_s, network, runs: in
         s = node_config_batch_sampler([by_id[m].node_config for m in ids], protocol, strategy, horizon_s=horizon_s,
                                       network=network)
         b = s(hi - lo, seed)
-        return ids, hi - lo, b.mean, b.std
+        return ids, hi - lo, b.mean, b.sample_std
 
     with ThreadPoolExecutor(threads) as pool:
         parts = list(pool.map(one, [(ids, j) for ids in counts for j in range(chunks)]))

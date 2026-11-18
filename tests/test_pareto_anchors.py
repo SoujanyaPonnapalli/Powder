@@ -70,3 +70,20 @@ def test_pareto_envelope_keeps_only_non_dominated_points():
     from render import pareto_envelope
     pts = [(5.0, 5.9), (3.0, 5.0), (4.0, 4.8), (3.0, 5.2), (8.0, 5.9), (9.0, 6.1)]
     assert pareto_envelope(pts) == [(3.0, 5.2), (5.0, 5.9), (9.0, 6.1)]
+
+
+def test_validate_pools_chunks_and_reports_a_ci(monkeypatch):
+    import math
+    import scripts.pilot_fleet_frontier as P
+    from powder.faults.mc_scoring import BatchSummary
+
+    def sampler(configs, protocol, strategy, *, horizon_s, network=None):
+        return lambda count, seed: BatchSummary(count, 0.999, 0.01)   # every chunk: mean 0.999, sd 0.01
+    monkeypatch.setattr(P, "node_config_batch_sampler", sampler)
+    by_id = {m: type("M", (), {"node_config": None})() for m in "abcdef"}
+    v = P.validate([("a", "b", "c")] * 3 + [("d", "e", "f")], by_id, None, None, 1.0, None, 40_000, 4)
+    assert v["mean_availability"] == pytest.approx(0.999)
+    # s.e. = sqrt((3/4)^2 + (1/4)^2) * 0.01 / sqrt(40k) (placements weighted by their RSM counts)
+    assert v["se"] == pytest.approx(math.sqrt(0.75 ** 2 + 0.25 ** 2) * 0.01 / 200, rel=1e-6)
+    lo, hi = v["nines_ci95"]
+    assert lo < v["nines"] < hi

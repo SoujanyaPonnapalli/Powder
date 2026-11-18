@@ -354,7 +354,7 @@ def _vnines(r: dict) -> tuple[float, float, float]:
     if not v:
         return r["nines"], r["nines"], r["nines"]
     lo, hi = v.get("nines_ci95", [v["nines"], v["nines"]])
-    return v["nines"], lo, hi
+    return v["nines"], lo, min(hi, v["nines"] + 0.5)   # an upper bound at A = 1 is unbounded in nines: clip
 
 
 def pareto_points(row: dict) -> list[dict]:
