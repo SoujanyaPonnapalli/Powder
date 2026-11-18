@@ -25,6 +25,12 @@ free, inter-AZ and inter-region billed) is added to the bill everywhere a cost a
 (fractions of the random-menu ILP's unrestricted *total* cost), the fleet knapsacks (machine budgets net of the
 least traffic each RF can incur), every ILP's budget (fleet, lattice, random-menu), the cost tie-break's
 objective, and the baselines' reported cost. R = 0 (default) is the machine-only pipeline, unchanged.
+
+Baseline-anchored frontier (docs/plans/figs-05-pareto-frontiers.md): ``--baseline-budgets`` adds a budget at every
+RF 3/5/7 baseline's cost (the max-availability point per baseline); ``--min-cost-anchors`` then finds, per baseline,
+the cheapest deployment whose believed availability meets the baseline's (validated) availability, searching the
+pools of the solved budgets that bracket it (never above the baseline's cost). With anchors, independent validation
+covers the baselines (``--validate-baselines``) and the anchored points only.
 """
 
 from __future__ import annotations
@@ -223,14 +229,24 @@ def validate(placements, by_id, protocol, strategy, horizon_s, network, runs: in
         seed = int.from_bytes(hashlib.blake2b("|".join(ids).encode(), digest_size=6).digest(), "big") + seed_offset + lo
         s = node_config_batch_sampler([by_id[m].node_config for m in ids], protocol, strategy, horizon_s=horizon_s,
                                       network=network)
-        return ids, hi - lo, s(hi - lo, seed).mean
+        b = s(hi - lo, seed)
+        return ids, hi - lo, b.mean, b.std
 
     with ThreadPoolExecutor(threads) as pool:
         parts = list(pool.map(one, [(ids, j) for ids in counts for j in range(chunks)]))
-    got = {ids: sum(n * m for i, n, m in parts if i == ids) / sum(n for i, n, _ in parts if i == ids)
-           for ids in counts}
-    mean = sum(c * got[p] for p, c in counts.items()) / sum(counts.values())
-    return {"mean_availability": mean, "nines": nines(mean), "runs_per_placement": runs, "seconds": time.time() - t}
+    got, var = {}, 0.0
+    total = sum(counts.values())
+    for ids, c in counts.items():
+        mine = [(n, m, sd) for i, n, m, sd in parts if i == ids]
+        n = sum(x[0] for x in mine)
+        got[ids] = sum(n_ * m for n_, m, _ in mine) / n
+        second = sum(n_ * (sd * sd + m * m) for n_, m, sd in mine) / n      # pooled over chunks
+        var += (c / total) ** 2 * max(0.0, second - got[ids] ** 2) / n        # s.e.^2 of the deployment mean
+    mean = sum(c * got[p] for p, c in counts.items()) / total
+    se = math.sqrt(var)
+    return {"mean_availability": mean, "nines": nines(mean), "se": se,
+            "nines_ci95": [nines(mean - 1.96 * se), nines(min(mean + 1.96 * se, 1 - 1e-15))],
+            "runs_per_placement": runs, "seconds": time.time() - t}
 
 
 def summarize(sol, price: dict, exact: Exact, num_rsms: int, rsm_cost=None) -> dict:
@@ -359,12 +375,14 @@ def solve_exact(pool, price, exact: Exact, estimate, num_rsms, capacity, budget,
 def cost_tiebreak(pool, final_placements, price, exact: Exact, estimate, num_rsms, capacity, budget, *,
                   tolerance_nines: float, rounds=15, time_limit=120.0, threads=1, pessimism=1.5,
                   transition: TransitionProblem | None = None, composed: CandidateTimeline | None = None,
-                  composed_objective: str = "single", shard_weights=None, rsm_cost=None):
+                  composed_objective: str = "single", shard_weights=None, rsm_cost=None, cap_ppm=None):
     """Cheapest deployment within ``tolerance_nines`` of the best one found (``final_placements``, all exact):
     minimize the price of the active machines subject to summed unavailability <= 10**tolerance x the best
     deployment's (with ``rsm_cost``, the total of machines + running cost). Unscored placements enter with ``pessimism`` x their estimated unavailability (table
     estimates of cheap placements run optimistic); picks get exact MC and the model re-solves. Only a round
     whose picks are all exact *and* within the cap counts; the cheapest such round is returned, or None.
+    ``cap_ppm`` (summed unavailability x 1e6) replaces the relative cap by an absolute one (min cost at a target
+    availability); ``final_placements`` is then only the warm start and should meet it.
     Returns (solution or None, rounds, ILP seconds, MC seconds)."""
     final = [tuple(sorted(p)) for p in final_placements]
     if composed is not None:
@@ -384,7 +402,7 @@ def cost_tiebreak(pool, final_placements, price, exact: Exact, estimate, num_rsm
             **({"min_single_access": floor} if composed_objective == "single" else
                {"min_full_access": floor}))
         return (sol if sol.selected else None), 1, sol.solver_runtime_seconds, 0.0
-    cap = sum(1.0 - exact(p) for p in final) * 1e6 * 10 ** tolerance_nines
+    cap = (sum(1.0 - exact(p) for p in final) * 1e6 * 10 ** tolerance_nines if cap_ppm is None else float(cap_ppm))
     pool = list(dict.fromkeys([*pool, *final]))
     warm, t_ilp, t_mc = final, 0.0, 0.0
     best = None
@@ -488,6 +506,29 @@ def carry_forward(new_rows: dict) -> None:
             best = {**r, "from": f}
 
 
+def skip_near(fracs, anchors, rel: float) -> list:
+    """Grid fractions not within ``rel`` (relative) of any anchor fraction; the anchors themselves are kept."""
+    return [f for f in fracs if all(abs(f - g) > rel * g for g in anchors)]
+
+
+def anchor_budgets(solved, target: float):
+    """(B_hi, B_lo) keys for a min-cost search: B_hi = the cheapest solved budget whose deployment's believed mean
+    availability meets ``target``; B_lo = the next solved budget below it (None if B_hi is the cheapest).
+    ``solved``: (budget $/h, key, mean availability or None if infeasible). (None, None) if no budget meets it."""
+    rows = sorted(solved, key=lambda r: r[0])
+    for i, (_, key, avail) in enumerate(rows):
+        if avail is not None and avail >= target:
+            return key, (rows[i - 1][1] if i else None)
+    return None, None
+
+
+def validation_runs(a: argparse.Namespace, k: float) -> int:
+    """Validation runs per placement: fixed, or (``--validate-runs-scaled``) scaled like the exact batches."""
+    if not a.validate_runs_scaled:
+        return a.validate_runs
+    return int(round(a.validate_runs * exact_runs(k) / exact_runs(1)))
+
+
 def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     t0 = time.time()
     lib = FaultLibrary.load()
@@ -552,12 +593,29 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
             baselines[name].update(cost_per_hour=cost + traffic, machine_cost_per_hour=cost,
                                    replication_cost_per_hour=traffic)
     exact.save()
-    matched = {}
+    vruns = validation_runs(a, k)
+    if a.validate_baselines and vruns:
+        for name, b in baselines.items():
+            b["validated"] = validate(b["placements"], by_id, protocol, strategy, horizon_s, network, vruns,
+                                      a.mc_threads)
+            log(f"baseline {name}: believed {b['nines']:.3f} -> validated {b['validated']['nines']:.3f} nines")
+    matched, anchor_key = {}, {}
     if a.cheapest_budgets:  # extra budgets at the cheapest-first baselines' costs
         for rf in (3, 5, 7):
             f = baselines[f"rf{rf}-cheap"]["cost_per_hour"] / free_cost
             matched[f"{f:g}"] = f"rf{rf}-cheap"
             fracs.append(f)
+        budgets = [f * free_cost for f in fracs]
+    if a.baseline_budgets:  # one budget at every baseline's cost (anchors), grid fractions near them dropped
+        anchor_f = {name: b["cost_per_hour"] / free_cost for name, b in baselines.items()}
+        fracs = skip_near(fracs, list(anchor_f.values()), a.skip_near)
+        keys = {f"{f:g}" for f in fracs}
+        for name, f in anchor_f.items():
+            anchor_key[name] = f"{f:g}"
+            matched.setdefault(f"{f:g}", name)
+            if f"{f:g}" not in keys:
+                keys.add(f"{f:g}")
+                fracs.append(f)
         budgets = [f * free_cost for f in fracs]
     log("baselines scored")
 
@@ -614,7 +672,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                      if rsm_cost is not None else {})
     if traffic_floor:
         log("least replication $/h per RF: " + ", ".join(f"RF{r} ${t:.2f}" for r, t in traffic_floor.items()))
-    new_rows, fleet_counts = {}, []
+    new_rows, fleet_counts, pools = {}, [], {}
     for bi, (f, b) in enumerate(zip(fracs, budgets)):
         t_budget = time.time()
         machine_budgets = sorted({b - t for t in traffic_floor.values() if b > t} if traffic_floor else {b})
@@ -631,6 +689,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         log(f"budget ${b:.2f}: {len(fleets)} fleets, {len(placements)} placements, table {len(table.memo)}")
         # this budget's fleets + the baselines; Gurobi starts from the best full covering
         pool = list(dict.fromkeys([*placements, *base_pl]))
+        pools[f"{f:g}"] = pool
         table_batch(pool)  # every candidate's estimate up front, in parallel, before the ILP reads them
         table.save()
         row_f, rounds, times = {"feasible": False}, 0, {}
@@ -683,9 +742,9 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 f"+{consolidated} consolidation columns) -> lattice "
                 f"{row_f.get('max_availability', row_f)['nines']:.3f} ({a_rounds} rounds on {a_pool} columns, ILP {a_ilp:.0f}s, MC {a_mc:.0f}s)")
         times["budget_wall_s"] = time.time() - t_budget          # optimization only (excludes validation)
-        if a.validate_runs and row_f.get("feasible"):
+        if vruns and not a.min_cost_anchors and row_f.get("feasible"):  # anchors: validated after carry-forward
             row_f["validated"] = validate(row_f["placements"], by_id, protocol, strategy, horizon_s, network,
-                                          a.validate_runs, a.mc_threads)
+                                          vruns, a.mc_threads)
             times["validate_s"] = row_f["validated"]["seconds"]
             log(f"validated {f:.0%}: believed {row_f['nines']:.3f} -> independent {row_f['validated']['nines']:.3f} nines")
         exact.save()
@@ -693,13 +752,71 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         log(f"new ILP {f:.0%}: " + (f"{row_f['nines']:.2f} nines ${row_f['cost_per_hour']:.2f}/h, {len(pool)} cands, "
                                    f"{rounds} rounds{' (' + row_f['source'] + ')' if 'source' in row_f else ''}"
                                    if row_f["feasible"] else "infeasible"))
+    anchored = {}
+    if a.min_cost_anchors:  # min cost subject to each baseline's (validated) availability
+        budget_of = dict(zip([f"{f:g}" for f in fracs], budgets))
+        solved = [(budget_of[key], key, r["mean_availability"] if r.get("feasible") else None)
+                  for key, r in new_rows.items()]
+        for name, base in baselines.items():
+            target = base.get("validated", base)["mean_availability"]
+            # never above the baseline's cost: the baseline itself is a feasible answer there
+            hi, lo = anchor_budgets([s_ for s_ in solved if s_[0] <= budget_of[anchor_key[name]] * (1 + 1e-9)], target)
+            entry = {"budget_key": anchor_key.get(name), "target_availability": target, "target_nines": nines(target),
+                     "b_hi": hi, "b_lo": lo}
+            t_anchor = time.time()
+            if hi is None:  # optimizer scores put nothing at or below the baseline's cost at the target
+                at = new_rows[anchor_key[name]]
+                entry["min_cost"] = ({**{k2: v for k2, v in at.items() if k2 not in ("main_ilp", "max_availability", "times")},
+                                      "source": "target not met at or below the baseline's cost: max-availability "
+                                                "deployment at the baseline's cost", "target_met": False}
+                                     if at.get("feasible") else {"feasible": False, "source": "no feasible deployment"})
+                log(f"min-cost @ {name}: target {nines(target):.3f} not met at or below ${base['cost_per_hour']:.2f}/h")
+            else:
+                start = {k2: v for k2, v in new_rows[hi].items() if k2 not in ("main_ilp", "max_availability", "times")}
+                chosen = [tuple(sorted(p)) for key, r in new_rows.items()
+                          if r.get("feasible") and budget_of[key] <= budget_of[hi] for p in r["placements"]]
+                menu = list(dict.fromkeys([*pools[hi], *(pools[lo] if lo else []), *chosen]))
+                tb, tb_rounds, tb_ilp, tb_mc = cost_tiebreak(
+                    menu, start["placements"], price, exact, table.score, a.num_rsms, a.capacity, budget_of[hi],
+                    tolerance_nines=0.0, threads=a.gurobi_threads, rsm_cost=rsm_cost,
+                    cap_ppm=a.num_rsms * (1.0 - target) * 1e6)
+                tbs = summarize(tb, price, exact, a.num_rsms, rsm_cost) if tb is not None else {"feasible": False}
+                if tbs["feasible"] and tbs["cost_per_hour"] < start["cost_per_hour"] - 1e-9:
+                    entry["min_cost"] = {**tbs, "source": f"min-cost ILP over budgets {hi}/{lo} pools"}
+                else:
+                    entry["min_cost"] = {**start, "source": f"budget {hi} deployment (min-cost ILP found nothing cheaper)"}
+                entry["min_cost"]["times"] = {"rounds": tb_rounds, "ilp_s": tb_ilp, "mc_s": tb_mc,
+                                              "menu": len(menu), "wall_s": time.time() - t_anchor}
+                mc = entry["min_cost"]
+                log(f"min-cost @ {name} ({nines(target):.3f} nines, ${base['cost_per_hour']:.2f}/h): "
+                    f"${mc['cost_per_hour']:.2f}/h at {mc['nines']:.3f} believed nines ({tb_rounds} rounds, "
+                    f"{len(menu)} columns, B_hi {hi})")
+            anchored[name] = entry
+            exact.save()
     row = {"rate_scale": k, "price": price_model, "budgets": dict(zip([f"{f:g}" for f in fracs], budgets)),
-           "matched_budgets": matched, "write_gb_per_s": a.write_gb_per_s,
+           "matched_budgets": matched, "anchored": anchored, "validate_runs": vruns, "write_gb_per_s": a.write_gb_per_s,
            **({"transfer": TRANSFER, "cost": "machines + replication"} if rsm_cost is not None else {}),
            "free_cost_old": free_cost, "exact_runs": exact.runs, "table_runs": table.runs,
            "table_entries": len(table.memo), "exact_scored": len(exact.memo), "fleets_per_budget": fleet_counts,
            "new_ilp": new_rows, "old_ilp": old_rows, "baselines": baselines, "seconds": time.time() - t0}
     carry_forward(new_rows)
+    if anchored and vruns:  # validate the plotted ILP points only (grid-only budgets are search aids)
+        memo = {}
+
+        def check(r):
+            if not r.get("feasible") or "validated" in r:
+                return
+            dep = tuple(sorted(tuple(sorted(p)) for p in r["placements"]))
+            if dep not in memo:
+                memo[dep] = validate(r["placements"], by_id, protocol, strategy, horizon_s, network, vruns,
+                                     a.mc_threads)
+            r["validated"] = memo[dep]
+        for name, entry in anchored.items():
+            check(new_rows[entry["budget_key"]])
+            check(entry["min_cost"])
+            log(f"validated @ {name}: max-avail {new_rows[entry['budget_key']].get('validated', {}).get('nines')} "
+                f"min-cost {entry['min_cost'].get('validated', {}).get('nines')} nines")
+        row["seconds"] = time.time() - t0
     rows_dir = ROOT / a.output / "rows"
     rows_dir.mkdir(parents=True, exist_ok=True)
     (rows_dir / f"{tag}.json").write_text(json.dumps(row, indent=1, default=str) + "\n")
@@ -716,6 +833,17 @@ def main() -> int:
     ap.add_argument("--budget-fractions", type=float, nargs="*", default=[0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0])
     ap.add_argument("--cheapest-budgets", action="store_true",
                     help="add budgets equal to the RF 3/5/7 cheapest-first baselines' costs")
+    ap.add_argument("--baseline-budgets", action="store_true",
+                    help="add budgets at every RF 3/5/7 baseline's cost (price-blind and cheapest-first)")
+    ap.add_argument("--skip-near", type=float, default=0.0,
+                    help="with --baseline-budgets, drop grid fractions within this relative distance of one")
+    ap.add_argument("--min-cost-anchors", action="store_true",
+                    help="per baseline, also the min-cost deployment at the baseline's availability (validated if "
+                         "--validate-baselines); validation then covers only the anchored points")
+    ap.add_argument("--validate-baselines", action="store_true",
+                    help="re-score the baselines on independent seeds (--validate-runs)")
+    ap.add_argument("--validate-runs-scaled", action="store_true",
+                    help="--validate-runs is the 1x count; scale it like the exact batches (max(20k, 100k/sqrt(k)))")
     ap.add_argument("--clusters", type=int, default=16)
     ap.add_argument("--fleet-sizes", type=int, default=4)
     ap.add_argument("--fleet-repeats", type=int, default=2)
@@ -751,6 +879,8 @@ def main() -> int:
     ap.add_argument("--no-consolidate", dest="consolidate", action="store_false",
                     help="skip consolidation columns from machines with free slots")
     a = ap.parse_args()
+    if a.min_cost_anchors and not a.baseline_budgets:
+        ap.error("--min-cost-anchors needs --baseline-budgets (the max-availability point sits at each baseline's cost)")
     configs = [(k, p) for k in a.scales for p in a.prices]
     a.cache_dir = str(ROOT / (a.cache_dir or f"{a.output}/cache"))
     if a.threads is None:
