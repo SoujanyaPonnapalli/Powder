@@ -1,0 +1,663 @@
+{
+  "kind": "retained_log_causal_trace",
+  "phase_times": "diagnostic async print times; precise Leader time comes from source file",
+  "rf": {
+    "3": {
+      "n": 30,
+      "unreachable_before_leader": 30,
+      "traces": [
+        {
+          "trial_id": "rf3-00000",
+          "total_source_s": 4.552602097,
+          "first_survivor_unreachable_s": 3.385576009750366,
+          "first_survivor_prevote_s": 4.4285759925842285,
+          "leader_log_minus_source_s": -2.6464462280273438e-05
+        },
+        {
+          "trial_id": "rf3-00001",
+          "total_source_s": 5.844683609,
+          "first_survivor_unreachable_s": 3.495790958404541,
+          "first_survivor_prevote_s": 4.708791017532349,
+          "leader_log_minus_source_s": -0.0008928775787353516
+        },
+        {
+          "trial_id": "rf3-00002",
+          "total_source_s": 4.338179726,
+          "first_survivor_unreachable_s": 3.5071842670440674,
+          "first_survivor_prevote_s": 4.317184209823608,
+          "leader_log_minus_source_s": 4.291534423828125e-06
+        },
+        {
+          "trial_id": "rf3-00003",
+          "total_source_s": 4.887640369,
+          "first_survivor_unreachable_s": 3.554347038269043,
+          "first_survivor_prevote_s": 3.857347011566162,
+          "leader_log_minus_source_s": -0.0002932548522949219
+        },
+        {
+          "trial_id": "rf3-00004",
+          "total_source_s": 4.159411733,
+          "first_survivor_unreachable_s": 3.529721975326538,
+          "first_survivor_prevote_s": 4.135721921920776,
+          "leader_log_minus_source_s": -0.0006897449493408203
+        },
+        {
+          "trial_id": "rf3-00005",
+          "total_source_s": 4.856400913,
+          "first_survivor_unreachable_s": 3.401033878326416,
+          "first_survivor_prevote_s": 3.8060340881347656,
+          "leader_log_minus_source_s": -0.0003669261932373047
+        },
+        {
+          "trial_id": "rf3-00006",
+          "total_source_s": 6.521641145,
+          "first_survivor_unreachable_s": 3.449765682220459,
+          "first_survivor_prevote_s": 3.956765651702881,
+          "leader_log_minus_source_s": -0.0008754730224609375
+        },
+        {
+          "trial_id": "rf3-00007",
+          "total_source_s": 4.116624591,
+          "first_survivor_unreachable_s": 3.505366086959839,
+          "first_survivor_prevote_s": 4.011366128921509,
+          "leader_log_minus_source_s": -0.00025844573974609375
+        },
+        {
+          "trial_id": "rf3-00008",
+          "total_source_s": 5.653890206,
+          "first_survivor_unreachable_s": 3.495358467102051,
+          "first_survivor_prevote_s": 4.407358646392822,
+          "leader_log_minus_source_s": -0.0005316734313964844
+        },
+        {
+          "trial_id": "rf3-00009",
+          "total_source_s": 4.054559478,
+          "first_survivor_unreachable_s": 3.5219647884368896,
+          "first_survivor_prevote_s": 4.026964902877808,
+          "leader_log_minus_source_s": -0.0005946159362792969
+        },
+        {
+          "trial_id": "rf3-00010",
+          "total_source_s": 4.726713113,
+          "first_survivor_unreachable_s": 3.27793025970459,
+          "first_survivor_prevote_s": 4.287930250167847,
+          "leader_log_minus_source_s": -0.0007829666137695312
+        },
+        {
+          "trial_id": "rf3-00011",
+          "total_source_s": 4.211085026,
+          "first_survivor_unreachable_s": 3.4643490314483643,
+          "first_survivor_prevote_s": 3.7683491706848145,
+          "leader_log_minus_source_s": -0.0007359981536865234
+        },
+        {
+          "trial_id": "rf3-00012",
+          "total_source_s": 5.344775869,
+          "first_survivor_unreachable_s": 3.3857946395874023,
+          "first_survivor_prevote_s": 4.09279465675354,
+          "leader_log_minus_source_s": 1.8835067749023438e-05
+        },
+        {
+          "trial_id": "rf3-00013",
+          "total_source_s": 3.950913614,
+          "first_survivor_unreachable_s": 3.4656641483306885,
+          "first_survivor_prevote_s": 3.922664165496826,
+          "leader_log_minus_source_s": -0.0002491474151611328
+        },
+        {
+          "trial_id": "rf3-00014",
+          "total_source_s": 4.902921302,
+          "first_survivor_unreachable_s": 3.3570759296417236,
+          "first_survivor_prevote_s": 4.165075778961182,
+          "leader_log_minus_source_s": -0.0008454322814941406
+        },
+        {
+          "trial_id": "rf3-00015",
+          "total_source_s": 3.918813452,
+          "first_survivor_unreachable_s": 3.4827191829681396,
+          "first_survivor_prevote_s": 3.88771915435791,
+          "leader_log_minus_source_s": -9.417533874511719e-05
+        },
+        {
+          "trial_id": "rf3-00016",
+          "total_source_s": 4.7213049,
+          "first_survivor_unreachable_s": 3.556574583053589,
+          "first_survivor_prevote_s": 4.163574695587158,
+          "leader_log_minus_source_s": -0.0007302761077880859
+        },
+        {
+          "trial_id": "rf3-00017",
+          "total_source_s": 5.012286611,
+          "first_survivor_unreachable_s": 3.4787042140960693,
+          "first_survivor_prevote_s": 3.88370418548584,
+          "leader_log_minus_source_s": -0.0005824565887451172
+        },
+        {
+          "trial_id": "rf3-00018",
+          "total_source_s": 4.953710646,
+          "first_survivor_unreachable_s": 3.5039145946502686,
+          "first_survivor_prevote_s": 4.211914777755737,
+          "leader_log_minus_source_s": -0.0007958412170410156
+        },
+        {
+          "trial_id": "rf3-00019",
+          "total_source_s": 4.010686938,
+          "first_survivor_unreachable_s": 3.2441368103027344,
+          "first_survivor_prevote_s": 3.906136989593506,
+          "leader_log_minus_source_s": -0.0005500316619873047
+        },
+        {
+          "trial_id": "rf3-00020",
+          "total_source_s": 4.858085311,
+          "first_survivor_unreachable_s": 3.3996593952178955,
+          "first_survivor_prevote_s": 4.310659408569336,
+          "leader_log_minus_source_s": -0.0004258155822753906
+        },
+        {
+          "trial_id": "rf3-00021",
+          "total_source_s": 4.832580981,
+          "first_survivor_unreachable_s": 3.4828169345855713,
+          "first_survivor_prevote_s": 4.190816879272461,
+          "leader_log_minus_source_s": -0.0007638931274414062
+        },
+        {
+          "trial_id": "rf3-00022",
+          "total_source_s": 4.046780607,
+          "first_survivor_unreachable_s": 3.4423651695251465,
+          "first_survivor_prevote_s": 3.9323651790618896,
+          "leader_log_minus_source_s": -0.00041556358337402344
+        },
+        {
+          "trial_id": "rf3-00023",
+          "total_source_s": 5.251762609,
+          "first_survivor_unreachable_s": 3.5160932540893555,
+          "first_survivor_prevote_s": 4.022093296051025,
+          "leader_log_minus_source_s": -0.0006692409515380859
+        },
+        {
+          "trial_id": "rf3-00024",
+          "total_source_s": 4.909944859,
+          "first_survivor_unreachable_s": 3.378553867340088,
+          "first_survivor_prevote_s": 4.489553928375244,
+          "leader_log_minus_source_s": -0.00039124488830566406
+        },
+        {
+          "trial_id": "rf3-00025",
+          "total_source_s": 4.100289371,
+          "first_survivor_unreachable_s": 3.452796220779419,
+          "first_survivor_prevote_s": 4.071796417236328,
+          "leader_log_minus_source_s": -0.0004932880401611328
+        },
+        {
+          "trial_id": "rf3-00026",
+          "total_source_s": 4.607882536,
+          "first_survivor_unreachable_s": 3.3532533645629883,
+          "first_survivor_prevote_s": 3.9602532386779785,
+          "leader_log_minus_source_s": -0.0006291866302490234
+        },
+        {
+          "trial_id": "rf3-00027",
+          "total_source_s": 4.256100026,
+          "first_survivor_unreachable_s": 3.4851090908050537,
+          "first_survivor_prevote_s": 4.231109142303467,
+          "leader_log_minus_source_s": 9.059906005859375e-06
+        },
+        {
+          "trial_id": "rf3-00028",
+          "total_source_s": 5.663664991,
+          "first_survivor_unreachable_s": 3.3043346405029297,
+          "first_survivor_prevote_s": 4.31633448600769,
+          "leader_log_minus_source_s": -0.00033020973205566406
+        },
+        {
+          "trial_id": "rf3-00029",
+          "total_source_s": 4.415251205,
+          "first_survivor_unreachable_s": 3.5529298782348633,
+          "first_survivor_prevote_s": 3.8569297790527344,
+          "leader_log_minus_source_s": -0.00032138824462890625
+        }
+      ],
+      "first_survivor_unreachable_s_median": 3.472184181213379,
+      "first_survivor_prevote_s_median": 4.082295536994934,
+      "leader_log_minus_source_s_median": -0.0005124807357788086
+    },
+    "5": {
+      "n": 30,
+      "unreachable_before_leader": 30,
+      "traces": [
+        {
+          "trial_id": "rf5-00000",
+          "total_source_s": 3.967040079,
+          "first_survivor_unreachable_s": 3.5448248386383057,
+          "first_survivor_prevote_s": 3.8598248958587646,
+          "leader_log_minus_source_s": -0.00021529197692871094
+        },
+        {
+          "trial_id": "rf5-00001",
+          "total_source_s": 4.537457866,
+          "first_survivor_unreachable_s": 3.5406181812286377,
+          "first_survivor_prevote_s": 4.147618055343628,
+          "leader_log_minus_source_s": -0.0008397102355957031
+        },
+        {
+          "trial_id": "rf5-00002",
+          "total_source_s": 4.229960172,
+          "first_survivor_unreachable_s": 3.389354944229126,
+          "first_survivor_prevote_s": 3.763354778289795,
+          "leader_log_minus_source_s": -0.0006053447723388672
+        },
+        {
+          "trial_id": "rf5-00003",
+          "total_source_s": 4.054400718,
+          "first_survivor_unreachable_s": 3.435356378555298,
+          "first_survivor_prevote_s": 3.9413564205169678,
+          "leader_log_minus_source_s": -4.458427429199219e-05
+        },
+        {
+          "trial_id": "rf5-00004",
+          "total_source_s": 4.042861617,
+          "first_survivor_unreachable_s": 3.4702212810516357,
+          "first_survivor_prevote_s": 4.015221357345581,
+          "leader_log_minus_source_s": -0.0006403923034667969
+        },
+        {
+          "trial_id": "rf5-00005",
+          "total_source_s": 4.199286507,
+          "first_survivor_unreachable_s": 3.21471905708313,
+          "first_survivor_prevote_s": 3.517719268798828,
+          "leader_log_minus_source_s": -0.0005674362182617188
+        },
+        {
+          "trial_id": "rf5-00006",
+          "total_source_s": 4.052313538,
+          "first_survivor_unreachable_s": 3.3688526153564453,
+          "first_survivor_prevote_s": 3.7988524436950684,
+          "leader_log_minus_source_s": -0.0004611015319824219
+        },
+        {
+          "trial_id": "rf5-00007",
+          "total_source_s": 4.159827237,
+          "first_survivor_unreachable_s": 3.2663207054138184,
+          "first_survivor_prevote_s": 4.056320667266846,
+          "leader_log_minus_source_s": -0.0005066394805908203
+        },
+        {
+          "trial_id": "rf5-00008",
+          "total_source_s": 5.674475361,
+          "first_survivor_unreachable_s": 3.5229790210723877,
+          "first_survivor_prevote_s": 4.437978982925415,
+          "leader_log_minus_source_s": -0.0004963874816894531
+        },
+        {
+          "trial_id": "rf5-00009",
+          "total_source_s": 3.979736245,
+          "first_survivor_unreachable_s": 3.2950029373168945,
+          "first_survivor_prevote_s": 3.5990028381347656,
+          "leader_log_minus_source_s": -0.0007333755493164062
+        },
+        {
+          "trial_id": "rf5-00010",
+          "total_source_s": 8.846404949,
+          "first_survivor_unreachable_s": 8.463982343673706,
+          "first_survivor_prevote_s": 8.818982362747192,
+          "leader_log_minus_source_s": -0.0004229545593261719
+        },
+        {
+          "trial_id": "rf5-00011",
+          "total_source_s": 3.940097795,
+          "first_survivor_unreachable_s": 3.3915023803710938,
+          "first_survivor_prevote_s": 3.9135024547576904,
+          "leader_log_minus_source_s": -0.0005953311920166016
+        },
+        {
+          "trial_id": "rf5-00012",
+          "total_source_s": 3.958959108,
+          "first_survivor_unreachable_s": 3.320213556289673,
+          "first_survivor_prevote_s": 3.8262133598327637,
+          "leader_log_minus_source_s": -0.0007455348968505859
+        },
+        {
+          "trial_id": "rf5-00013",
+          "total_source_s": 3.976051159,
+          "first_survivor_unreachable_s": 3.378710985183716,
+          "first_survivor_prevote_s": 3.881711006164551,
+          "leader_log_minus_source_s": -0.00034046173095703125
+        },
+        {
+          "trial_id": "rf5-00014",
+          "total_source_s": 4.112326424,
+          "first_survivor_unreachable_s": 3.4249954223632812,
+          "first_survivor_prevote_s": 4.017995357513428,
+          "leader_log_minus_source_s": -0.00033092498779296875
+        },
+        {
+          "trial_id": "rf5-00015",
+          "total_source_s": 3.878366923,
+          "first_survivor_unreachable_s": 3.4935977458953857,
+          "first_survivor_prevote_s": 3.854597568511963,
+          "leader_log_minus_source_s": -0.0007693767547607422
+        },
+        {
+          "trial_id": "rf5-00016",
+          "total_source_s": 4.190947388,
+          "first_survivor_unreachable_s": 3.544603109359741,
+          "first_survivor_prevote_s": 4.162603139877319,
+          "leader_log_minus_source_s": -0.0003440380096435547
+        },
+        {
+          "trial_id": "rf5-00017",
+          "total_source_s": 3.984790892,
+          "first_survivor_unreachable_s": 3.3862857818603516,
+          "first_survivor_prevote_s": 3.8922855854034424,
+          "leader_log_minus_source_s": -0.0005052089691162109
+        },
+        {
+          "trial_id": "rf5-00018",
+          "total_source_s": 3.987194809,
+          "first_survivor_unreachable_s": 3.4714698791503906,
+          "first_survivor_prevote_s": 3.876469850540161,
+          "leader_log_minus_source_s": -0.0007250308990478516
+        },
+        {
+          "trial_id": "rf5-00019",
+          "total_source_s": 4.061926449,
+          "first_survivor_unreachable_s": 3.4809300899505615,
+          "first_survivor_prevote_s": 3.956930160522461,
+          "leader_log_minus_source_s": 3.814697265625e-06
+        },
+        {
+          "trial_id": "rf5-00020",
+          "total_source_s": 4.076604703,
+          "first_survivor_unreachable_s": 3.4351437091827393,
+          "first_survivor_prevote_s": 4.010143518447876,
+          "leader_log_minus_source_s": -0.0004611015319824219
+        },
+        {
+          "trial_id": "rf5-00021",
+          "total_source_s": 4.166357726,
+          "first_survivor_unreachable_s": 3.4487526416778564,
+          "first_survivor_prevote_s": 4.054752588272095,
+          "leader_log_minus_source_s": -0.0006051063537597656
+        },
+        {
+          "trial_id": "rf5-00022",
+          "total_source_s": 4.101117366,
+          "first_survivor_unreachable_s": 3.4799606800079346,
+          "first_survivor_prevote_s": 3.9899606704711914,
+          "leader_log_minus_source_s": -0.00015664100646972656
+        },
+        {
+          "trial_id": "rf5-00023",
+          "total_source_s": 3.935178224,
+          "first_survivor_unreachable_s": 3.399200201034546,
+          "first_survivor_prevote_s": 3.908200263977051,
+          "leader_log_minus_source_s": -0.0009779930114746094
+        },
+        {
+          "trial_id": "rf5-00024",
+          "total_source_s": 3.951379352,
+          "first_survivor_unreachable_s": 3.491722822189331,
+          "first_survivor_prevote_s": 3.924722671508789,
+          "leader_log_minus_source_s": -0.0006566047668457031
+        },
+        {
+          "trial_id": "rf5-00025",
+          "total_source_s": 3.983103319,
+          "first_survivor_unreachable_s": 3.3487420082092285,
+          "first_survivor_prevote_s": 3.752742052078247,
+          "leader_log_minus_source_s": -0.0003612041473388672
+        },
+        {
+          "trial_id": "rf5-00026",
+          "total_source_s": 4.13393918,
+          "first_survivor_unreachable_s": 3.4603402614593506,
+          "first_survivor_prevote_s": 3.865340232849121,
+          "leader_log_minus_source_s": -0.0005986690521240234
+        },
+        {
+          "trial_id": "rf5-00027",
+          "total_source_s": 3.811149601,
+          "first_survivor_unreachable_s": 3.3435535430908203,
+          "first_survivor_prevote_s": 3.7835536003112793,
+          "leader_log_minus_source_s": -0.0005960464477539062
+        },
+        {
+          "trial_id": "rf5-00028",
+          "total_source_s": 3.866843443,
+          "first_survivor_unreachable_s": 3.305915355682373,
+          "first_survivor_prevote_s": 3.742915391921997,
+          "leader_log_minus_source_s": -0.0009281635284423828
+        },
+        {
+          "trial_id": "rf5-00029",
+          "total_source_s": 4.099484322,
+          "first_survivor_unreachable_s": 3.3943517208099365,
+          "first_survivor_prevote_s": 3.6973516941070557,
+          "leader_log_minus_source_s": -0.00013256072998046875
+        }
+      ],
+      "first_survivor_unreachable_s_median": 3.4300695657730103,
+      "first_survivor_prevote_s_median": 3.9002429246902466,
+      "leader_log_minus_source_s_median": -0.0005370378494262695
+    },
+    "7": {
+      "n": 30,
+      "unreachable_before_leader": 30,
+      "traces": [
+        {
+          "trial_id": "rf7-00000",
+          "total_source_s": 4.666406267,
+          "first_survivor_unreachable_s": 3.52809476852417,
+          "first_survivor_prevote_s": 4.134094715118408,
+          "leader_log_minus_source_s": -0.0003116130828857422
+        },
+        {
+          "trial_id": "rf7-00001",
+          "total_source_s": 4.066050178,
+          "first_survivor_unreachable_s": 3.5220096111297607,
+          "first_survivor_prevote_s": 4.0410096645355225,
+          "leader_log_minus_source_s": -4.029273986816406e-05
+        },
+        {
+          "trial_id": "rf7-00002",
+          "total_source_s": 4.017743973,
+          "first_survivor_unreachable_s": 3.3729257583618164,
+          "first_survivor_prevote_s": 3.8789258003234863,
+          "leader_log_minus_source_s": -0.0008182525634765625
+        },
+        {
+          "trial_id": "rf7-00003",
+          "total_source_s": 4.211967135,
+          "first_survivor_unreachable_s": 3.273923873901367,
+          "first_survivor_prevote_s": 3.668923854827881,
+          "leader_log_minus_source_s": -4.3392181396484375e-05
+        },
+        {
+          "trial_id": "rf7-00004",
+          "total_source_s": 4.050361185,
+          "first_survivor_unreachable_s": 3.3554089069366455,
+          "first_survivor_prevote_s": 3.6594090461730957,
+          "leader_log_minus_source_s": -0.0009524822235107422
+        },
+        {
+          "trial_id": "rf7-00005",
+          "total_source_s": 3.878884353,
+          "first_survivor_unreachable_s": 3.2862017154693604,
+          "first_survivor_prevote_s": 3.7852015495300293,
+          "leader_log_minus_source_s": -0.0006825923919677734
+        },
+        {
+          "trial_id": "rf7-00006",
+          "total_source_s": 3.9247581,
+          "first_survivor_unreachable_s": 3.279012680053711,
+          "first_survivor_prevote_s": 3.583012580871582,
+          "leader_log_minus_source_s": -0.0007452964782714844
+        },
+        {
+          "trial_id": "rf7-00007",
+          "total_source_s": 4.711703823,
+          "first_survivor_unreachable_s": 3.572619676589966,
+          "first_survivor_prevote_s": 3.876619815826416,
+          "leader_log_minus_source_s": -8.416175842285156e-05
+        },
+        {
+          "trial_id": "rf7-00008",
+          "total_source_s": 4.012233493,
+          "first_survivor_unreachable_s": 3.4169411659240723,
+          "first_survivor_prevote_s": 3.935941219329834,
+          "leader_log_minus_source_s": -0.00029206275939941406
+        },
+        {
+          "trial_id": "rf7-00009",
+          "total_source_s": 4.074443168,
+          "first_survivor_unreachable_s": 3.5099503993988037,
+          "first_survivor_prevote_s": 4.0249505043029785,
+          "leader_log_minus_source_s": -0.0004925727844238281
+        },
+        {
+          "trial_id": "rf7-00010",
+          "total_source_s": 4.140818229,
+          "first_survivor_unreachable_s": 3.2217578887939453,
+          "first_survivor_prevote_s": 4.029757738113403,
+          "leader_log_minus_source_s": -6.031990051269531e-05
+        },
+        {
+          "trial_id": "rf7-00011",
+          "total_source_s": 5.023633489,
+          "first_survivor_unreachable_s": 3.2297487258911133,
+          "first_survivor_prevote_s": 3.7817487716674805,
+          "leader_log_minus_source_s": -0.0008847713470458984
+        },
+        {
+          "trial_id": "rf7-00012",
+          "total_source_s": 3.977711357,
+          "first_survivor_unreachable_s": 3.3559799194335938,
+          "first_survivor_prevote_s": 3.8619799613952637,
+          "leader_log_minus_source_s": -0.0007314682006835938
+        },
+        {
+          "trial_id": "rf7-00013",
+          "total_source_s": 4.250317364,
+          "first_survivor_unreachable_s": 3.326397180557251,
+          "first_survivor_prevote_s": 4.136397123336792,
+          "leader_log_minus_source_s": -0.0009202957153320312
+        },
+        {
+          "trial_id": "rf7-00014",
+          "total_source_s": 3.925124138,
+          "first_survivor_unreachable_s": 3.2560341358184814,
+          "first_survivor_prevote_s": 3.8640341758728027,
+          "leader_log_minus_source_s": -9.012222290039062e-05
+        },
+        {
+          "trial_id": "rf7-00015",
+          "total_source_s": 3.934736656,
+          "first_survivor_unreachable_s": 3.414933204650879,
+          "first_survivor_prevote_s": 3.8199331760406494,
+          "leader_log_minus_source_s": -0.0008034706115722656
+        },
+        {
+          "trial_id": "rf7-00016",
+          "total_source_s": 3.928146575,
+          "first_survivor_unreachable_s": 3.331106424331665,
+          "first_survivor_prevote_s": 3.8581066131591797,
+          "leader_log_minus_source_s": -4.029273986816406e-05
+        },
+        {
+          "trial_id": "rf7-00017",
+          "total_source_s": 4.192618732,
+          "first_survivor_unreachable_s": 3.498647451400757,
+          "first_survivor_prevote_s": 4.162647485733032,
+          "leader_log_minus_source_s": 2.8848648071289062e-05
+        },
+        {
+          "trial_id": "rf7-00018",
+          "total_source_s": 4.124372475,
+          "first_survivor_unreachable_s": 3.3075368404388428,
+          "first_survivor_prevote_s": 3.7535369396209717,
+          "leader_log_minus_source_s": -0.0008356571197509766
+        },
+        {
+          "trial_id": "rf7-00019",
+          "total_source_s": 4.021098384,
+          "first_survivor_unreachable_s": 3.4580788612365723,
+          "first_survivor_prevote_s": 3.9950788021087646,
+          "leader_log_minus_source_s": -1.9788742065429688e-05
+        },
+        {
+          "trial_id": "rf7-00020",
+          "total_source_s": 4.170181011,
+          "first_survivor_unreachable_s": 3.4333269596099854,
+          "first_survivor_prevote_s": 4.140326976776123,
+          "leader_log_minus_source_s": -0.0008537769317626953
+        },
+        {
+          "trial_id": "rf7-00021",
+          "total_source_s": 4.149787613,
+          "first_survivor_unreachable_s": 3.284130096435547,
+          "first_survivor_prevote_s": 4.12512993812561,
+          "leader_log_minus_source_s": -0.0006575584411621094
+        },
+        {
+          "trial_id": "rf7-00022",
+          "total_source_s": 3.954043927,
+          "first_survivor_unreachable_s": 3.2024025917053223,
+          "first_survivor_prevote_s": 3.839402675628662,
+          "leader_log_minus_source_s": -0.0006415843963623047
+        },
+        {
+          "trial_id": "rf7-00023",
+          "total_source_s": 4.125142813,
+          "first_survivor_unreachable_s": 3.295342445373535,
+          "first_survivor_prevote_s": 4.011342525482178,
+          "leader_log_minus_source_s": -0.0008003711700439453
+        },
+        {
+          "trial_id": "rf7-00024",
+          "total_source_s": 3.997039744,
+          "first_survivor_unreachable_s": 3.364718198776245,
+          "first_survivor_prevote_s": 3.6677181720733643,
+          "leader_log_minus_source_s": -0.0003216266632080078
+        },
+        {
+          "trial_id": "rf7-00025",
+          "total_source_s": 3.877949604,
+          "first_survivor_unreachable_s": 3.458184003829956,
+          "first_survivor_prevote_s": 3.762183904647827,
+          "leader_log_minus_source_s": -0.0007655620574951172
+        },
+        {
+          "trial_id": "rf7-00026",
+          "total_source_s": 3.860145936,
+          "first_survivor_unreachable_s": 3.486283779144287,
+          "first_survivor_prevote_s": 3.8352837562561035,
+          "leader_log_minus_source_s": -0.0008623600006103516
+        },
+        {
+          "trial_id": "rf7-00027",
+          "total_source_s": 3.92301183,
+          "first_survivor_unreachable_s": 3.4535317420959473,
+          "first_survivor_prevote_s": 3.7635316848754883,
+          "leader_log_minus_source_s": -0.00048041343688964844
+        },
+        {
+          "trial_id": "rf7-00028",
+          "total_source_s": 4.060248373,
+          "first_survivor_unreachable_s": 3.321133613586426,
+          "first_survivor_prevote_s": 3.941133499145508,
+          "leader_log_minus_source_s": -0.00011491775512695312
+        },
+        {
+          "trial_id": "rf7-00029",
+          "total_source_s": 3.933082931,
+          "first_survivor_unreachable_s": 3.308790683746338,
+          "first_survivor_prevote_s": 3.6557905673980713,
+          "leader_log_minus_source_s": -0.0002925395965576172
+        }
+      ],
+      "first_survivor_unreachable_s_median": 3.3556944131851196,
+      "first_survivor_prevote_s_median": 3.863007068634033,
+      "leader_log_minus_source_s_median": -0.0005670785903930664
+    }
+  }
+}

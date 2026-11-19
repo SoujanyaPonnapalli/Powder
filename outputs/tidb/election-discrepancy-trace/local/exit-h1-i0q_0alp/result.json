@@ -1,0 +1,26 @@
+{
+  "kind": "local_control_not_AWS_partition_calibration",
+  "hibernate": true,
+  "fault": "exit",
+  "hold_s": 12,
+  "nominal_timeout_s": 1,
+  "directory": "/home/ubuntu/Powder/outputs/tidb/election-discrepancy-trace/local/exit-h1-i0q_0alp",
+  "trace_directory": "/dev/shm/powder-local-trace-ogkshb18",
+  "data_directory": "/home/ubuntu/.cache/powder/election-local-data/owned-ktizcbhm",
+  "region_id": 10,
+  "old_peer": 11,
+  "old_term": 6,
+  "fault_before_ns": 1795050852078213649,
+  "fault_after_ns": 1795050852243377449,
+  "source_event": {
+    "peer_id": 18,
+    "term": 7,
+    "wall_ns": 1795050853377895485,
+    "mono_before_ns": 1992764964709299,
+    "mono_after_ns": 1992764964710285
+  },
+  "recovered": true,
+  "duration_s": 1.217099936,
+  "exact_test_processes_reaped": true,
+  "owned_database_data_removed": true
+}

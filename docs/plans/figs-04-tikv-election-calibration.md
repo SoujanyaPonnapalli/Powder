@@ -455,6 +455,25 @@ cohort trial/cycle/fault/source-capture files. No default profile changed.
 Do not start another fleet or reinterpret correlated elections as independent physical trials without that
 choice. Clock/file instrumentation remains the user's small direct-capture method in every option.
 
+## 9. Discrepancy traced before choosing another large run
+
+Follow-up diagnostics on 2026-11-19 explain the timer mismatch: hibernated followers may stop logical Raft
+clock progression. The network DROP experiment waits for transport failure; configured gRPC timeout3s is also
+used as TCP_USER_TIMEOUT, then Unreachable/StoreUnreachable wakes followers into Chaos and schedules ticks.
+The source's missing-tick accounting predicts another ~0.3–1.2 s to first campaign in the common idle state,
+matching the retained transport-to-campaign gaps (0.303–1.213 s in 90/90 trials). The vote exchanges themselves
+are short, not four seconds long.
+
+Three local controls per condition support the path with the same nominal1s settings: process pause with
+hibernation on gives no election within12s; hibernation off gives 1.05–1.10s; process exit/closed connections
+with hibernation on gives 1.22–1.51s. These are local mechanism controls, not new AWS calibration samples.
+No new VMs/builds or AWS spend were needed. See `docs/plans/tikv-election-delay-trace.md` and its source/evidence
+links for the causal timeline, limitations and reproducible control. No simulator defaults changed.
+
+The next profile must specify hibernation and failure-detector/fault mode as well as RF/topology. A network
+blackhole, process pause and process exit must not silently share one universal measured election clock.
+Do not subtract3s from pilot samples or automatically turn hibernation off and resume large sampling.
+
 Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/server/src/setup.rs#L155-L163
 - https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L98-L110

@@ -1,0 +1,7 @@
+[replication]
+max-replicas = 3
+location-labels = ["region", "zone", "host"]
+[schedule]
+leader-schedule-limit = 0
+merge-schedule-limit = 0
+hot-region-schedule-limit = 0

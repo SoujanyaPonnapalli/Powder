@@ -1,0 +1,26 @@
+{
+  "kind": "local_control_not_AWS_partition_calibration",
+  "hibernate": false,
+  "fault": "pause",
+  "hold_s": 12,
+  "nominal_timeout_s": 1,
+  "directory": "/home/ubuntu/Powder/outputs/tidb/election-discrepancy-trace/local/pause-h0-_t22_eu7",
+  "trace_directory": "/dev/shm/powder-local-trace-mmuk_b1i",
+  "data_directory": "/home/ubuntu/.cache/powder/election-local-data/owned-orqeva8v",
+  "region_id": 10,
+  "old_peer": 11,
+  "old_term": 6,
+  "fault_before_ns": 1795050822021150265,
+  "fault_after_ns": 1795050822023168652,
+  "source_event": {
+    "peer_id": 24,
+    "term": 7,
+    "wall_ns": 1795050823070579706,
+    "mono_before_ns": 1992734657393531,
+    "mono_after_ns": 1992734657394593
+  },
+  "recovered": true,
+  "duration_s": 1.048420248,
+  "exact_test_processes_reaped": true,
+  "owned_database_data_removed": true
+}

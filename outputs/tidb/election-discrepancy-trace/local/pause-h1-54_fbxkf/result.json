@@ -1,0 +1,20 @@
+{
+  "kind": "local_control_not_AWS_partition_calibration",
+  "hibernate": true,
+  "fault": "pause",
+  "hold_s": 12,
+  "nominal_timeout_s": 1,
+  "directory": "/home/ubuntu/Powder/outputs/tidb/election-discrepancy-trace/local/pause-h1-54_fbxkf",
+  "trace_directory": "/dev/shm/powder-local-trace-bs2rqx3u",
+  "data_directory": "/home/ubuntu/.cache/powder/election-local-data/owned-o888pg28",
+  "region_id": 8,
+  "old_peer": 9,
+  "old_term": 6,
+  "fault_before_ns": 1795050655725412750,
+  "fault_after_ns": 1795050655727001155,
+  "source_event": null,
+  "recovered": false,
+  "duration_s": null,
+  "exact_test_processes_reaped": true,
+  "owned_database_data_removed": true
+}
