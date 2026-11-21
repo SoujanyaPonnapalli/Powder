@@ -25,7 +25,8 @@ def test_statistics_reject_nonphysical_data(values):
         A.statistics_for(values)
 
 
-@pytest.mark.parametrize('status,clean', [('failed_or_partial', True), ('measurement_completed', False)])
+@pytest.mark.parametrize('status,clean', [('failed_or_partial', True), ('measurement_completed', False),
+                                        ('wakeup_check_completed', True)])
 def test_no_partial_profile_promotion(tmp_path, status, clean):
     (tmp_path/'manifest.json').write_text(json.dumps({'status':status}))
     (tmp_path/'cleanup.json').write_text(json.dumps({'verified':clean}))

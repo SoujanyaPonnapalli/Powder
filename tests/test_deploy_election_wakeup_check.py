@@ -1,0 +1,165 @@
+"""Synthetic offline checks of the six-fault mode; no AWS calls or processes."""
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from powder.deploy import election_fleet as F
+from powder.deploy.state import InstanceRecord
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("election_wakeup_launcher_under_test",
+                                            ROOT / "infra/tidb/run_election_calibration.py")
+R = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(R)
+
+
+def test_diagnostic_dry_run_and_missing_consent_never_construct_clients(monkeypatch, capsys):
+    monkeypatch.setattr(R.aws, "Clients", lambda: pytest.fail("must not contact AWS"))
+    with pytest.raises(SystemExit):
+        R.main(["--wakeup-check"])
+    assert R.main(["--wakeup-check", "--dry-run"]) == 0
+    p = json.loads(capsys.readouterr().out)
+    assert p["instances"] == 4 and p["trials_per_rf"] == 6
+    assert p["max_hours"] == 1 and p["hibernate_regions"] is False
+
+
+def runtime_config():
+    return {"raftstore": {"hibernate-regions": False, "raft-base-tick-interval": "100ms",
+                          "raft-heartbeat-ticks": 2, "raft-election-timeout-ticks": 10,
+                          "raft-min-election-timeout-ticks": 10, "raft-max-election-timeout-ticks": 20,
+                          "raft-store-max-leader-lease": "900ms", "prevote": True},
+            "server": {"grpc-keepalive-time": "10s", "grpc-keepalive-timeout": "3s"}}
+
+
+@pytest.mark.parametrize("bad", [None, "hibernate", "timeout", "bool-as-int", "missing"])
+def test_runtime_gate_checks_all_voters_and_unchanged_transport(tmp_path, monkeypatch, bad):
+    state = SimpleNamespace(instances={f"rf3-v{i}": None for i in range(1, 4)})
+    seen = []
+    def run(node, command, **kwargs):
+        seen.append(node)
+        assert "?full=true" in command
+        cfg = runtime_config()
+        if node == "rf3-v3":
+            if bad == "hibernate":
+                cfg["raftstore"]["hibernate-regions"] = True
+            elif bad == "timeout":
+                cfg["server"]["grpc-keepalive-timeout"] = "1s"
+            elif bad == "bool-as-int":
+                cfg["raftstore"]["hibernate-regions"] = 0
+            elif bad == "missing":
+                del cfg["raftstore"]["prevote"]
+        return SimpleNamespace(returncode=0, stdout=json.dumps(cfg))
+    monkeypatch.setattr(R, "runner_for", lambda *_: SimpleNamespace(run=run))
+    if bad:
+        with pytest.raises(ValueError, match="differs"):
+            R.verify_runtime_configs(state, tmp_path)
+    else:
+        assert len(R.verify_runtime_configs(state, tmp_path)) == 3
+    assert seen == ["rf3-v1", "rf3-v2", "rf3-v3"]
+
+
+def test_phase_uses_only_selected_rf_and_bounded_remote_command(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(R.futures, "ThreadPoolExecutor", lambda *_: pytest.fail("single cohort must stay interruptible"))
+    def run(node, command, **kwargs):
+        calls.append(node)
+        assert "10m" in command and "--target 6" in command
+        assert kwargs["timeout"] == 700
+        return SimpleNamespace(returncode=0, stdout="synthetic", stderr="")
+    def get(node, remote, dest):
+        assert node == "rf3-ctl"
+        dest.write_text(json.dumps({"rf": 3, "completed": 6}))
+    monkeypatch.setattr(R, "runner_for", lambda *_: SimpleNamespace(run=run, get=get))
+    assert R.run_phase(None, tmp_path, 6, rfs=(3,), timeout_minutes=10) == [{"rf": 3, "completed": 6}]
+    assert calls == ["rf3-ctl"]
+
+
+def test_short_setup_is_serial_and_aborts_without_waiting_for_other_workers(monkeypatch):
+    monkeypatch.setattr(R.futures, "ThreadPoolExecutor", lambda *_: pytest.fail("short setup must not spawn workers"))
+    seen = []
+    def operation(item):
+        seen.append(item)
+        raise TimeoutError("synthetic deadline")
+    with pytest.raises(TimeoutError, match="synthetic deadline"):
+        R.setup_map(operation, [1, 2, 3], max_hours=1, workers=3)
+    assert seen == [1]
+
+
+@pytest.mark.parametrize("fail_at", [None, "deploy", "config", "trials"])
+def test_main_never_expands_and_cleans_owned_run_on_every_outcome(tmp_path, monkeypatch, fail_at):
+    handle = "electcal-synthetic-wakeup-check"
+    build, probe = tmp_path / "build", tmp_path / "probe"
+    build.mkdir()
+    probe.write_text("synthetic-not-executable")
+    cloud, calls = {}, []
+    ec2 = SimpleNamespace(describe_network_interfaces=lambda **_: {"NetworkInterfaces": []},
+                          describe_volumes=lambda **_: {"Volumes": []})
+    monkeypatch.setattr(R.aws, "Clients", lambda: SimpleNamespace(ec2=lambda _: ec2))
+    monkeypatch.setattr(R, "validate_build", lambda _: {"binary_sha256": "synthetic"})
+    monkeypatch.setattr(R.subprocess, "run", lambda *_, **__: SimpleNamespace(stdout="synthetic-commit\n"))
+    def discover(_clients, regions, *, handle):
+        assert handle == "electcal-synthetic-wakeup-check" and tuple(regions) == F.REGIONS
+        return dict(cloud)
+    def teardown(_clients, owned):
+        assert owned.handle == handle
+        calls.append("teardown")
+        cloud.clear()
+        return {"deleted": {"instances": 4}, "errors": []}
+    monkeypatch.setattr(R.teardown, "discover", discover)
+    monkeypatch.setattr(R.teardown, "teardown_run", teardown)
+    def deploy(ctx, root, plans, *, max_hours):
+        calls.append("deploy")
+        assert len(plans) == 4 and all(n.name.startswith("rf3-") for n in plans)
+        assert max_hours == 1
+        owned = R.teardown.RunResources(handle)
+        for node in plans:
+            ctx.state.instances[node.name] = InstanceRecord(node.name, node.role, node.region, node.instance_type)
+            owned.region(node.region).instances.append({"id": "synthetic", "state": "running"})
+        cloud[handle] = owned
+        ctx.save()
+        if fail_at == "deploy":
+            raise RuntimeError("synthetic deploy failure")
+    def preflight(_ctx, plans):
+        assert len(plans) == 4
+    def setup(_ctx, _root, rf, _build, _probe, *, max_hours):
+        assert rf == 3 and max_hours == 1
+        return {"rf": 3, "nodes": [], "controller": "rf3-ctl"}
+    def verify(_state, _root):
+        calls.append("config")
+        if fail_at == "config":
+            raise RuntimeError("synthetic config failure")
+        return {"synthetic": runtime_config()}
+    def phase(_state, _root, target, *, rfs, timeout_minutes):
+        calls.append("trials")
+        assert target == 6 and rfs == (3,) and timeout_minutes == 10
+        if fail_at == "trials":
+            raise RuntimeError("synthetic trial failure")
+        return [{"rf": 3, "completed": 6, "mean_cycle_s": 5}]
+    def collect(_state, _root, *, diagnostics):
+        assert diagnostics is True
+        calls.append("collect")
+    monkeypatch.setattr(R, "deploy", deploy)
+    monkeypatch.setattr(R, "live_preflight", preflight)
+    monkeypatch.setattr(R, "setup_cohort", setup)
+    monkeypatch.setattr(R, "verify_runtime_configs", verify)
+    monkeypatch.setattr(R, "run_phase", phase)
+    monkeypatch.setattr(R, "collect_available", collect)
+    monkeypatch.setattr(R, "runner_for", lambda *_: SimpleNamespace(run=lambda *a, **k:
+                        SimpleNamespace(returncode=0, stdout="synthetic-ready", stderr="")))
+    args = ["--wakeup-check", "--yes", "--prior-spend-estimate-usd", "8", "--handle", handle,
+            "--build-dir", str(build), "--probe", str(probe), "--out-root", str(tmp_path / "runs")]
+    if fail_at:
+        with pytest.raises(RuntimeError, match="synthetic"):
+            R.main(args)
+    else:
+        assert R.main(args) == 0
+    assert not cloud and calls[-2:] == ["collect", "teardown"]
+    assert calls.count("deploy") == 1
+    root = tmp_path / "runs" / handle
+    meta = json.loads((root / "manifest.json").read_text())
+    assert meta["plan"]["instances"] == 4 and meta["cleanup_verified"] is True
+    assert meta["status"] == ("failed_or_partial" if fail_at else "wakeup_check_completed")
+    assert json.loads((root / "cleanup.json").read_text())["verified"] is True

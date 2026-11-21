@@ -27,6 +27,9 @@ def test_one_second_config_has_consistent_lease_and_preserves_prevote():
     assert raft['raft-election-timeout-ticks'] == raft['raft-min-election-timeout-ticks'] == 10
     assert raft['raft-max-election-timeout-ticks'] == 20
     assert raft['raft-store-max-leader-lease'] == '900ms' and raft['prevote'] is True
+    assert raft['hibernate-regions'] is False
+    assert cfg['server']['grpc-keepalive-time'] == '10s'
+    assert cfg['server']['grpc-keepalive-timeout'] == '3s'
     assert cfg['server']['labels']['host'] == 'rf7-v1'
     assert tomllib.loads(F.pd_config(7))['replication']['max-replicas'] == 7
 
@@ -44,6 +47,34 @@ def test_retries_cannot_spend_the_budget_again_from_zero():
     for prior in (7., -1., float('nan'), float('inf')):
         with pytest.raises(ValueError):
             F.budget_envelope(prior)
+
+
+def test_wakeup_check_scope_and_budget_are_independent_of_full_study():
+    p = F.preview(wakeup_check=True)
+    assert p['instances'] == 4 and p['voters'] == 3 and p['controllers'] == 1
+    assert p['cohorts'] == {'3': {'us-east-1': 1, 'us-east-2': 1, 'us-west-2': 1}}
+    assert p['trials_per_rf'] == 6 and p['pilot_per_rf'] == 0 and p['max_hours'] == 1
+    assert p['hibernate_regions'] is False and p['grpc_keepalive_timeout_s'] == 3
+    assert p['max_compute_usd'] == pytest.approx(2.744)
+    b = F.budget_envelope(8, wakeup_check=True)
+    assert b['estimated_total_ceiling_usd'] == pytest.approx(12.744)
+    assert b['incremental_allowance_usd'] < 5
+    with pytest.raises(ValueError):
+        F.budget_envelope(56, wakeup_check=True)
+
+
+def test_short_bootstrap_backstop_and_explicit_hibernation_controls():
+    import tomllib
+    script = F.user_data(max_hours=1)
+    assert script.index('shutdown -h +60') < script.index('apt-get update')
+    for bad in (0, 5, 1.5, True):
+        with pytest.raises(ValueError):
+            F.user_data(max_hours=bad)
+    for mode in (True, False):
+        cfg = tomllib.loads(F.tikv_config('us-east-1', 'az1', 'rf3-v1', hibernate_regions=mode))
+        assert cfg['raftstore']['hibernate-regions'] is mode
+    with pytest.raises(ValueError):
+        F.tikv_config('us-east-1', 'az1', 'rf3-v1', hibernate_regions='false')
 
 
 def test_services_do_not_auto_restart_or_accept_injected_commands():

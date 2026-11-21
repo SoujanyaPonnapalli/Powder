@@ -77,8 +77,8 @@ def run(binary: Path, probe: Path, *, hibernate=True, fault='pause', hold_s=12, 
         voters=[]
         for i,(kp,sp) in enumerate(zip(kvports,statusports)):
             cfg=out/f'tikv-{i}.toml'
-            text=F.tikv_config(F.REGIONS[i],f'synthetic-local-az{i}',f'rf3-v{i+1}')
-            text+='\nhibernate-regions='+str(hibernate).lower()+'\n[storage.block-cache]\ncapacity="128MB"\n'
+            text=F.tikv_config(F.REGIONS[i],f'synthetic-local-az{i}',f'rf3-v{i+1}',hibernate_regions=hibernate)
+            text+='\n[storage.block-cache]\ncapacity="128MB"\n'
             cfg.write_text('memory-usage-limit="1GB"\n'+text)
             voters.append(start(binary,['--addr',f'127.0.0.1:{kp}','--advertise-addr',f'127.0.0.1:{kp}',
                 '--status-addr',f'127.0.0.1:{sp}','--pd',f'127.0.0.1:{pdport}','--data-dir',str(Path(data.name)/f'kv{i}'),

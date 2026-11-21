@@ -32,34 +32,43 @@ def nodes() -> list[NodePlan]:
     return result
 
 
-def preview() -> dict:
-    plan = nodes()
-    return {"regions": list(REGIONS), "type": TYPE, "instances": len(plan), "voters": 15,
-            "controllers": 3, "compute_usd_per_hour_quote": len(plan) * RATE_USD_PER_H,
-            "max_compute_usd": len(plan) * RATE_USD_PER_H * MAX_HOURS,
+def preview(*, wakeup_check: bool = False) -> dict:
+    plan = [n for n in nodes() if not wakeup_check or n.name.startswith("rf3-")]
+    rfs = (3,) if wakeup_check else tuple(PLACEMENTS)
+    hours = 1 if wakeup_check else MAX_HOURS
+    return {"regions": list(REGIONS), "type": TYPE, "instances": len(plan), "voters": sum(rfs),
+            "controllers": len(rfs), "compute_usd_per_hour_quote": len(plan) * RATE_USD_PER_H,
+            "max_compute_usd": len(plan) * RATE_USD_PER_H * hours, "max_hours": hours,
             "approved_total_budget_usd": MAX_BUDGET_USD, "timeout_s": 1,
-            "trials_per_rf": 3000, "pilot_per_rf": 30,
-            "cohorts": {str(rf): dict(zip(REGIONS, counts)) for rf, counts in PLACEMENTS.items()},
+            "trials_per_rf": 6 if wakeup_check else 3000, "pilot_per_rf": 0 if wakeup_check else 30,
+            "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
+            "mode": "wakeup_check" if wakeup_check else "full_calibration",
+            "cohorts": {str(rf): dict(zip(REGIONS, PLACEMENTS[rf])) for rf in rfs},
             "note": "No deployment performed. Builder cost and ancillary charges also consume the $60 budget."}
 
 
-def budget_envelope(prior_spend_usd: float) -> dict:
+def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> dict:
     import math
     if not math.isfinite(prior_spend_usd) or prior_spend_usd < 0:
         raise ValueError("prior spend estimate must be finite and nonnegative")
-    projected = prior_spend_usd + len(nodes()) * RATE_USD_PER_H * MAX_HOURS + 4.0
+    ancillary = 2.0 if wakeup_check else 4.0
+    incremental = preview(wakeup_check=wakeup_check)["max_compute_usd"] + ancillary
+    projected = prior_spend_usd + incremental
     if projected > MAX_BUDGET_USD:
         raise ValueError("full lifetime plus prior spend and ancillary reserve would exceed the approved $60")
-    return {"prior_spend_estimate_usd": prior_spend_usd, "ancillary_reserve_usd": 4.0,
+    return {"prior_spend_estimate_usd": prior_spend_usd, "ancillary_reserve_usd": ancillary,
+            "incremental_allowance_usd": incremental,
             "estimated_total_ceiling_usd": projected, "approved_budget_usd": MAX_BUDGET_USD}
 
 
-def user_data() -> str:
+def user_data(*, max_hours: int = MAX_HOURS) -> str:
+    if type(max_hours) is not int or not 1 <= max_hours <= MAX_HOURS:
+        raise ValueError("instance lifetime must be an integer in 1..4 hours")
     base = (ROOT / "infra/tidb/node_bootstrap.sh").read_text()
     # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
     # this experiment's TTL before any package work and add its own final marker.
     body = base.split("\n", 1)[1]
-    return (f'#!/usr/bin/env bash\nshutdown -h +{MAX_HOURS * 60} "election calibration backstop"\n' + body + r'''
+    return (f'#!/usr/bin/env bash\nshutdown -h +{max_hours * 60} "election calibration backstop"\n' + body + r'''
 # Prefer the local AWS time service; leave the distro file intact.
 printf 'server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4\n' > /etc/chrony/sources.d/powder-election.sources
 chronyc reload sources || systemctl restart chrony
@@ -75,15 +84,20 @@ printf done > /var/lib/powder/election-bootstrap.done
 ''')
 
 
-def tikv_config(region: str, az: str, host: str) -> str:
+def tikv_config(region: str, az: str, host: str, *, hibernate_regions: bool = False) -> str:
     if region not in REGIONS or not host.startswith(("rf3-v", "rf5-v", "rf7-v")):
         raise ValueError("unsupported calibration voter")
+    if type(hibernate_regions) is not bool:
+        raise ValueError("hibernate_regions must be a boolean")
     labels = ", ".join(f'{key} = {json.dumps(value)}' for key, value in
                        (("region", region), ("zone", az), ("host", host)))
-    return f'''# Pinned active low-load calibration; all other consensus/storage settings remain stock.
+    return f'''# Pinned low-load calibration; hibernation is explicit, not an implicit default.
 [server]
 labels = {{ {labels} }}
+grpc-keepalive-time = "10s"
+grpc-keepalive-timeout = "3s"
 [raftstore]
+hibernate-regions = {str(hibernate_regions).lower()}
 raft-base-tick-interval = "100ms"
 raft-heartbeat-ticks = 2
 raft-election-timeout-ticks = 10

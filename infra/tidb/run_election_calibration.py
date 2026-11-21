@@ -13,6 +13,7 @@ import ipaddress
 import json
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -91,7 +92,16 @@ def live_preflight(ctx, plans):
     return azs
 
 
-def deploy(ctx, root, plans):
+def setup_map(fn, items, *, max_hours, workers):
+    # Keep short-check I/O in the main thread: executor.__exit__ would wait
+    # for running workers after the SIGALRM deadline interrupted that thread.
+    if max_hours == 1:
+        return [fn(item) for item in items]
+    with futures.ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(fn, items))
+
+
+def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
     azs = live_preflight(ctx, plans)
     operator = aws.detect_operator_cidr()
     network = plan_network(list(F.REGIONS), azs, operator)
@@ -108,7 +118,7 @@ def deploy(ctx, root, plans):
     counters = {r: 0 for r in F.REGIONS}
     for node in plans:
         i = counters[node.region]
-        aws_nodes.launch_node(ctx, node, azs[node.region], i, amis[node.region], F.user_data())
+        aws_nodes.launch_node(ctx, node, azs[node.region], i, amis[node.region], F.user_data(max_hours=max_hours))
         counters[node.region] += 1
     aws_nodes.wait_running(ctx, status_checks=False)
     for rec in ctx.state.instances.values():
@@ -117,20 +127,16 @@ def deploy(ctx, root, plans):
         ipaddress.IPv4Address(rec.public_ip)
     ctx.state.set_stage("infra", "done")
     ctx.save()
-    with futures.ThreadPoolExecutor(6) as pool:
-        tasks = []
-        for node in plans:
-            rf = int(node.name.split("-", 1)[0][2:])
-            runner = runner_for(ctx.state, rf)
-            tasks.append(pool.submit(wait_for,
-                lambda runner=runner, node=node: runner.run(node.name,
-                    "test -f /var/lib/powder/election-bootstrap.done", timeout=25, check=False).returncode == 0,
-                timeout=600, interval=5, what=f"{node.name} bootstrap"))
-        for task in tasks:
-            task.result()
+    def await_bootstrap(node):
+        rf = int(node.name.split("-", 1)[0][2:])
+        runner = runner_for(ctx.state, rf)
+        wait_for(lambda: runner.run(node.name,
+                 "test -f /var/lib/powder/election-bootstrap.done", timeout=25, check=False).returncode == 0,
+                 timeout=600, interval=5, what=f"{node.name} bootstrap")
+    setup_map(await_bootstrap, plans, max_hours=max_hours, workers=6)
 
 
-def setup_cohort(ctx, root, rf, build, probe):
+def setup_cohort(ctx, root, rf, build, probe, *, max_hours=F.MAX_HOURS):
     state = ctx.state
     runner = runner_for(state, rf)
     ctl = f"rf{rf}-ctl"
@@ -188,8 +194,7 @@ def setup_cohort(ctx, root, rf, build, probe):
         zones = ctx.clients.ec2(node.region).describe_availability_zones(ZoneNames=[rec.az])["AvailabilityZones"]
         return {"name": node.name, "addr": rec.private_ip + ":20160", "agent_url": f"http://{rec.private_ip}:8766",
                 "region": node.region, "az": rec.az, "az_id": zones[0]["ZoneId"], "pid": pid}
-    with futures.ThreadPoolExecutor(3) as pool:
-        nodes_cfg = list(pool.map(setup_voter, voters))
+    nodes_cfg = setup_map(setup_voter, voters, max_hours=max_hours, workers=3)
     runner.put(ctl, probe, f"{REMOTE}/bin/electionprobe")
     pcmd = f"{REMOTE}/bin/electionprobe serve --listen 127.0.0.1:8771 --allow-addr " + ",".join(n["addr"] for n in nodes_cfg)
     service(runner, ctl, "powder-election-probe", F.service_unit("powder-election-probe", pcmd), local / "probe.service")
@@ -202,17 +207,20 @@ def setup_cohort(ctx, root, rf, build, probe):
            "tikv_binary_sha256": sha(build / "tikv-server"),
            "controller_source_sha256": sha(ROOT / "infra/tidb/election_controller.py"),
            "timing_endpoint": "source hook immediately after Leader role assignment",
-           "deadline_wall_ns": int((dt.datetime.fromisoformat(state.created_at).timestamp() + F.MAX_HOURS * 3600 - 120) * 1e9)}
+           "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
+           "deadline_wall_ns": int((dt.datetime.fromisoformat(state.created_at).timestamp() + max_hours * 3600 - 120) * 1e9)}
     put_text(runner, ctl, json.dumps(cfg), f"{REMOTE}/private/controller.json", local / "controller-private.json")
     return {"rf": rf, "nodes": nodes_cfg, "controller": ctl}
 
 
-def run_phase(state, root, target):
+def run_phase(state, root, target, *, rfs=tuple(F.PLACEMENTS), timeout_minutes=210):
+    if not rfs or any(rf not in F.PLACEMENTS for rf in rfs) or not 1 <= timeout_minutes <= 210:
+        raise ValueError("unsupported cohort phase or timeout")
     def one(rf):
         runner = runner_for(state, rf)
         ctl = f"rf{rf}-ctl"
-        r = runner.run(ctl, f"timeout --signal=TERM --kill-after=15s 210m python3 -I {REMOTE}/code/infra/tidb/election_controller.py "
-                       f"--config {REMOTE}/private/controller.json --target {target}", timeout=12700, check=False)
+        r = runner.run(ctl, f"timeout --signal=TERM --kill-after=15s {timeout_minutes}m python3 -I {REMOTE}/code/infra/tidb/election_controller.py "
+                       f"--config {REMOTE}/private/controller.json --target {target}", timeout=timeout_minutes * 60 + 100, check=False)
         path = root / "cohorts" / f"rf{rf}"
         path.mkdir(parents=True, exist_ok=True)
         (path / f"phase-{target}.stdout").write_text(r.stdout)
@@ -221,17 +229,20 @@ def run_phase(state, root, target):
             raise RuntimeError(f"RF{rf} phase {target} failed ({r.returncode}); see cohort diagnostics")
         runner.get(ctl, "/data/election/results/progress.json", path / "progress.json")
         return json.loads((path / "progress.json").read_text())
-    with futures.ThreadPoolExecutor(3) as pool:
-        jobs = [pool.submit(one, rf) for rf in F.PLACEMENTS]
-        try:
-            result = [j.result() for j in futures.as_completed(jobs)]
-        except BaseException:
-            for rf in F.PLACEMENTS:
-                try:
-                    runner_for(state, rf).run(f"rf{rf}-ctl", "touch /data/election/results/stop", timeout=10, check=False)
-                except Exception:
-                    pass
-            raise
+    if len(rfs) == 1:
+        result = [one(rfs[0])]
+    else:
+        with futures.ThreadPoolExecutor(3) as pool:
+            jobs = [pool.submit(one, rf) for rf in rfs]
+            try:
+                result = [j.result() for j in futures.as_completed(jobs)]
+            except BaseException:
+                for rf in rfs:
+                    try:
+                        runner_for(state, rf).run(f"rf{rf}-ctl", "touch /data/election/results/stop", timeout=10, check=False)
+                    except Exception:
+                        pass
+                raise
     if any(r["completed"] != target for r in result):
         raise RuntimeError("cohort did not reach the declared target")
     return result
@@ -281,6 +292,39 @@ def collect_available(state, root, *, diagnostics=False):
                     (nd / "startup-collection-error.txt").write_text(type(e).__name__ + "\n")
 
 
+def verify_runtime_configs(state, root, rf=3):
+    """Before faults, require the actual running mode and unchanged timing knobs."""
+    expected_raft = {"hibernate-regions": False, "raft-base-tick-interval": "100ms",
+                     "raft-heartbeat-ticks": 2, "raft-election-timeout-ticks": 10,
+                     "raft-min-election-timeout-ticks": 10, "raft-max-election-timeout-ticks": 20,
+                     "raft-store-max-leader-lease": "900ms", "prevote": True}
+    expected_server = {"grpc-keepalive-time": "10s", "grpc-keepalive-timeout": "3s"}
+    voters = [n for n in state.instances if n.startswith(f"rf{rf}-v")]
+    if len(voters) != rf:
+        raise ValueError("runtime configuration check needs the exact voter set")
+    runner, verified = runner_for(state, rf), {}
+    dest = root / "cohorts" / f"rf{rf}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for node in voters:
+        response = None
+        def read_config():
+            nonlocal response
+            response = runner.run(node, "curl -fsS --max-time 5 'http://127.0.0.1:20180/config?full=true'",
+                                  timeout=15, check=False)
+            return response.returncode == 0
+        wait_for(read_config, timeout=60, interval=1, what=f"{node} effective config endpoint")
+        cfg = json.loads(response.stdout)
+        (dest / f"{node}-effective-config.json").write_text(response.stdout)
+        for section, expected in (("raftstore", expected_raft), ("server", expected_server)):
+            for key, value in expected.items():
+                actual = cfg.get(section, {}).get(key)
+                if actual != value or type(actual) is not type(value):
+                    raise ValueError(f"{node}: effective {section}.{key} differs from the declared check")
+        verified[node] = {"raftstore": expected_raft, "server": expected_server,
+                          "response_sha256": hashlib.sha256(response.stdout.encode()).hexdigest()}
+    return verified
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--build-dir", type=Path)
@@ -289,15 +333,18 @@ def main(argv=None):
     ap.add_argument("--handle", default="electcal-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"))
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--wakeup-check", action="store_true",
+                    help="RF3 only, six faults, hibernation off, one-hour instance backstop; never runs full sampling")
     ap.add_argument("--out-root", type=Path, default=ROOT / "outputs/tidb")
     a = ap.parse_args(argv)
+    plan = F.preview(wakeup_check=a.wakeup_check)
     if a.dry_run:
-        print(json.dumps(F.preview(), indent=2)); return 0
+        print(json.dumps(plan, indent=2)); return 0
     if not a.yes:
         ap.error("billable deployment requires explicit --yes after budget approval")
     if a.prior_spend_estimate_usd is None:
         ap.error("declare cumulative prior spend before starting another billable run")
-    budget = F.budget_envelope(a.prior_spend_estimate_usd)
+    budget = F.budget_envelope(a.prior_spend_estimate_usd, wakeup_check=a.wakeup_check)
     if not a.build_dir or not a.probe or not a.probe.is_file():
         ap.error("a verified timing build and portable direct probe are required")
     if not a.handle.startswith("electcal-") or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in a.handle):
@@ -317,54 +364,77 @@ def main(argv=None):
     if root.exists():
         ap.error("refusing an existing run directory")
     root.mkdir(parents=True)
-    state = RunState(a.handle, hashlib.sha256(json.dumps(F.preview(), sort_keys=True).encode()).hexdigest())
+    state = RunState(a.handle, hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest())
     state_path = root / "state.json"
     save = lambda: state.save(state_path)
     clients = aws.Clients()
     if teardown.discover(clients, list(F.REGIONS), handle=a.handle):
         ap.error("refusing pre-existing AWS resources for this handle; no reuse or teardown")
     ctx = aws_net.Ctx(clients, a.handle, "election-calibration", state.created_at, state, save, log=lambda s: print(s, flush=True))
-    record = {"plan": F.preview(), "artifact": artifact, "created_at": utcnow(), "status": "starting",
+    record = {"plan": plan, "artifact": artifact, "created_at": utcnow(), "status": "starting",
               "source_commit": source_commit, "source_hashes": F.fingerprint([ROOT / p for p in sources]),
               "budget_envelope": budget, "probe_sha256": sha(a.probe), "management_pd_per_cohort": 1,
               "management_pd_colocated_with_controller": True}
     manifest = root / "manifest.json"
     manifest.write_text(json.dumps(record, indent=2) + "\n")
     save()
+    # An external termination request and the diagnostic deadline must unwind
+    # through finally. Instance-local termination remains an independent backstop.
+    def interrupted(signum, _frame):
+        raise TimeoutError(f"run interrupted by signal {signum}; collecting and tearing down")
+    old_term = signal.signal(signal.SIGTERM, interrupted)
+    old_alarm = None
+    if a.wakeup_check:
+        old_alarm = signal.signal(signal.SIGALRM, interrupted)
+        signal.alarm(45 * 60)
     try:
-        # Validate one real three-region startup before allocating all 18 VMs.
-        # No faults/trials here; measured cohorts still run concurrently below.
-        plans = F.nodes()
+        # Validate one real three-region startup before any faults or expansion.
+        # The diagnostic branch never allocates RF5/RF7 or calls full sampling.
+        plans = [n for n in F.nodes() if not a.wakeup_check or n.name.startswith("rf3-")]
         live_preflight(ctx, plans)
-        deploy(ctx, root, [n for n in plans if n.name.startswith("rf3-")])
-        first = setup_cohort(ctx, root, 3, build, a.probe.resolve())
+        deploy(ctx, root, [n for n in plans if n.name.startswith("rf3-")], max_hours=plan["max_hours"])
+        first = setup_cohort(ctx, root, 3, build, a.probe.resolve(), max_hours=plan["max_hours"])
         ready = runner_for(state, 3).run("rf3-ctl", f"timeout --kill-after=10s 6m python3 -I {REMOTE}/code/infra/tidb/election_controller.py "
             f"--config {REMOTE}/private/controller.json --prepare-only", timeout=380, check=False)
         (root / "startup-validation.stdout").write_text(ready.stdout)
         (root / "startup-validation.stderr").write_text(ready.stderr)
         if ready.returncode:
             raise RuntimeError("RF3 startup validation failed; not allocating RF5/RF7 voters")
-        deploy(ctx, root, [n for n in plans if not n.name.startswith("rf3-")])
-        with futures.ThreadPoolExecutor(2) as pool:
-            rest = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve()), (5, 7)))
-        cohorts = [first, *rest]
-        (root / "cohorts.json").write_text(json.dumps(cohorts, indent=2) + "\n")
-        pilot_start = time.monotonic()
-        record["pilot"] = run_phase(state, root, 30)
-        pilot_seconds = time.monotonic() - pilot_start
-        age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(state.created_at)).total_seconds()
-        projected = max(r["mean_cycle_s"] for r in record["pilot"]) * (3000 - 30) + 60
-        if age + projected * 1.15 > F.MAX_HOURS * 3600 - 180:
-            raise RuntimeError("pilot projects beyond the approved lifetime; stopping without altering gates")
-        record.update(status="pilot_passed", pilot_seconds=pilot_seconds, projected_full_seconds=projected)
-        manifest.write_text(json.dumps(record, indent=2) + "\n")
-        print(f"Pilot passed in {pilot_seconds:.1f}s; projected full {projected/3600:.2f}h", flush=True)
-        record["full"] = run_phase(state, root, 3000)
-        record["status"] = "measurement_completed"
+        record["effective_configs"] = verify_runtime_configs(state, root)
+        if a.wakeup_check:
+            (root / "cohorts.json").write_text(json.dumps([first], indent=2) + "\n")
+            manifest.write_text(json.dumps(record, indent=2) + "\n")
+            print("RF3 runtime config verified: hibernation=false, gRPC timeout=3s; running six faults", flush=True)
+            record["check"] = run_phase(state, root, 6, rfs=(3,), timeout_minutes=10)
+            record["status"] = "wakeup_check_completed"
+        else:
+            deploy(ctx, root, [n for n in plans if not n.name.startswith("rf3-")])
+            with futures.ThreadPoolExecutor(2) as pool:
+                rest = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve()), (5, 7)))
+            cohorts = [first, *rest]
+            (root / "cohorts.json").write_text(json.dumps(cohorts, indent=2) + "\n")
+            for rf in (5, 7):
+                record["effective_configs"].update(verify_runtime_configs(state, root, rf))
+            pilot_start = time.monotonic()
+            record["pilot"] = run_phase(state, root, 30)
+            pilot_seconds = time.monotonic() - pilot_start
+            age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(state.created_at)).total_seconds()
+            projected = max(r["mean_cycle_s"] for r in record["pilot"]) * (3000 - 30) + 60
+            if age + projected * 1.15 > F.MAX_HOURS * 3600 - 180:
+                raise RuntimeError("pilot projects beyond the approved lifetime; stopping without altering gates")
+            record.update(status="pilot_passed", pilot_seconds=pilot_seconds, projected_full_seconds=projected)
+            manifest.write_text(json.dumps(record, indent=2) + "\n")
+            print(f"Pilot passed in {pilot_seconds:.1f}s; projected full {projected/3600:.2f}h", flush=True)
+            record["full"] = run_phase(state, root, 3000)
+            record["status"] = "measurement_completed"
     except BaseException as e:
         record.update(status="failed_or_partial", error=type(e).__name__ + ": " + str(e))
         raise
     finally:
+        if a.wakeup_check:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, old_alarm)
+        signal.signal(signal.SIGTERM, old_term)
         try:
             manifest.write_text(json.dumps(record, indent=2) + "\n")
         except OSError:
@@ -391,6 +461,15 @@ def main(argv=None):
         clean = clean and not any(v for region in extras.values() for v in region.values())
         (root / "cleanup.json").write_text(json.dumps({"checked_at": utcnow(), "outcomes": outcomes,
                                                       "remaining_enis_volumes": extras, "verified": clean}, indent=2) + "\n")
+        record.update(finished_at=utcnow(), cleanup_verified=clean)
+        elapsed_h = (dt.datetime.fromisoformat(record["finished_at"]) -
+                     dt.datetime.fromisoformat(state.created_at)).total_seconds() / 3600
+        cost = {"rate_usd_per_instance_h_quote": F.RATE_USD_PER_H,
+                "recorded_instances": len(state.instances), "provisioning_through_cleanup_h": elapsed_h,
+                "compute_estimate_usd": len(state.instances) * elapsed_h * F.RATE_USD_PER_H,
+                "note": "Conservative estimate charging every recorded VM from run creation through cleanup; not a bill; ancillary charges extra."}
+        (root / "cost-estimate.json").write_text(json.dumps(cost, indent=2) + "\n")
+        manifest.write_text(json.dumps(record, indent=2) + "\n")
         if not clean:
             raise RuntimeError(f"Cleanup incomplete for owned handle {a.handle}; preserve {state_path}")
     return 0
