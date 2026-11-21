@@ -215,3 +215,13 @@ Source links (TiKV v8.5.8):
 - https://github.com/tikv/tikv/blob/v8.5.8/components/raftstore/src/store/fsm/peer.rs#L2378-L2422
 - https://github.com/tikv/tikv/blob/v8.5.8/components/raftstore/src/store/fsm/store.rs#L3279-L3314
 - https://github.com/tikv/tikv/blob/v8.5.8/src/server/raft_client.rs#L716-L734
+
+### Follow-up: hibernation-off WAN control (2026-11-21)
+
+The user subsequently authorized a new RF3 deployment with hibernation disabled and all other timing settings,
+including the three-second gRPC timeout, unchanged. Six physical peer-blackhole trials across Virginia/Ohio/Oregon
+all passed: median **1.405087 s**, range **1.092281–1.779617 s**, versus the earlier RF3 median **4.724009 s**.
+All six had successful write/catch-up confirmation, and retained diagnostics showed healthy campaigns before any
+survivor transport-unreachable report. All four VMs and owned infrastructure were removed and independently verified.
+See `tikv-hibernation-off-wakeup-check.md` for exact configuration, bounds, source-timed evidence and limitations.
+This confirms removal of the transport wait in the tested active-Raft mode, not a 3,000-sample calibrated law.

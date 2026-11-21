@@ -1,0 +1,54 @@
+{
+  "handle": "electcal-hibernate-off-20261121a",
+  "checked_at": "2026-11-21T01:37:51+00:00",
+  "verified": true,
+  "instances": [
+    {
+      "name": "rf3-v1",
+      "instance_id": "i-06e4a852c67bac706",
+      "region": "us-east-1",
+      "state": "terminated",
+      "launch_time": "2026-11-21T01:28:54+00:00",
+      "transition_reason": "User initiated (2026-11-21 01:34:22 GMT)"
+    },
+    {
+      "name": "rf3-ctl",
+      "instance_id": "i-09f409190e1de7d24",
+      "region": "us-east-1",
+      "state": "terminated",
+      "launch_time": "2026-11-21T01:28:53+00:00",
+      "transition_reason": "User initiated (2026-11-21 01:34:22 GMT)"
+    },
+    {
+      "name": "rf3-v2",
+      "instance_id": "i-01d33d5b2ffa4108a",
+      "region": "us-east-2",
+      "state": "terminated",
+      "launch_time": "2026-11-21T01:28:55+00:00",
+      "transition_reason": "User initiated (2026-11-21 01:34:22 GMT)"
+    },
+    {
+      "name": "rf3-v3",
+      "instance_id": "i-02cede19f4cd2376e",
+      "region": "us-west-2",
+      "state": "terminated",
+      "launch_time": "2026-11-21T01:28:57+00:00",
+      "transition_reason": "User initiated (2026-11-21 01:34:23 GMT)"
+    }
+  ],
+  "remaining_enis_volumes": {
+    "us-east-1": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-east-2": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-west-2": {
+      "enis": [],
+      "volumes": []
+    }
+  },
+  "remaining_resource_counts": {}
+}

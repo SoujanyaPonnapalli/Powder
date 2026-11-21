@@ -1,0 +1,21 @@
+{
+  "cwd": "/home/ubuntu/Powder",
+  "argv": [
+    "/home/ubuntu/.cache/powder/venv/bin/python",
+    "-u",
+    "infra/tidb/run_election_calibration.py",
+    "--wakeup-check",
+    "--yes",
+    "--prior-spend-estimate-usd",
+    "8",
+    "--build-dir",
+    "outputs/tidb/election-build-20261118-181136",
+    "--probe",
+    "/tmp/powder-electionprobe",
+    "--handle",
+    "electcal-hibernate-off-20261121a"
+  ],
+  "source_commit": "4c01df687b84d66c2bbdebf1e8ffbf36639396bd",
+  "exit_status": 0,
+  "note": "Original diagnostic invocation; the portable probe SHA-256 matches the retained earlier pilot. No full-sampling phase was invoked."
+}

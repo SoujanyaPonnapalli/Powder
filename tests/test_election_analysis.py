@@ -42,3 +42,40 @@ def test_requires_3000_physical_trials_and_resets_not_raft_event_count(tmp_path)
         (out/name).write_text('{"trial_id":"synthetic-only"}\n')
     with pytest.raises(ValueError, match='3000'):
         A.audit_cohort(tmp_path,3,{}, {})
+
+
+WP = Path(__file__).resolve().parents[1] / 'scripts/analyze_election_wakeup_check.py'
+WS = importlib.util.spec_from_file_location('wakeup_analysis_under_test', WP)
+W = importlib.util.module_from_spec(WS)
+WS.loader.exec_module(W)
+
+
+def test_diagnostic_log_parser_keeps_integer_nanoseconds():
+    import datetime
+    expected = int(datetime.datetime(2026, 11, 21, 1, tzinfo=datetime.timezone.utc).timestamp()) * 10**9 + 123_000_000
+    assert W.log_ns('[2026/11/21 01:00:00.123 +00:00] [INFO]') == expected
+    assert W.log_ns('not a timestamp') is None
+    assert W.log_ns('[not a timestamp]') is None
+
+
+@pytest.mark.parametrize('status,clean', [('failed_or_partial', True), ('measurement_completed', True),
+                                        ('wakeup_check_completed', False)])
+def test_wakeup_auditor_rejects_other_modes_or_missing_cleanup(tmp_path, status, clean):
+    (tmp_path/'manifest.json').write_text(json.dumps({'status':status}))
+    (tmp_path/'cleanup.json').write_text(json.dumps({'verified':clean}))
+    with pytest.raises(ValueError, match='six completed'):
+        W.analyze(tmp_path, tmp_path)
+    assert not (tmp_path/'wakeup-check-summary.json').exists()
+
+
+def test_wakeup_auditor_does_not_substitute_events_for_six_trials(tmp_path):
+    from powder.deploy.election_fleet import preview
+    (tmp_path/'manifest.json').write_text(json.dumps({'status':'wakeup_check_completed',
+                                                    'plan':preview(wakeup_check=True)}))
+    (tmp_path/'cleanup.json').write_text('{"verified":true}')
+    result = tmp_path/'cohorts/rf3/results'
+    result.mkdir(parents=True)
+    for name in ('trials.jsonl','attempts.jsonl','cycle-times.jsonl'):
+        (result/name).write_text('{"trial_id":"synthetic-only"}\n')
+    with pytest.raises(ValueError, match='six trials'):
+        W.analyze(tmp_path, tmp_path)

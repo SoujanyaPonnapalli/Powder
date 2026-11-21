@@ -1,0 +1,22 @@
+{
+  "cohorts/rf3/rf3-v1/powder-election/leader-2364.csv": "d74de11434d7542a17491a5d6667ea60a45a196cea31dd99378872c1e57e2407",
+  "cohorts/rf3/rf3-v1/fault-audit.jsonl": "68aa5c74ae7128769cf7840c76138427c07e1393ced4c0b6aa164f585b7227d1",
+  "cohorts/rf3/rf3-v1/tikv-startup.log": "6204f5ce19c00c3e39da8874a525c7170a0923ec4d5eac13cc897c949d3c661a",
+  "cohorts/rf3/rf3-v1-effective-config.json": "8dc9bef8d703755eb4841c979555976abaf9b33000fee3f0eb40082d899685b9",
+  "cohorts/rf3/rf3-v2/powder-election/leader-2365.csv": "2a3e42edd9a86a8845ab3f0a0373054de3af6e223d624f43dd311001d649747c",
+  "cohorts/rf3/rf3-v2/fault-audit.jsonl": "fabdb773a66cf51da81eee9bf8b93031a45e83e9c9af063ae43517ee9ae5fa73",
+  "cohorts/rf3/rf3-v2/tikv-startup.log": "0bda9bbfc308029f8a35364fb3f23df08b9ab220189d3197d9ddce19d222259e",
+  "cohorts/rf3/rf3-v2-effective-config.json": "6cdd4f88e757da06fe04258869d373072783bf8531e4210b6984300d14fd29dc",
+  "cohorts/rf3/rf3-v3/powder-election/leader-2370.csv": "4ac0a848b006081f586cdcb8355996e1f15c97f8f5310f09d0a1ae220ce16f7a",
+  "cohorts/rf3/rf3-v3/fault-audit.jsonl": "2dd28a2b89e934176d3c9c5531bf08e24d9b6e2c222f5b36ed312790438b7516",
+  "cohorts/rf3/rf3-v3/tikv-startup.log": "ab74ac524bc610027b503e6941563810eaff96a4b77bc9cd26c07233f60afaec",
+  "cohorts/rf3/rf3-v3-effective-config.json": "c05434dc12b71bb3cf95f5ab2e7e580f23cec76a38ea2bdc48a15358d8d2a812",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/manifest.json": "e04f87e51ea799cc76ac08824db15a738aa7376bb3846cfda62ffcd36148aa65",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/cleanup.json": "8cfaa3b3f1434ddfd24fa8e83e4be2a9439546b7d3d2515e039981898d2826b5",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/cohorts/rf3/results/trials.jsonl": "17087c1b0dea1d3eaef985101a2e9fe23849782703c0e2edb8d20caff6c6cc98",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/cohorts/rf3/results/attempts.jsonl": "d8cf26a9a4879af98fb8cc8643dce0e8a4209f0224cc948cf76049ce82914089",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/cohorts/rf3/results/cycle-times.jsonl": "a9135d422173f13d60693def5512a1b6955999c716db1baba8b07ad03093fb80",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-hibernate-off-20261121a/cohorts/rf3/results/target-region.json": "9931b6458bdf71fe4260dafa90db143fd339f1256b3005a9c8dd23eae5c61a7e",
+  "/home/ubuntu/Powder/outputs/tidb/electcal-rf357-t1-20261118b/pilot-summary.json": "2e112a418f4d7762501b79e2912be28151f4f593755d96ee6bd125433cec2695",
+  "analysis_script_sha256": "3ebaa956a33dc405642adcd2aefb13d5f2f3ff83d55cf340bc74172d1be54b66"
+}
