@@ -1,0 +1,22 @@
+{
+  "cwd": "/home/ubuntu/Powder",
+  "argv": [
+    "/home/ubuntu/.cache/powder/venv/bin/python",
+    "-u",
+    "infra/tidb/run_election_calibration.py",
+    "--yes",
+    "--prior-spend-estimate-usd",
+    "9",
+    "--build-dir",
+    "outputs/tidb/election-build-20261118-181136",
+    "--probe",
+    "/tmp/powder-electionprobe",
+    "--handle",
+    "electcal-rf357-h0-t1-20261124a"
+  ],
+  "measurement_source_commit": "727f1a2cac49a87f528f82a31b09946a7b573297",
+  "approved_total_budget_usd": 100,
+  "target_physical_trials_per_rf": 3000,
+  "instance_backstop_hours": 7,
+  "note": "Run status and exit outcome are recorded separately in manifest.json; this is not a completion claim."
+}

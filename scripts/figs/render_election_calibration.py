@@ -65,8 +65,8 @@ def render(directory: Path):
         cdf.set_ylim(0, 1.02)
         fig.suptitle("Measured TiKV leader replacement after a network partition", fontsize=10,
                      x=.085, ha="left", y=.98)
-        fig.text(.085, .085, "3,000 physical isolations/RF · nominal timeout 1 s · pre-vote enabled · active low load.\n"
-                 "Virginia / Ohio / Oregon, fixed RF-specific placements. Source timestamps; ≤5 ms audited uncertainty.\n"
+        fig.text(.085, .085, "3,000 physical isolations/RF · nominal timeout 1 s · hibernation off · pre-vote enabled.\n"
+                 "Virginia / Ohio / Oregon, fixed placements, low load; gRPC timeout 3 s. Source timing, ≤5 ms uncertainty.\n"
                  "Empirical distributions only—no fitted tail or claim of universal/IID deployment behavior.",
                  fontsize=6.8, color=SECONDARY, va="top", linespacing=1.4)
         for ext in ("png", "svg"):

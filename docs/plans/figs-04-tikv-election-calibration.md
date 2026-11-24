@@ -586,3 +586,60 @@ Prelaunch validation: **254 offline tests passed** on 2026-11-24, including the 
 flow with synthetic failures, seven-hour/$100 bounds, progress scope/error handling, first-event/poll-race
 selection, independent source ordering, and rejection of profile export until every cohort audits. The direct
 probe checksum still matches the successful WAN control. The live TiKV binary/timing patch is unchanged.
+
+## 12. Resumed pilot passed validity; full phase stopped by runtime gate (2026-11-24)
+
+Run `electcal-rf357-h0-t1-20261124a`, source commit `727f1a2cac49a87f528f82a31b09946a7b573297`, deployed the
+approved 18-VM fleet after the staged RF3 startup gate. All 15 voters' actual hibernation-off and unchanged
+Raft/gRPC settings were verified. **All 90 physical pilot trials, write confirmations, heals and catch-up/reset
+checks passed**, independently re-audited against the source files and fault/clock records. No full batch started.
+
+| RF | Pilot N | Median recovery s | Mean recovery s | Recovery range s | Max estimated uncertainty | Mean complete cycle s |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 | 30 | 1.346853 | 1.362640 | 0.901026–1.915735 | 1.872084 ms | 5.995795 |
+| 5 | 30 | 1.113333 | 1.129144 | 0.904657–1.461039 | 2.016073 ms | 6.367272 |
+| 7 | 30 | 1.065153 | 1.114744 | 0.966970–1.418658 | 2.154414 ms | 6.904022 |
+
+The endpoint includes timer phase relative to the last received leader message, so fault-to-Leader values
+slightly below one second do not imply a sub-one-second configured randomized election threshold.
+
+RF7's measured full cycle projects the remaining 2,970 trials plus the fixed 60s reserve to **5.712485h**;
+with the preregistered 15% cushion this is **6.569358h**, exceeding the 6.5h phase cap by **249.689s**. Including
+already elapsed setup/pilot and the 15-minute cleanup reserve gives a lower bound of **7.018325h**, just beyond
+the seven-hour lifetime. The runner correctly stopped before `--target 3000` rather than altering gates.
+The earlier six-RF3-trial planning estimate was too optimistic for RF7's observer/reset overhead. This was
+**not a TiKV election failure or invalid timestamp dataset**.
+
+The first supervision read occurred before ten-trial progress checkpoints were available. Its `completed=0`
+values were fallbacks for unavailable reads, not physical zero-trial measurements. Direct read-only checks
+then confirmed the pilot was advancing and checkpointing normally.
+
+Runner cleanup completed **2026-11-24 22:21:05 UTC**. An independent AWS scan at **22:22:44 UTC** confirmed
+all 18 instances terminated and no owned network, key, ENI or volume resources remaining. No other project
+resources were touched. Conservative compute estimate for this attempt: **$3.16246**, plus ancillary charges;
+cumulative calibration compute estimate approximately **$9.60086**, not a bill.
+
+Evidence: `outputs/tidb/electcal-rf357-h0-t1-20261124a/` contains `pilot-summary.json`, `pilot-elections.csv`,
+`pilot-evidence-hashes.json`, `audit-pilot.py`, the manifest, current AWS pricing quote, command, cost estimate,
+and both cleanup proofs. Full raw trial/source/fault data remain locally retained; private configurations,
+SSH keys and ordinary logs remain ignored. Audit command:
+
+```bash
+/home/ubuntu/.cache/powder/venv/bin/python -I \
+  outputs/tidb/electcal-rf357-h0-t1-20261124a/audit-pilot.py
+```
+
+**Not completed:** 3,000/RF, full empirical profiles, or simulator-default promotion. The existing strict full
+analyzer and renderer must continue to reject this 30/RF pilot as a completed distribution.
+
+Before another paid attempt, reserve prior spend conservatively as **$13**, not the now-stale $9. At unchanged
+18-VM/seven-hour limits, `13 + 86.436 + 4 = $103.436` exceeds the still-approved $100 cap; do not bypass the
+financial guard or restart automatically. Two possible next steps, neither yet selected:
+
+- Keep $100 and first reduce **observer RPC overhead**, without shortening the quiet interval, skipping any
+  clock/health/first-event/write/catch-up gate, changing the physical fault count, or modifying TiKV. A proposed
+  batched clock/health/source snapshot could replace redundant WAN request waves. Require a written design,
+  offline validation, an affordable shorter lifetime and a fresh pilot before any more full-fleet allocation.
+- Preserve the current measurement workflow and explicitly approve **$120 cumulative / eight-hour backstop**.
+  With $13 prior and $4 ancillary reserves, the worst-case quoted envelope is **$115.784**. This would leave
+  room for the measured RF7 projection and its existing cushion, but is not authorized by the $100 selection.
