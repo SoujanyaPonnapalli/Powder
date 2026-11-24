@@ -68,6 +68,33 @@ def test_wakeup_auditor_rejects_other_modes_or_missing_cleanup(tmp_path, status,
     assert not (tmp_path/'wakeup-check-summary.json').exists()
 
 
+def test_no_profile_files_until_every_cohort_audits(tmp_path, monkeypatch):
+    (tmp_path/'manifest.json').write_text('{"status":"measurement_completed"}')
+    (tmp_path/'cleanup.json').write_text('{"verified":true}')
+    (tmp_path/'cohorts.json').write_text(json.dumps([{'rf':rf} for rf in (3, 5, 7)]))
+    def audit(_run, rf, _meta, _cohort):
+        if rf == 5:
+            raise ValueError('synthetic audit failure')
+        return [], {}, {}
+    monkeypatch.setattr(A, 'audit_cohort', audit)
+    with pytest.raises(ValueError, match='synthetic audit failure'):
+        A.main([str(tmp_path)])
+    assert not list((tmp_path/'analysis').glob('*.json'))
+
+
+def test_full_audit_selects_first_event_not_highest_term():
+    from powder.deploy.election_timing import LeaderCapture
+    events = [LeaderCapture(20, 99, 10, 1, 2), LeaderCapture(21, 5, 20, 1, 2),
+              LeaderCapture(22, 6, 30, 1, 2)]
+    times = [event.wall_ns for event in events]
+    assert A.first_source_replacement(events, times, after_term=4, exclude_peer_id=20,
+                                      not_before_ns=1) == events[1]
+    assert A.first_source_replacement(events, times, after_term=4, exclude_peer_id=20,
+                                      not_before_ns=25) == events[2]
+    assert A.first_source_replacement(events, times, after_term=6, exclude_peer_id=20,
+                                      not_before_ns=1) is None
+
+
 def test_wakeup_auditor_does_not_substitute_events_for_six_trials(tmp_path):
     from powder.deploy.election_fleet import preview
     (tmp_path/'manifest.json').write_text(json.dumps({'status':'wakeup_check_completed',

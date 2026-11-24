@@ -208,13 +208,51 @@ def setup_cohort(ctx, root, rf, build, probe, *, max_hours=F.MAX_HOURS):
            "controller_source_sha256": sha(ROOT / "infra/tidb/election_controller.py"),
            "timing_endpoint": "source hook immediately after Leader role assignment",
            "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
-           "deadline_wall_ns": int((dt.datetime.fromisoformat(state.created_at).timestamp() + max_hours * 3600 - 120) * 1e9)}
+           "deadline_wall_ns": int((dt.datetime.fromisoformat(state.created_at).timestamp() +
+                                     max_hours * 3600 - F.CLEANUP_RESERVE_S) * 1e9)}
     put_text(runner, ctl, json.dumps(cfg), f"{REMOTE}/private/controller.json", local / "controller-private.json")
     return {"rf": rf, "nodes": nodes_cfg, "controller": ctl}
 
 
-def run_phase(state, root, target, *, rfs=tuple(F.PLACEMENTS), timeout_minutes=210):
-    if not rfs or any(rf not in F.PLACEMENTS for rf in rfs) or not 1 <= timeout_minutes <= 210:
+def checkpoint_progress(state, root, rfs, target):
+    """Read-only supervision; progress is diagnostic, not measurement evidence."""
+    progress = []
+    for rf in rfs:
+        dest = root / "cohorts" / f"rf{rf}"
+        dest.mkdir(parents=True, exist_ok=True)
+        try:
+            runner_for(state, rf).get(f"rf{rf}-ctl", "/data/election/results/progress.json",
+                                      dest / "progress-live.json", timeout=10)
+            row = json.loads((dest / "progress-live.json").read_text())
+            if row.get("rf") != rf or type(row.get("completed")) is not int or not 0 <= row["completed"] <= target:
+                raise ValueError("unexpected progress scope")
+            progress.append(row)
+        except Exception as exc:
+            progress.append({"rf": rf, "status": "progress_unavailable", "error": type(exc).__name__})
+    (root / "progress-live.json").write_text(json.dumps({"target_per_rf": target, "checked_at": utcnow(),
+                                                       "cohorts": progress}, indent=2) + "\n")
+    return progress
+
+
+def validate_pilot_projection(pilot, age_s):
+    if {row.get("rf") for row in pilot} != set(F.PLACEMENTS) or len(pilot) != len(F.PLACEMENTS):
+        raise ValueError("pilot must cover exactly RF3/RF5/RF7")
+    import math
+    if not math.isfinite(age_s) or age_s < 0 or any(
+            row.get("completed") != 30 or isinstance(row.get("mean_cycle_s"), bool)
+            or not isinstance(row.get("mean_cycle_s"), (int, float))
+            or not math.isfinite(row["mean_cycle_s"]) or row["mean_cycle_s"] <= 0 for row in pilot):
+        raise ValueError("invalid pilot cycle/accounting metadata")
+    projected = max(row["mean_cycle_s"] for row in pilot) * (3000 - 30) + 60
+    with_margin = projected * 1.15
+    if (age_s + with_margin + F.CLEANUP_RESERVE_S > F.MAX_HOURS * 3600
+            or with_margin > F.FULL_PHASE_MINUTES * 60):
+        raise RuntimeError("pilot projects beyond the approved lifetime/phase cap; stopping without altering gates")
+    return projected
+
+
+def run_phase(state, root, target, *, rfs=tuple(F.PLACEMENTS), timeout_minutes=F.FULL_PHASE_MINUTES):
+    if not rfs or any(rf not in F.PLACEMENTS for rf in rfs) or not 1 <= timeout_minutes <= F.FULL_PHASE_MINUTES:
         raise ValueError("unsupported cohort phase or timeout")
     def one(rf):
         runner = runner_for(state, rf)
@@ -233,9 +271,25 @@ def run_phase(state, root, target, *, rfs=tuple(F.PLACEMENTS), timeout_minutes=2
         result = [one(rfs[0])]
     else:
         with futures.ThreadPoolExecutor(3) as pool:
-            jobs = [pool.submit(one, rf) for rf in rfs]
+            pending = {pool.submit(one, rf): rf for rf in rfs}
+            result, last_bucket = [], -1
+            next_checkpoint = time.monotonic() + 60
             try:
-                result = [j.result() for j in futures.as_completed(jobs)]
+                while pending:
+                    done, _ = futures.wait(pending, timeout=60, return_when=futures.FIRST_COMPLETED)
+                    for job in done:
+                        result.append(job.result())
+                        pending.pop(job)
+                    if pending and time.monotonic() >= next_checkpoint:
+                        snapshots = checkpoint_progress(state, root, rfs, target)
+                        counts = {row["rf"]: row.get("completed", 0) for row in snapshots}
+                        bucket = min(counts.values()) // 500
+                        unavailable = [row for row in snapshots if row.get("status") == "progress_unavailable"]
+                        if bucket > last_bucket or unavailable:
+                            print(json.dumps({"event": "phase_progress", "target_per_rf": target,
+                                              "completed": counts, "unavailable": unavailable}), flush=True)
+                            last_bucket = bucket
+                        next_checkpoint = time.monotonic() + 60
             except BaseException:
                 for rf in rfs:
                     try:
@@ -416,17 +470,17 @@ def main(argv=None):
             for rf in (5, 7):
                 record["effective_configs"].update(verify_runtime_configs(state, root, rf))
             pilot_start = time.monotonic()
-            record["pilot"] = run_phase(state, root, 30)
+            print("All 15 runtime configs verified; starting 30 physical pilot trials per RF", flush=True)
+            record["pilot"] = run_phase(state, root, 30, timeout_minutes=15)
             pilot_seconds = time.monotonic() - pilot_start
             age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(state.created_at)).total_seconds()
-            projected = max(r["mean_cycle_s"] for r in record["pilot"]) * (3000 - 30) + 60
-            if age + projected * 1.15 > F.MAX_HOURS * 3600 - 180:
-                raise RuntimeError("pilot projects beyond the approved lifetime; stopping without altering gates")
+            projected = validate_pilot_projection(record["pilot"], age)
             record.update(status="pilot_passed", pilot_seconds=pilot_seconds, projected_full_seconds=projected)
             manifest.write_text(json.dumps(record, indent=2) + "\n")
             print(f"Pilot passed in {pilot_seconds:.1f}s; projected full {projected/3600:.2f}h", flush=True)
             record["full"] = run_phase(state, root, 3000)
             record["status"] = "measurement_completed"
+            print("All cohorts completed exactly 3000 physical trials; collecting evidence and tearing down", flush=True)
     except BaseException as e:
         record.update(status="failed_or_partial", error=type(e).__name__ + ": " + str(e))
         raise
@@ -472,6 +526,7 @@ def main(argv=None):
         manifest.write_text(json.dumps(record, indent=2) + "\n")
         if not clean:
             raise RuntimeError(f"Cleanup incomplete for owned handle {a.handle}; preserve {state_path}")
+        print(f"Cleanup verified for owned handle {a.handle}", flush=True)
     return 0
 
 

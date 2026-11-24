@@ -15,8 +15,11 @@ REGIONS = ("us-east-1", "us-east-2", "us-west-2")
 TYPE = "i4i.2xlarge"
 PLACEMENTS = {3: (1, 1, 1), 5: (2, 2, 1), 7: (3, 2, 2)}
 RATE_USD_PER_H = 0.686
-MAX_HOURS = 4
-MAX_BUDGET_USD = 60.0
+# Explicit user selection on 2026-11-24: $100 cumulative, 3,000/RF, seven-hour backstop.
+MAX_HOURS = 7
+MAX_BUDGET_USD = 100.0
+CLEANUP_RESERVE_S = 15 * 60
+FULL_PHASE_MINUTES = MAX_HOURS * 60 - 30
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -44,7 +47,8 @@ def preview(*, wakeup_check: bool = False) -> dict:
             "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
             "mode": "wakeup_check" if wakeup_check else "full_calibration",
             "cohorts": {str(rf): dict(zip(REGIONS, PLACEMENTS[rf])) for rf in rfs},
-            "note": "No deployment performed. Builder cost and ancillary charges also consume the $60 budget."}
+            "cleanup_reserve_s": CLEANUP_RESERVE_S, "full_phase_cap_minutes": FULL_PHASE_MINUTES,
+            "note": "Cost envelope only; actual execution status is recorded separately. Prior and ancillary charges consume the $100 budget."}
 
 
 def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> dict:
@@ -55,7 +59,7 @@ def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> di
     incremental = preview(wakeup_check=wakeup_check)["max_compute_usd"] + ancillary
     projected = prior_spend_usd + incremental
     if projected > MAX_BUDGET_USD:
-        raise ValueError("full lifetime plus prior spend and ancillary reserve would exceed the approved $60")
+        raise ValueError(f"full lifetime plus prior spend and ancillary reserve would exceed the approved ${MAX_BUDGET_USD:g}")
     return {"prior_spend_estimate_usd": prior_spend_usd, "ancillary_reserve_usd": ancillary,
             "incremental_allowance_usd": incremental,
             "estimated_total_ceiling_usd": projected, "approved_budget_usd": MAX_BUDGET_USD}
@@ -63,7 +67,7 @@ def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> di
 
 def user_data(*, max_hours: int = MAX_HOURS) -> str:
     if type(max_hours) is not int or not 1 <= max_hours <= MAX_HOURS:
-        raise ValueError("instance lifetime must be an integer in 1..4 hours")
+        raise ValueError(f"instance lifetime must be an integer in 1..{MAX_HOURS} hours")
     base = (ROOT / "infra/tidb/node_bootstrap.sh").read_text()
     # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
     # this experiment's TTL before any package work and add its own final marker.

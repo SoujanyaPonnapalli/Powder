@@ -7,6 +7,8 @@ is made; profiles initially stay next to their retained measurement evidence.
 """
 from __future__ import annotations
 import argparse
+from bisect import bisect_left
+from collections import Counter
 import csv
 import hashlib
 import json
@@ -45,6 +47,16 @@ def statistics_for(values):
             "p95_s": quantile(values, .95), "p99_s": quantile(values, .99), "max_s": max(values)}
 
 
+def first_source_replacement(events, times, *, after_term, exclude_peer_id, not_before_ns):
+    index = bisect_left(times, not_before_ns)
+    while index < len(events):
+        event = events[index]
+        if event.term > after_term and event.peer_id != exclude_peer_id:
+            return event
+        index += 1
+    return None
+
+
 def audit_cohort(run, rf, meta, cohort):
     directory = run / "cohorts" / f"rf{rf}"
     result = directory / "results"
@@ -54,6 +66,9 @@ def audit_cohort(run, rf, meta, cohort):
     cycles = read_lines(result / "cycle-times.jsonl")
     if len(rows) != 3000 or len(attempts) != 3000 or len(cycles) != 3000:
         raise ValueError(f"RF{rf}: require exactly 3000 complete physical trials and reset cycles")
+    if (meta["plan"]["hibernate_regions"] is not False
+            or meta["plan"]["grpc_keepalive_timeout_s"] != 3):
+        raise ValueError("this profile requires explicit hibernation-off/3s transport mode")
     if len({r["trial_id"] for r in rows}) != 3000:
         raise ValueError("duplicate physical trial")
     if {r["trial_id"] for r in rows} != {r["trial_id"] for r in attempts} or {
@@ -80,6 +95,12 @@ def audit_cohort(run, rf, meta, cohort):
         audits[store] = read_lines(audit_path)
         hashes[node["name"] + "_trace"] = digest(traces[0])
         hashes[node["name"] + "_fault_audit"] = digest(audit_path)
+    target_peers = set(peer_by_store.values())
+    ordered_events = sorted((event for group in events.values() for event in group.values()
+                             if event.peer_id in target_peers), key=lambda event: event.wall_ns)
+    if any(count > 1 for count in Counter(event.term for event in ordered_events).values()):
+        raise ValueError("multiple target leaders in the same term")
+    event_times = [event.wall_ns for event in ordered_events]
     values = []
     for index, r in enumerate(rows):
         if r.get("status") != "ok" or r.get("censored") or r["rf"] != rf or r["index"] != index:
@@ -93,6 +114,14 @@ def audit_cohort(run, rf, meta, cohort):
         if e != events[new["store_id"]][(e.peer_id, e.term, e.wall_ns)]:
             raise ValueError("source record mismatch")
         fault = r["fault"]
+        if (old["peer_id"] != peer_by_store[old["store_id"]]
+                or new["peer_id"] != peer_by_store[new["store_id"]]
+                or e.peer_id != new["peer_id"] or r["region_id"] != region["id"]):
+            raise ValueError("target Region/peer identity mismatch")
+        first = first_source_replacement(ordered_events, event_times, after_term=r["old_source_event"]["term"],
+                                         exclude_peer_id=old["peer_id"], not_before_ns=fault["wall_before_ns"])
+        if e != first:
+            raise ValueError("selected result is not the first retained post-fault target Leader")
         evidence = [a for a in audits[old["store_id"]] if a.get("trial_id") == r["trial_id"]]
         if not any(a == fault for a in evidence) or not any(a.get("event") == "healed" for a in evidence):
             raise ValueError("physical isolation/restore audit missing")
@@ -106,13 +135,16 @@ def audit_cohort(run, rf, meta, cohort):
         if r["clock_step_error_s"] > .0015 or r["diagnostics"]["rawput"].get("ok") is not True:
             raise ValueError("clock step or unconfirmed replacement write")
         values.append(r["election_s"])
+    leader_counts = Counter(row["old_leader"]["store_id"] for row in rows)
+    if len(leader_counts) != rf or max(leader_counts.values()) - min(leader_counts.values()) > 1:
+        raise ValueError("pre-fault leader schedule is not balanced across all voters")
     stats = statistics_for(values)
     stats["max_clock_uncertainty_s"] = max(r["clock_uncertainty_s"] for r in rows)
     stats["mean_reset_cycle_s"] = statistics.fmean(r["cycle_s"] for r in cycles)
     # Descriptive held-out chronology check, not a claim of universal IID tails.
     stats["first_2400"] = statistics_for(values[:2400])
     stats["last_600"] = statistics_for(values[2400:])
-    profile = create_election_profile(values, profile_id=f"election/tikv8.5.8-rf{rf}-t1-va-oh-or@v1",
+    profile = create_election_profile(values, profile_id=f"election/tikv8.5.8-hibernate-off-grpc3s-rf{rf}-t1-va-oh-or@v1",
         rf=rf, timeout_s=1.0, regions=["us-east-1", "us-east-2", "us-west-2"], topology=topology,
         configuration={"tikv_version": "8.5.8", "binary_sha256": meta["artifact"]["binary_sha256"],
                        "measurement_source_commit": meta["source_commit"], "base_tick_s": .1,
@@ -145,9 +177,12 @@ def main(argv=None):
     out.mkdir(exist_ok=True)
     summary = {"run": run.name, "status": "audited", "endpoint": "disconnect_to_leader", "profiles": {},
                "note": "Conditional active low-load T=1s deployment profiles; not a universal AWS tail law."}
+    # Audit every cohort before writing any profile; one failed RF must not
+    # leave apparently complete exports from an otherwise unaudited study.
+    audited = {rf: audit_cohort(run, rf, meta, cohorts[rf]) for rf in (3, 5, 7)}
     all_rows = []
     for rf in (3, 5, 7):
-        rows, stats, profile = audit_cohort(run, rf, meta, cohorts[rf])
+        rows, stats, profile = audited[rf]
         path = out / f"election-rf{rf}@v1.json"
         if path.exists() and json.loads(path.read_text()) != profile:
             raise ValueError("immutable profile already exists with different content; use a new version")

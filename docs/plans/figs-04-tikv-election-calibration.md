@@ -479,3 +479,110 @@ Source links:
 - https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L98-L110
 - https://github.com/tikv/tikv/blob/v8.5.8/components/tikv_util/src/logger/mod.rs#L598-L608
 - https://github.com/tikv/raft-rs/blob/ad13f3d90780f53aea2488c6a4b76c0d334bf136/src/raft.rs#L1176-L1277
+
+## 10. Resume request after the hibernation-off control (2026-11-21)
+
+The user requested continuing the overall timing study after the successful hibernation-off RF3 WAN check.
+This authorizes resuming the scientific objective, **not silently increasing the existing $60 cumulative cap**.
+No new full-study fleet has been launched while resolving the financial/lifetime gate below. This section
+supersedes the earlier instruction to preserve the implicit hibernation setting: the resumed study explicitly
+uses `hibernate-regions=false`, with all other consensus/transport settings unchanged.
+
+### Fixed resumed measurement design
+
+- Fresh, independent RF3/RF5/RF7 clusters across Virginia/Ohio/Oregon with the existing (1,1,1), (2,2,1), (3,2,2)
+  voter placements: **18 i4i.2xlarge VMs**, including three separate PD/controllers, measured in parallel.
+- Same verified instrumented TiKV v8.5.8 binary and direct nonretrying RawPut probe; no new build VM.
+- Hibernation disabled; base tick100ms, heartbeat2, election/min/max10/10/20, lease900ms, pre-vote enabled,
+  gRPC keepalive time10s/timeout3s. Verify effective configuration on every voter before faults.
+- One designated Raft Region and one leader-peer blackhole per physical trial, with the same low-load writer,
+  seeded balanced old-leader schedule, 1–1.2s quiet gate, source timestamps, clock/health/identity checks,
+  write confirmation, unconditional heal, 15s fault lease, and full catch-up/reset verification.
+- New 30/RF pilot, then continue only if measured complete-cycle time plus 15% margin, startup/cleanup reserve,
+  and worst-case lifetime costs fit the selected envelope. Within-run valid pilot samples may count toward
+  that run's target; exclude both the earlier hibernation-on pilot and the separate six-trial diagnostic.
+- Never use five correlated elections from one host fault as five independent physical samples. No relaxed
+  timestamp, censoring, healing, membership, or reset gate to meet a count or budget.
+
+### Updated arithmetic and decision required
+
+The hibernation-off RF3 check measured **5.967218s per complete physical trial/reset cycle** despite only 1.405s
+median recovery. At that observed cycle, 3,000 trials require **4.972682h** before startup/cleanup. RF5/RF7 still
+need their new pilots; these are planning estimates, not promised runtimes.
+
+At the existing quoted fleet rate **$12.348/h**, that sampling interval alone costs about **$61.40 compute**.
+Historical compute is approximately **$6.44** including the latest $0.343 check; conservatively reserve **$9**
+for historical compute/ancillary charges and **$4** for new ancillary charges. The original cap then permits
+only **3.806h** of whole-fleet time. Even the existing four-hour lifetime envelope is **$62.392**, so the current
+launcher correctly refuses it. A request to continue does not justify bypassing that guard.
+
+Choices presented before resuming; **the user selected option 1 on 2026-11-24**. Options 2/3 remain unselected:
+
+1. **Preserve 3,000 physical trials/RF (9,000 total), raise the cumulative cap to $100.** Expected roughly
+   5–6h, conditional on the new pilots; proposed maximum seven-hour instance backstop. The quoted worst-case
+   envelope is `9 + 18*0.686*7 + 4 = $99.436`. Update controller/SSH deadlines and budget/lifetime guards
+   consistently, test and commit those exact source inputs before allocation, and stop if pilot projection
+   exceeds that window. This is not permission for unbounded retries or an eighth hour.
+2. **Keep $60 and reduce to 1,000 physical trials/RF (3,000 total).** Proposed three-hour instance backstop:
+   `9 + 18*0.686*3 + 4 = $50.044`. Requires explicit acceptance of the smaller dataset and exact-count audit
+   changes; do not label it the originally requested 3,000-per-deployment calibration.
+3. **Keep $60 and first investigate harness overhead without relaxing measurement/reset gates.** Hold the full
+   fleet until an approved small validation demonstrates sufficient end-to-end cycle improvement; retaining
+   all 9,000 physical trials inside the remaining budget is not currently established.
+
+After selection: update this section with the exact approved command, count, spend and deadline limits;
+run the relevant offline regression suite, verify committed input/build/probe provenance, then launch only
+that bounded study. Collect/checkpoint and supervise per-cohort progress; collect and scope-teardown on any
+validity/runtime failure. Independently verify owned instances, networks, keys, ENIs and volumes are gone
+before reporting completion or awaiting another decision. A partial/censored run is not a completed profile.
+
+## 11. Approved full-study resumption (2026-11-24)
+
+The user explicitly selected **$100; 3,000/RF**, preserving **9,000 physical trials total** and approving a
+**seven-hour instance backstop**. This supersedes the earlier $60/four-hour ceiling for this resumed study;
+it does not authorize an eighth hour, extra clusters, or unbounded retries. A fresh AWS Price List GetProducts
+check at 2026-11-24 21:47 UTC confirmed **$0.686/h** for Linux/shared on-demand i4i.2xlarge in all three Regions.
+Reserve **$9 prior spend + $4 ancillary**, for a worst-case quoted envelope of **$99.436**.
+
+Execution details, fixed before allocation:
+
+- Use the fixed measurement design in Section 10, with hibernation false and otherwise unchanged Raft/transport
+  settings. All earlier pilot/control samples are excluded. Exactly 30 fresh pilot trials/RF may count toward
+  that same run's exact 3,000/RF target if validity and runtime gates pass without changing configuration.
+- Keep the staged four-VM RF3 no-fault startup gate before allocating the other 14 VMs. Verify all 15 running
+  voters' effective configurations. No new source build or RTT-only fleet.
+- Pilot controller cap **15 minutes**. Full controller/SSH phase cap **390 minutes** (6.5h), independent of
+  the **seven-hour** per-instance termination backstop. Shared controller new-trial deadline is **15 minutes
+  before the global lifetime**, leaving time to heal, fetch evidence and delete owned infrastructure.
+- Require pilot projection plus **15% margin**, elapsed startup and a **15-minute cleanup reserve** to fit
+  both the global lifetime and the full-phase cap. Stop/collect/teardown on a failed validity or projection gate.
+- Supervise all cohorts' external progress while the phase runs; checkpoint locally and emit periodic combined
+  progress and all terminal/failure states. Do not leave a completed/failed fleet up awaiting feedback.
+- Before the large collection, make selection of the primary event explicitly use the **first** replacement
+  Leader source record, not merely the highest term in one poll. Drain again after discovery to close ordinary
+  cross-node polling races; reject stale/ambiguous evidence rather than ignoring it. Retain the existing write
+  confirmation and all clock/health/heal/reset gates. The full auditor independently rechecks first-event
+  selection from all retained source files. This preserves the endpoint already defined in Sections 1/10;
+  it does not alter TiKV's consensus implementation. Pilot cycle timing must include this observer work.
+- Export exact empirical profiles only after all 9,000 physical trials and reset gates are independently
+  audited. Label hibernation-off/transport settings explicitly in profile identity and metadata. Keep profiles
+  next to evidence; no automatic generic simulator-default/cache migration from an incomplete dataset.
+
+Exact planned launch after offline tests and committing the measurement inputs:
+
+```bash
+/home/ubuntu/.cache/powder/venv/bin/python -u infra/tidb/run_election_calibration.py \
+  --yes --prior-spend-estimate-usd 9 \
+  --build-dir outputs/tidb/election-build-20261118-181136 \
+  --probe /tmp/powder-electionprobe \
+  --handle electcal-rf357-h0-t1-20261124a
+```
+
+The run manifest records the source commit and hashes, all effective settings, pilot projection, per-cohort
+progress, budget envelope and final outcome. Retain raw attempts even on failure; verify exact-handle cleanup
+including instances, network/key resources, ENIs and volumes. Never touch other project or untagged resources.
+
+Prelaunch validation: **254 offline tests passed** on 2026-11-24, including the full 18-VM/pilot-to-3,000 control
+flow with synthetic failures, seven-hour/$100 bounds, progress scope/error handling, first-event/poll-race
+selection, independent source ordering, and rejection of profile export until every cohort audits. The direct
+probe checksum still matches the successful WAN control. The live TiKV binary/timing patch is unchanged.

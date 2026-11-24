@@ -89,57 +89,65 @@ def test_short_setup_is_serial_and_aborts_without_waiting_for_other_workers(monk
 
 
 @pytest.mark.parametrize("fail_at", [None, "deploy", "config", "trials"])
-def test_main_never_expands_and_cleans_owned_run_on_every_outcome(tmp_path, monkeypatch, fail_at):
-    handle = "electcal-synthetic-wakeup-check"
+@pytest.mark.parametrize("wakeup", [True, False])
+def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatch, fail_at, wakeup):
+    handle = "electcal-synthetic-timing-check"
     build, probe = tmp_path / "build", tmp_path / "probe"
     build.mkdir()
     probe.write_text("synthetic-not-executable")
     cloud, calls = {}, []
+    hours, instances = (1, 4) if wakeup else (7, 18)
     ec2 = SimpleNamespace(describe_network_interfaces=lambda **_: {"NetworkInterfaces": []},
                           describe_volumes=lambda **_: {"Volumes": []})
     monkeypatch.setattr(R.aws, "Clients", lambda: SimpleNamespace(ec2=lambda _: ec2))
     monkeypatch.setattr(R, "validate_build", lambda _: {"binary_sha256": "synthetic"})
     monkeypatch.setattr(R.subprocess, "run", lambda *_, **__: SimpleNamespace(stdout="synthetic-commit\n"))
     def discover(_clients, regions, *, handle):
-        assert handle == "electcal-synthetic-wakeup-check" and tuple(regions) == F.REGIONS
+        assert handle == "electcal-synthetic-timing-check" and tuple(regions) == F.REGIONS
         return dict(cloud)
     def teardown(_clients, owned):
         assert owned.handle == handle
         calls.append("teardown")
+        count = sum(len(r.instances) for r in owned.regions.values())
         cloud.clear()
-        return {"deleted": {"instances": 4}, "errors": []}
+        return {"deleted": {"instances": count}, "errors": []}
     monkeypatch.setattr(R.teardown, "discover", discover)
     monkeypatch.setattr(R.teardown, "teardown_run", teardown)
-    def deploy(ctx, root, plans, *, max_hours):
+    def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
         calls.append("deploy")
-        assert len(plans) == 4 and all(n.name.startswith("rf3-") for n in plans)
-        assert max_hours == 1
-        owned = R.teardown.RunResources(handle)
+        first = calls.count("deploy") == 1
+        assert len(plans) == (4 if first else 14)
+        assert all(n.name.startswith("rf3-") is first for n in plans)
+        assert max_hours == hours
+        owned = cloud.setdefault(handle, R.teardown.RunResources(handle))
         for node in plans:
             ctx.state.instances[node.name] = InstanceRecord(node.name, node.role, node.region, node.instance_type)
             owned.region(node.region).instances.append({"id": "synthetic", "state": "running"})
-        cloud[handle] = owned
         ctx.save()
         if fail_at == "deploy":
             raise RuntimeError("synthetic deploy failure")
     def preflight(_ctx, plans):
-        assert len(plans) == 4
-    def setup(_ctx, _root, rf, _build, _probe, *, max_hours):
-        assert rf == 3 and max_hours == 1
-        return {"rf": 3, "nodes": [], "controller": "rf3-ctl"}
-    def verify(_state, _root):
+        assert len(plans) == instances
+    def setup(_ctx, _root, rf, _build, _probe, *, max_hours=F.MAX_HOURS):
+        assert rf in ((3,) if wakeup else (3, 5, 7)) and max_hours == hours
+        return {"rf": rf, "nodes": [], "controller": f"rf{rf}-ctl"}
+    def verify(_state, _root, rf=3):
         calls.append("config")
         if fail_at == "config":
             raise RuntimeError("synthetic config failure")
-        return {"synthetic": runtime_config()}
-    def phase(_state, _root, target, *, rfs, timeout_minutes):
+        return {f"synthetic-rf{rf}": runtime_config()}
+    def phase(_state, _root, target, *, rfs=tuple(F.PLACEMENTS), timeout_minutes=F.FULL_PHASE_MINUTES):
         calls.append("trials")
-        assert target == 6 and rfs == (3,) and timeout_minutes == 10
+        if wakeup:
+            assert target == 6 and rfs == (3,) and timeout_minutes == 10
+        else:
+            assert rfs == (3, 5, 7)
+            assert (target, timeout_minutes) in ((30, 15), (3000, 390))
         if fail_at == "trials":
             raise RuntimeError("synthetic trial failure")
-        return [{"rf": 3, "completed": 6, "mean_cycle_s": 5}]
+        return [{"rf": rf, "completed": target, "mean_cycle_s": 6} for rf in rfs]
     def collect(_state, _root, *, diagnostics):
-        assert diagnostics is True
+        assert diagnostics is (wakeup or fail_at is not None)
         calls.append("collect")
     monkeypatch.setattr(R, "deploy", deploy)
     monkeypatch.setattr(R, "live_preflight", preflight)
@@ -149,7 +157,7 @@ def test_main_never_expands_and_cleans_owned_run_on_every_outcome(tmp_path, monk
     monkeypatch.setattr(R, "collect_available", collect)
     monkeypatch.setattr(R, "runner_for", lambda *_: SimpleNamespace(run=lambda *a, **k:
                         SimpleNamespace(returncode=0, stdout="synthetic-ready", stderr="")))
-    args = ["--wakeup-check", "--yes", "--prior-spend-estimate-usd", "8", "--handle", handle,
+    args = (["--wakeup-check"] if wakeup else []) + ["--yes", "--prior-spend-estimate-usd", "9", "--handle", handle,
             "--build-dir", str(build), "--probe", str(probe), "--out-root", str(tmp_path / "runs")]
     if fail_at:
         with pytest.raises(RuntimeError, match="synthetic"):
@@ -157,9 +165,11 @@ def test_main_never_expands_and_cleans_owned_run_on_every_outcome(tmp_path, monk
     else:
         assert R.main(args) == 0
     assert not cloud and calls[-2:] == ["collect", "teardown"]
-    assert calls.count("deploy") == 1
+    assert calls.count("deploy") == (1 if wakeup or fail_at in ("deploy", "config") else 2)
     root = tmp_path / "runs" / handle
     meta = json.loads((root / "manifest.json").read_text())
-    assert meta["plan"]["instances"] == 4 and meta["cleanup_verified"] is True
-    assert meta["status"] == ("failed_or_partial" if fail_at else "wakeup_check_completed")
+    assert meta["plan"]["instances"] == instances and meta["cleanup_verified"] is True
+    assert meta["status"] == ("failed_or_partial" if fail_at else "wakeup_check_completed" if wakeup else "measurement_completed")
+    if not wakeup:
+        assert meta["budget_envelope"]["estimated_total_ceiling_usd"] == pytest.approx(99.436)
     assert json.loads((root / "cleanup.json").read_text())["verified"] is True

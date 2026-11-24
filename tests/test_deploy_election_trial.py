@@ -26,6 +26,8 @@ class ScriptedHTTP:
     def __init__(self, mode="ok", clock_error=0.0002):
         self.mode, self.clock_error, self.now = mode, clock_error, 100.0
         self.calls, self.isolated, self.published = [], False, False
+        self.isolated_log_reads = [0, 0, 0]
+        self.delayed_event = None
         header = ",".join(HEADER) + "\n"
         self.logs = [header + capture(0, 4, -1_000_000_000), header,
                      header + capture(2, 3, -2_000_000_000) + "999,99,1,1,1\n"]
@@ -64,7 +66,19 @@ class ScriptedHTTP:
                 self.logs[0] += capture(0, 4, -1_000_000_000) + capture(0, 8, 2_000_000_000)
                 event = capture(1, 5, -500_000_000 if self.mode == "stale_transition" else 2_000_000_000,
                                 wall_step=10_000_000 if self.mode == "step" else 0)
-                self.logs[1] += event + event + capture(1, 2, -3_000_000_000)
+                extra = event + event + capture(1, 2, -3_000_000_000)
+                if self.mode in ('multiple_transitions', 'late_earlier_capture'):
+                    self.now = 102.2
+                    self.logs[2] += capture(2, 6, 2_100_000_000)
+                if self.mode == 'late_earlier_capture':
+                    self.delayed_event = extra
+                else:
+                    self.logs[1] += extra
+            if self.isolated:
+                self.isolated_log_reads[index] += 1
+                if index == 1 and self.isolated_log_reads[index] == 2 and self.delayed_event:
+                    self.logs[1] += self.delayed_event
+                    self.delayed_event = None
             offset = int(parse_qs(parsed.query)["offset"][0])
             data = self.logs[index].encode()
             return {"offset": offset, "next_offset": len(data),
@@ -125,6 +139,20 @@ def test_success_source_timing_stale_duplicates_and_direct_rawput(workers):
     assert 999 not in {event.peer_id for event in trial.captures.values()}
     assert all(trial.offsets[node.name] == len(fake.logs[i].encode()) for i, node in enumerate(NODES))
     assert TOKEN not in json.dumps(record, allow_nan=False)
+    trial.close()
+
+
+@pytest.mark.parametrize('mode', ['multiple_transitions', 'late_earlier_capture'])
+def test_first_replacement_not_later_higher_term_even_across_poll_race(mode):
+    fake = ScriptedHTTP(mode)
+    trial = controller(fake)
+    record = trial.run_trial('trial-1')
+    assert record['status'] == 'ok'
+    assert record['source_event']['peer_id'] == NODES[1].peer_id
+    assert record['source_event']['term'] == 5
+    assert record['election_s'] == pytest.approx(1.9989)
+    assert trial.latest_leader(after_term=4, exclude_peer_id=NODES[0].peer_id).term == 6
+    assert min(fake.isolated_log_reads) >= 2
     trial.close()
 
 

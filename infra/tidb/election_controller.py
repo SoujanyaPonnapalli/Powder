@@ -294,7 +294,9 @@ def main(argv=None):
                     progress = {"rf": cfg["rf"], "completed": i + 1, "target": a.target,
                                 "last_election_s": record["election_s"], "wall_ns": time.time_ns(),
                                 "mean_cycle_s": sum(x["cycle_s"] for x in cycles) / len(cycles)}
-                    (output / "progress.json").write_text(json.dumps(progress) + "\n")
+                    checkpoint = output / "progress.tmp"
+                    checkpoint.write_text(json.dumps(progress) + "\n")
+                    checkpoint.replace(output / "progress.json")
                     print(json.dumps(progress), flush=True)
     finally:
         if workload:

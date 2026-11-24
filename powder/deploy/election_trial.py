@@ -152,6 +152,19 @@ class ElectionTrial:
             raise _Invalid("ambiguous_leader_term")
         return latest
 
+    def first_replacement_leader(self, *, after_term, exclude_peer_id):
+        """Primary endpoint is the first captured replacement, not the highest term.
+
+        Do not discard pre-fault timestamps here: they invalidate the trial in
+        election_duration instead of silently selecting a later convenient event.
+        """
+        candidates = [event for event in self.captures.values()
+                      if event.term > after_term and event.peer_id != exclude_peer_id]
+        first = min(candidates, key=lambda event: event.wall_ns, default=None)
+        if first and sum(event.term == first.term for event in candidates) != 1:
+            raise _Invalid("ambiguous_leader_term")
+        return first
+
     def snapshot_clocks(self, *, deadline=None, into=None):
         """Validate synchronization; optional ``into`` retains even a failing snapshot."""
         snapshots = {} if into is None else into
@@ -230,8 +243,13 @@ class ElectionTrial:
             stage = "observe"
             while True:
                 self.poll_captures(deadline=end)
-                event = self.latest_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
+                event = self.first_replacement_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
                 if event is not None:
+                    # A faster node's read can precede its transition while a
+                    # slower node already returns a later transition. Drain once
+                    # more before choosing the first event across voter files.
+                    self.poll_captures(deadline=end)
+                    event = self.first_replacement_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
                     break
                 remaining = end - self.clock()
                 if remaining <= 0:
