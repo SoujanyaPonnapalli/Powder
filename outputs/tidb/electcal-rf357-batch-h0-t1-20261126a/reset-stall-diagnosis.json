@@ -1,0 +1,24 @@
+{
+  "kind": "reset_gate_stall_not_measurement",
+  "trial_id": "rf5-00110",
+  "trial_status": "ok",
+  "election_s": 1.346,
+  "old_leader": "rf5-v4 (us-east-2, store 24)",
+  "new_leader": "rf5-v1 (us-east-1)",
+  "timeline_utc": {
+    "fault": "01:29:08.545",
+    "new_leader": "01:29:09.891",
+    "heal": "01:29:10.338",
+    "new_leader_grpc_to_store24_aborted_tcp_timeout": "01:29:11.781",
+    "reconnect_established_cost_5.023s": "01:29:16.805",
+    "former_leader_conflict_resolved_caught_up": "01:29:16.824"
+  },
+  "gate": "post-heal catch-up fence timed out after 5 s",
+  "fix": "CATCH_UP_TIMEOUT_S = 30; still requires full catch-up",
+  "valid_trials_before_stop": {
+    "3": 114,
+    "5": 111,
+    "7": 107
+  },
+  "note": "Timestamps from asynchronous TiKV logs (diagnostic only)."
+}

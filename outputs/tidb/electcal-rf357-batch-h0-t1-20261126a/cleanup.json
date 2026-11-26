@@ -1,0 +1,33 @@
+{
+  "checked_at": "2026-11-26T01:32:57+00:00",
+  "outcomes": {
+    "electcal-rf357-batch-h0-t1-20261126a": {
+      "deleted": {
+        "instances": 18,
+        "peerings": 3,
+        "route_tables": 3,
+        "subnets": 9,
+        "igws": 3,
+        "security_groups": 3,
+        "vpcs": 3,
+        "key_pairs": 3
+      },
+      "errors": []
+    }
+  },
+  "remaining_enis_volumes": {
+    "us-east-1": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-east-2": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-west-2": {
+      "enis": [],
+      "volumes": []
+    }
+  },
+  "verified": true
+}

@@ -141,3 +141,22 @@ After reviewing this design, the user approved proceeding with a **$200 cumulati
   --probe /tmp/powder-electionprobe \
   --handle electcal-rf357-batch-h0-t1-20261126a
 ```
+
+## Attempt 1 (2026-11-26): pilot passed, reset gate stopped full phase
+
+Run `electcal-rf357-batch-h0-t1-20261126a` (source `997c4b4`). The batched observer cut the pilot's complete cycles to
+**RF3 5.194s, RF5 5.387s, RF7 5.969s** (RF7 legacy: 6.904s), and the pilot projected the remaining work at 4.94h. Full
+sampling began; **332 trials were all valid** (114/111/107 for RF3/RF5/RF7) before the RF5 controller stopped.
+
+Cause: trial `rf5-00110` measured normally (1.346s) and its write was confirmed. After the heal at 01:29:10.34,
+the new leader's gRPC channel to the former leader still aborted on the 3s TCP timeout (01:29:11.78, retransmission
+backoff had not resent before it) and reconnected only after gRPC backoff (`cost=5.02s`, 01:29:16.80). The former
+leader caught up immediately after. The post-heal catch-up fence's 5s wait expired first. This is a **reset-gate
+timeout, not a measurement-validity failure**; see `reset-stall-diagnosis.json` (from asynchronous logs).
+
+Fix (`election_controller.py`): `CATCH_UP_TIMEOUT_S = 30`. Full catch-up of every voter at the leader's term is still
+required before the next trial; a voter that never catches up still stops the batch. Each reset's `post_settle_s` is
+recorded. All 18 VMs and owned network/ENI/volume resources were removed; independent scan verified. Compute estimate
+**$4.65** for this attempt; cumulative calibration compute about **$14.25**, so the next run reserves **$19** prior
+spend: `19 + 172.872 + 4 = $195.87` within the $200 cap. The partial 332 trials are retained but are not merged with
+the next run; the exact-3,000-per-RF audit applies to one deployment.

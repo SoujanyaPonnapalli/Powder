@@ -135,7 +135,13 @@ def inspect(config, node):
     return r
 
 
-def fence_and_settle(trial, workload, pool, timeout=5):
+# Reset gate, not the measured endpoint. After a heal, the new leader's gRPC channel to the
+# former leader can still hit TCP_USER_TIMEOUT and then wait out reconnect backoff (~5 s observed
+# on 2026-11-26). Full catch-up is still required; only the wait before declaring failure is longer.
+CATCH_UP_TIMEOUT_S = 30
+
+
+def fence_and_settle(trial, workload, pool, timeout=CATCH_UP_TIMEOUT_S):
     """Pause writes, commit a fence, and require every voter to apply it."""
     workload.pause()
     try:
@@ -287,8 +293,10 @@ def main(argv=None):
                 if record["status"] != "ok":
                     raise RuntimeError(f"trial {trial_id} failed validity: {record.get('reason')}")
                 workload.node = trial.nodes[record["source_event"]["peer_id"]]
+                settle_started = time.monotonic()
                 fence_and_settle(trial, workload, pool)
-                cycle = {"trial_id": trial_id, "cycle_s": time.monotonic() - cycle_started}
+                cycle = {"trial_id": trial_id, "cycle_s": time.monotonic() - cycle_started,
+                         "post_settle_s": time.monotonic() - settle_started}
                 cycles.append(cycle)
                 cycle_file.write(json.dumps(cycle) + "\n")
                 cycle_file.flush()
