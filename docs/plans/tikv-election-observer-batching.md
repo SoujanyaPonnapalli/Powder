@@ -182,3 +182,9 @@ compute **$70.04**. The 8,411 trials are retained but not merged into the next r
 
 Next attempt: 540-minute backstop (needs ~5.5h with margin and setup), prior reserve $75:
 `75 + 18*0.686*9 + 4 = $190.13` worst case within the $200 cap; expected about $62.
+
+## Attempt 3 (2026-11-26): completed
+
+Run `electcal-rf357-batch-h0-t1-20261126c` (source `240170a`, 540-minute backstop) completed exactly 3,000 valid trials
+per RF in 5.13 h for $63.37 compute; all hosts were verified quiet (apt timers and unattended-upgrades disabled, needrestart
+list-only) before the pilot. Results and audit: `figs-04-tikv-election-calibration.md` Section 13.

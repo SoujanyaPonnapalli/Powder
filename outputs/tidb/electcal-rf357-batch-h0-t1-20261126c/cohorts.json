@@ -1,0 +1,155 @@
+[
+  {
+    "rf": 3,
+    "nodes": [
+      {
+        "name": "rf3-v1",
+        "addr": "10.0.23.209:20160",
+        "agent_url": "http://10.0.23.209:8766",
+        "region": "us-east-1",
+        "az": "us-east-1b",
+        "az_id": "use1-az1",
+        "pid": 2659
+      },
+      {
+        "name": "rf3-v2",
+        "addr": "10.1.3.30:20160",
+        "agent_url": "http://10.1.3.30:8766",
+        "region": "us-east-2",
+        "az": "us-east-2a",
+        "az_id": "use2-az1",
+        "pid": 2708
+      },
+      {
+        "name": "rf3-v3",
+        "addr": "10.3.8.183:20160",
+        "agent_url": "http://10.3.8.183:8766",
+        "region": "us-west-2",
+        "az": "us-west-2a",
+        "az_id": "usw2-az2",
+        "pid": 2701
+      }
+    ],
+    "controller": "rf3-ctl"
+  },
+  {
+    "rf": 5,
+    "nodes": [
+      {
+        "name": "rf5-v1",
+        "addr": "10.0.25.204:20160",
+        "agent_url": "http://10.0.25.204:8766",
+        "region": "us-east-1",
+        "az": "us-east-1b",
+        "az_id": "use1-az1",
+        "pid": 2636
+      },
+      {
+        "name": "rf5-v2",
+        "addr": "10.0.41.25:20160",
+        "agent_url": "http://10.0.41.25:8766",
+        "region": "us-east-1",
+        "az": "us-east-1c",
+        "az_id": "use1-az2",
+        "pid": 2643
+      },
+      {
+        "name": "rf5-v3",
+        "addr": "10.1.5.41:20160",
+        "agent_url": "http://10.1.5.41:8766",
+        "region": "us-east-2",
+        "az": "us-east-2a",
+        "az_id": "use2-az1",
+        "pid": 2637
+      },
+      {
+        "name": "rf5-v4",
+        "addr": "10.1.16.129:20160",
+        "agent_url": "http://10.1.16.129:8766",
+        "region": "us-east-2",
+        "az": "us-east-2b",
+        "az_id": "use2-az2",
+        "pid": 2641
+      },
+      {
+        "name": "rf5-v5",
+        "addr": "10.3.10.16:20160",
+        "agent_url": "http://10.3.10.16:8766",
+        "region": "us-west-2",
+        "az": "us-west-2a",
+        "az_id": "usw2-az2",
+        "pid": 2690
+      }
+    ],
+    "controller": "rf5-ctl"
+  },
+  {
+    "rf": 7,
+    "nodes": [
+      {
+        "name": "rf7-v1",
+        "addr": "10.0.27.46:20160",
+        "agent_url": "http://10.0.27.46:8766",
+        "region": "us-east-1",
+        "az": "us-east-1b",
+        "az_id": "use1-az1",
+        "pid": 2575
+      },
+      {
+        "name": "rf7-v2",
+        "addr": "10.0.43.135:20160",
+        "agent_url": "http://10.0.43.135:8766",
+        "region": "us-east-1",
+        "az": "us-east-1c",
+        "az_id": "use1-az2",
+        "pid": 2580
+      },
+      {
+        "name": "rf7-v3",
+        "addr": "10.0.1.92:20160",
+        "agent_url": "http://10.0.1.92:8766",
+        "region": "us-east-1",
+        "az": "us-east-1a",
+        "az_id": "use1-az6",
+        "pid": 2578
+      },
+      {
+        "name": "rf7-v4",
+        "addr": "10.1.41.245:20160",
+        "agent_url": "http://10.1.41.245:8766",
+        "region": "us-east-2",
+        "az": "us-east-2c",
+        "az_id": "use2-az3",
+        "pid": 2591
+      },
+      {
+        "name": "rf7-v5",
+        "addr": "10.1.9.12:20160",
+        "agent_url": "http://10.1.9.12:8766",
+        "region": "us-east-2",
+        "az": "us-east-2a",
+        "az_id": "use2-az1",
+        "pid": 2573
+      },
+      {
+        "name": "rf7-v6",
+        "addr": "10.3.25.225:20160",
+        "agent_url": "http://10.3.25.225:8766",
+        "region": "us-west-2",
+        "az": "us-west-2b",
+        "az_id": "usw2-az1",
+        "pid": 2584
+      },
+      {
+        "name": "rf7-v7",
+        "addr": "10.3.47.49:20160",
+        "agent_url": "http://10.3.47.49:8766",
+        "region": "us-west-2",
+        "az": "us-west-2c",
+        "az_id": "usw2-az3",
+        "pid": 2584
+      }
+    ],
+    "controller": "rf7-ctl"
+  }
+]

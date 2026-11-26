@@ -2,8 +2,8 @@
 
 Date: 2026-11-18. Branch: `raft-election-spurious-1x`.
 
-**Status: source-timed pilot passed (30/RF, 90 elections); full phase intentionally stopped by runtime gate;
-all 18 VMs and scoped resources verified deleted. Awaiting collection-scope/budget decision.** No 3,000-sample
+**Status: COMPLETE (2026-11-26) — 3,000 audited physical trials per RF; see Section 13.** Earlier status, retained:
+2026-11-18 pilot: full phase stopped by runtime gate; all 18 VMs deleted. No 3,000-sample
 profile or new simulator default has been promoted from the small pilot. The user requested a 1 s timeout, 3k samples and parallel 3-, 5- and 7-node configurations
 across three Regions, and selected **Pilot + full, $60**. This means **3,000 measured elections per RF, 9,000 total**,
 conditional on the pilot validity gates. The approved budget does not waive timestamp correctness, safety or
@@ -643,3 +643,42 @@ financial guard or restart automatically. Two possible next steps, neither yet s
 - Preserve the current measurement workflow and explicitly approve **$120 cumulative / eight-hour backstop**.
   With $13 prior and $4 ancillary reserves, the worst-case quoted envelope is **$115.784**. This would leave
   room for the measured RF7 projection and its existing cushion, but is not authorized by the $100 selection.
+
+## 13. Completed: 3,000 physical trials per RF (2026-11-26)
+
+After the observer batching (`tikv-election-observer-batching.md`) and the user's $200 decision, run
+**`electcal-rf357-batch-h0-t1-20261126c`** (source `240170a`) completed **exactly 3,000 physical leader isolations per RF,
+9,000 total, with zero censored or invalid trials**. The strict analyzer independently re-audited every trial against
+the retained source captures, fault/heal audits, clock bounds, first-event selection, write confirmation and balanced
+old-leader schedule, and exported three exact empirical profiles. Fresh 18-VM fleet, hibernation off, nominal 1 s
+timeout, 900 ms lease, pre-vote, gRPC 10 s/3 s, batched observer, Virginia/Ohio/Oregon placements as in Section 0.
+
+| RF | N | Mean s | p50 s | p90 s | p95 s | p99 s | Max s | Max timing uncertainty | Mean cycle s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 3000 | 1.398 | 1.306 | 1.753 | 1.895 | 3.172 | 5.588 | 2.126 ms | 5.37 |
+| 5 | 3000 | 1.189 | 1.138 | 1.427 | 1.531 | 2.070 | 4.140 | 2.001 ms | 5.39 |
+| 7 | 3000 | 1.135 | 1.096 | 1.314 | 1.391 | 1.938 | 2.767 | 2.112 ms | 5.94 |
+
+Profiles: `outputs/tidb/electcal-rf357-batch-h0-t1-20261126c/analysis/election-rf{3,5,7}@v1.json`, IDs
+`election/tikv8.5.8-hibernate-off-grpc3s-rf{N}-t1-va-oh-or@v1`, each 3,000 samples loading as an exact
+`Mixture(Constant)`; profile SHA-256 RF3 `f22ba7b0…00cb0`, RF5 `b2dc39c6…77a82`, RF7 `494f5968…63acb`. Figure:
+`analysis/election-distributions.{png,svg}`. Raw trial records are committed gzip-compressed; each decompresses to the
+`raw_trials` SHA-256 recorded in its profile. First-2,400 vs last-600 chronology summaries are in `summary.json`
+(descriptive only, not an IID proof).
+
+**RF3 second mode.** 116/3,000 RF3 trials (3.9%) exceed 2.2 s, clustered at 2.2–3.7 s (median 2.946 s), versus 0.8% (RF5)
+and 0.7% (RF7). The cluster is 1.65 s above RF3's main mode (about one extra randomized 1–2 s election timeout), with 7
+trials above 4 s. It occurs in 6.0% of trials with a Virginia old leader and 4.5% with Ohio, but only 1.1% with Oregon.
+This fits a **split vote**: RF3's two survivors campaign almost simultaneously, each self-votes, and the retry waits a
+new randomized timeout; the East+Oregon survivor pair (about 60 ms apart) leaves a wider window than Virginia+Ohio.
+**Hypothesis, not proven**: TiKV logs are only collected for failed runs, so vote-level logs were not retained here.
+The measured profiles include these delays; nothing is filtered.
+
+Spend: this run **$63.37** compute (5.13 h); all calibration attempts about **$133.41** compute, plus small ancillary
+charges, under the $200 cap. All 18 instances and owned network/key/ENI/volume resources were deleted and independently
+verified. Earlier partial runs (90 + 332 + 8,411 valid trials) are retained but not merged (single-deployment audit).
+
+**Not done:** no simulator default, factory or cache key has been switched to these profiles. They describe this
+hibernation-off, three-region, T = 1 s, low-load, peer-blackhole configuration only; extending them to default TiKV
+(hibernation on), other timeouts/placements, crash/pause faults or quorum loss would need separate measurement or an
+explicit, reviewed approximation. Rerunning the availability what-if with these laws is a separate, proposed step.
