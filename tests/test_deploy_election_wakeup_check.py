@@ -174,7 +174,7 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
     assert meta["plan"]["instances"] == instances and meta["cleanup_verified"] is True
     assert meta["status"] == ("failed_or_partial" if fail_at else "wakeup_check_completed" if wakeup else "measurement_completed")
     if not wakeup:
-        assert meta["budget_envelope"]["estimated_total_ceiling_usd"] == pytest.approx(99.32)
+        assert meta["budget_envelope"]["estimated_total_ceiling_usd"] == pytest.approx(99.32)  # 400-min scenario
         assert meta["plan"]["observer_mode"] == "batched-snapshot-v1" and meta["plan"]["max_minutes"] == 400
     assert json.loads((root / "cleanup.json").read_text())["verified"] is True
 
@@ -188,10 +188,10 @@ def test_wakeup_check_refuses_full_study_overrides(monkeypatch):
 
 def test_full_study_refuses_an_unaffordable_or_unapproved_lifetime(monkeypatch, tmp_path):
     monkeypatch.setattr(R.aws, "Clients", lambda: pytest.fail("must not contact AWS"))
-    for extra in (["--max-minutes", "421"], ["--max-minutes", "59"]):
+    for extra in (["--max-minutes", "841"], ["--max-minutes", "59"]):
         with pytest.raises(SystemExit):
             R.main(["--dry-run", *extra])
     probe = tmp_path / "probe"; probe.write_text("synthetic")
     with pytest.raises(ValueError, match="exceed"):
-        R.main(["--yes", "--prior-spend-estimate-usd", "13", "--build-dir", str(tmp_path),
+        R.main(["--yes", "--prior-spend-estimate-usd", "24", "--build-dir", str(tmp_path),
                 "--probe", str(probe), "--handle", "electcal-synthetic-over-budget"])

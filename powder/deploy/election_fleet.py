@@ -15,10 +15,11 @@ REGIONS = ("us-east-1", "us-east-2", "us-west-2")
 TYPE = "i4i.2xlarge"
 PLACEMENTS = {3: (1, 1, 1), 5: (2, 2, 1), 7: (3, 2, 2)}
 RATE_USD_PER_H = 0.686
-# Explicit user selection on 2026-11-24: $100 cumulative, 3,000/RF, seven-hour backstop.
-MAX_HOURS = 7
+# User decision 2026-11-26: $200 cumulative cap, 3,000/RF; stop only for that budget
+# (validity failures still stop). 14 h x 18 VMs + $13 prior + $4 ancillary = $189.87.
+MAX_HOURS = 14
 MAX_MINUTES = MAX_HOURS * 60
-MAX_BUDGET_USD = 100.0
+MAX_BUDGET_USD = 200.0
 CLEANUP_RESERVE_S = 15 * 60
 PHASE_HEADROOM_MINUTES = 30
 FULL_PHASE_MINUTES = MAX_MINUTES - PHASE_HEADROOM_MINUTES
@@ -63,7 +64,7 @@ def preview(*, wakeup_check: bool = False, max_minutes=None, observer_mode: str 
             "cohorts": {str(rf): dict(zip(REGIONS, PLACEMENTS[rf])) for rf in rfs},
             "cleanup_reserve_s": CLEANUP_RESERVE_S,
             "full_phase_cap_minutes": minutes - PHASE_HEADROOM_MINUTES,
-            "note": "Cost envelope only; actual execution status is recorded separately. Prior and ancillary charges consume the $100 budget."}
+            "note": "Cost envelope only; actual execution status is recorded separately. Prior and ancillary charges consume the $200 budget."}
 
 
 def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False, max_minutes=None) -> dict:

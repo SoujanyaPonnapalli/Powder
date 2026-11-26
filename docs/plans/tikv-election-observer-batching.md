@@ -121,3 +121,23 @@ Proposed command, **for review only; do not execute without renewed deployment a
 Keep scoped creation/collection/cleanup and progress supervision. If an affordable projection cannot be
 established, stop with the offline result; no automatic budget increase, shortened quiet interval, skipped
 fence/clock/health gate, correlated five-group counting, or promoted pilot law.
+
+## User decision and launch scope (2026-11-26)
+
+After reviewing this design, the user approved proceeding with a **$200 cumulative budget**, instructing to stop
+**only if the $200 budget would be exceeded**. This supersedes the $100 cap and the 400-minute proposal above.
+
+- Approved backstop raised to **14 h (840 min)**: `13 + 18*0.686*14 + 4 = $189.872` worst-case quoted envelope,
+  including the conservative $13 historical and $4 ancillary reserves. The phase cap is 810 minutes; the pilot
+  projection gate (15% cushion, 15-minute cleanup reserve) is now a budget/lifetime guard, not a $100 squeeze.
+- Validity failures (invalid/censored trial, unconfirmed heal, clock/identity/catch-up failure) are measurement
+  gates, not spending decisions; they still stop the batch, retain evidence and tear down. Nothing is relaxed.
+- Command, observer `batched-snapshot-v1`, default 840-minute lifetime:
+
+```bash
+/home/ubuntu/.cache/powder/venv/bin/python -u infra/tidb/run_election_calibration.py \
+  --yes --observer-mode batched-snapshot-v1 --prior-spend-estimate-usd 13 \
+  --build-dir outputs/tidb/election-build-20261118-181136 \
+  --probe /tmp/powder-electionprobe \
+  --handle electcal-rf357-batch-h0-t1-20261126a
+```

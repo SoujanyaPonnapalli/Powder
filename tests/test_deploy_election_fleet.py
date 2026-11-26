@@ -15,9 +15,9 @@ def test_exact_three_region_independent_voter_and_controller_counts():
         assert len(voters) == rf
         assert tuple(sum(n.region == r for n in voters) for r in F.REGIONS) == want
     assert F.preview()['compute_usd_per_hour_quote'] == pytest.approx(12.348)
-    assert F.preview()['max_compute_usd'] == pytest.approx(86.436)
-    assert F.preview()['max_hours'] == 7 and F.preview()['approved_total_budget_usd'] == 100
-    assert F.preview()['full_phase_cap_minutes'] == 390
+    assert F.preview()['max_compute_usd'] == pytest.approx(18 * 0.686 * 14)
+    assert F.preview()['max_hours'] == 14 and F.preview()['approved_total_budget_usd'] == 200
+    assert F.preview()['full_phase_cap_minutes'] == 810
     assert F.preview()['cleanup_reserve_s'] == 900
 
 
@@ -39,15 +39,15 @@ def test_one_second_config_has_consistent_lease_and_preserves_prevote():
 
 def test_bootstrap_has_lifetime_and_tmpfs_gates_before_experiment():
     script = F.user_data()
-    assert script.index('shutdown -h +420') < script.index('apt-get update')
+    assert script.index('shutdown -h +840') < script.index('apt-get update')
     assert 'mkdir -p /run/powder-election' in script and 'grep -qx tmpfs' in script
     assert 'mkdir -p /dev/shm/powder-election' not in script
     assert '169.254.169.123' in script and 'election-bootstrap.done' in script
 
 
 def test_retries_cannot_spend_the_budget_again_from_zero():
-    assert F.budget_envelope(9.0)['estimated_total_ceiling_usd'] == pytest.approx(99.436)
-    for prior in (10., -1., float('nan'), float('inf')):
+    assert F.budget_envelope(13.0)['estimated_total_ceiling_usd'] == pytest.approx(13 + 18 * 0.686 * 14 + 4)
+    for prior in (24., -1., float('nan'), float('inf')):
         with pytest.raises(ValueError):
             F.budget_envelope(prior)
 
@@ -63,14 +63,14 @@ def test_wakeup_check_scope_and_budget_are_independent_of_full_study():
     assert b['estimated_total_ceiling_usd'] == pytest.approx(12.744)
     assert b['incremental_allowance_usd'] < 5
     with pytest.raises(ValueError):
-        F.budget_envelope(96, wakeup_check=True)
+        F.budget_envelope(196, wakeup_check=True)
 
 
 def test_short_bootstrap_backstop_and_explicit_hibernation_controls():
     import tomllib
     script = F.user_data(max_minutes=60)
     assert script.index('shutdown -h +60') < script.index('apt-get update')
-    for bad in (59, 421, 60.0, True):
+    for bad in (59, 841, 60.0, True):
         with pytest.raises(ValueError):
             F.user_data(max_minutes=bad)
     for mode in (True, False):
@@ -89,18 +89,18 @@ def test_services_do_not_auto_restart_or_accept_injected_commands():
         F.service_unit('powder-election-x', '/bin/true\nExecStart=/other')
 
 
-def test_minute_lifetime_envelope_is_bounded_by_the_approved_seven_hours():
+def test_minute_lifetime_envelope_is_bounded_by_the_approved_backstop():
     p = F.preview(max_minutes=400, observer_mode='batched-snapshot-v1')
     assert p['max_minutes'] == 400 and p['full_phase_cap_minutes'] == 370
     assert p['observer_mode'] == 'batched-snapshot-v1'
     assert p['max_compute_usd'] == pytest.approx(18 * 0.686 * 400 / 60)
     b = F.budget_envelope(13, max_minutes=400)
     assert b['estimated_total_ceiling_usd'] == pytest.approx(99.32)
-    # The stale seven-hour lifetime no longer fits after the latest pilot's spend.
+    assert F.budget_envelope(13)['estimated_total_ceiling_usd'] == pytest.approx(189.872)
     with pytest.raises(ValueError, match='exceed'):
-        F.budget_envelope(13)
+        F.budget_envelope(24)
     assert 'shutdown -h +400 ' in F.user_data(max_minutes=400)
-    for bad in (59, 421, 400.0, True, '400'):
+    for bad in (59, 841, 400.0, True, '400'):
         with pytest.raises(ValueError):
             F.preview(max_minutes=bad)
     with pytest.raises(ValueError):

@@ -19,7 +19,8 @@ def pilot(cycle=6):
 
 def test_pilot_projection_uses_complete_cycles_and_reserves():
     assert R.validate_pilot_projection(pilot(), 600) == 6*2970 + 60
-    for age, cycle in ((6000, 6), (600, 8)):
+    # Beyond the 14-hour lifetime (late start) or the 810-minute phase cap (slow cycle).
+    for age, cycle in ((30000, 6), (600, 15)):
         with pytest.raises(RuntimeError, match='approved lifetime/phase'):
             R.validate_pilot_projection(pilot(cycle), age)
 
@@ -70,8 +71,8 @@ def test_full_phase_limits_and_failure_stop_all_selected_cohorts(tmp_path, monke
             calls.append((rf, command))
             if 'touch ' in command:
                 return SimpleNamespace(returncode=0)
-            assert '390m' in command and '--target 3000' in command
-            assert kwargs['timeout'] == 23500
+            assert '810m' in command and '--target 3000' in command
+            assert kwargs['timeout'] == 810 * 60 + 100
             return SimpleNamespace(returncode=int(fail and rf == 5), stdout='synthetic', stderr='')
         def get(node, remote, dest, **kwargs):
             dest.write_text(json.dumps({'rf':rf, 'completed':3000}))
@@ -86,7 +87,7 @@ def test_full_phase_limits_and_failure_stop_all_selected_cohorts(tmp_path, monke
         rows = R.run_phase(None, tmp_path, 3000)
         assert {row['rf'] for row in rows} == {3, 5, 7}
     with pytest.raises(ValueError):
-        R.run_phase(None, tmp_path, 3000, timeout_minutes=391)
+        R.run_phase(None, tmp_path, 3000, timeout_minutes=811)
 
 
 def test_projection_uses_the_selected_shorter_lifetime():
