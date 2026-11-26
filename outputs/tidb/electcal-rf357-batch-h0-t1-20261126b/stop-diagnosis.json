@@ -1,0 +1,22 @@
+{
+  "kind": "harness_agent_restart_mid_trial",
+  "trial_id": "rf5-02874",
+  "trial_status": "invalid",
+  "reason": "observe:ConnectionResetError; heal request URLError",
+  "voter": "rf5-v3",
+  "fault_audit_utc": {
+    "isolated": "06:01:45.595",
+    "healed_reason_agent_shutdown": "06:01:46.186",
+    "agent_reinitialized_new_chain": "06:01:46.277"
+  },
+  "tikv": "same PID since 01:41; no restart",
+  "isolation_left_in_place": false,
+  "likely_cause": "Ubuntu apt-daily-upgrade timer (06:00 + random <=60 min) with needrestart restarting the root Python agent; host journal not retained, so not proven",
+  "fix": "disable apt-daily timers and unattended-upgrades at boot, needrestart list-only; collect agent journal and apt logs on failure",
+  "valid_trials_before_stop": {
+    "3": 2901,
+    "5": 2874,
+    "7": 2636
+  },
+  "other_agent_restarts_in_recent_runs": 0
+}

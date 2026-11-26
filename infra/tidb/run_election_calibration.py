@@ -340,6 +340,9 @@ def collect_available(state, root, *, diagnostics=False):
                 try:
                     response = runner.run(name, "systemctl status powder-election-tikv --no-pager; "
                         "journalctl -u powder-election-tikv -n 80 --no-pager; "
+                        "sudo journalctl -u powder-election-agent -n 80 --no-pager; "
+                        "sudo tail -n 40 /var/log/apt/history.log /var/log/unattended-upgrades/unattended-upgrades.log; "
+                        "systemctl list-timers --all --no-pager | grep -i apt; "
                         "ls -ld /run/powder-election /dev/shm/powder-election; chronyc tracking", timeout=15, check=False)
                     (nd / "startup-diagnostic.txt").write_text(response.stdout + response.stderr)
                     runner.get(name, "/data/election/tikv.log", nd / "tikv-startup.log", timeout=20)

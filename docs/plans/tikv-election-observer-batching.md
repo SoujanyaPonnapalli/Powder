@@ -160,3 +160,25 @@ recorded. All 18 VMs and owned network/ENI/volume resources were removed; indepe
 **$4.65** for this attempt; cumulative calibration compute about **$14.25**, so the next run reserves **$19** prior
 spend: `19 + 172.872 + 4 = $195.87` within the $200 cap. The partial 332 trials are retained but are not merged with
 the next run; the exact-3,000-per-RF audit applies to one deployment.
+
+## Attempt 2 (2026-11-26): 8,411 valid trials, stopped by a harness-agent restart
+
+Run `electcal-rf357-batch-h0-t1-20261126b` (source `cb59a5a`) passed its pilot (RF3/RF5/RF7 cycles 5.468/5.365/5.811s) and
+ran 4.5h. Valid trials before the stop: **RF3 2,901, RF5 2,874, RF7 2,636**; the longer catch-up wait absorbed resets up
+to 6.28s as intended. Trial `rf5-02874` became invalid (`observe:ConnectionResetError`, heal request `URLError`) because
+the **fault agent on rf5-v3 was shut down and re-initialized** 0.59s after applying the isolation (audit:
+`healed reason=agent_shutdown` at 06:01:46.186, `initialized` at 06:01:46.277). The agent's own shutdown path healed the
+fault, so **no node was left isolated**; TiKV kept the same PID. The stop was correct: the trial is genuinely invalid.
+
+The agent unit is `Restart=no`, so an external actor restarted it. The bootstrap left Ubuntu's `apt-daily-upgrade`
+timer (06:00 UTC + up to 60 min random delay) and unattended-upgrades enabled, and `needrestart` restarts services whose
+interpreter/libraries were upgraded. This is the likely cause; it is **not proven** because the host journal was not
+retained. It was the only agent restart across all three recent runs. See `stop-diagnosis.json`.
+
+Fix: `QUIET_HOST` in `election_fleet.user_data` disables the apt timers and unattended-upgrades before any package work
+and sets needrestart to list-only. Failure diagnostics now also collect the agent journal, apt history and
+unattended-upgrades log, and apt timer state. Cleanup independently verified; compute **$55.79**; cumulative calibration
+compute **$70.04**. The 8,411 trials are retained but not merged into the next run (single-deployment audit rule).
+
+Next attempt: 540-minute backstop (needs ~5.5h with margin and setup), prior reserve $75:
+`75 + 18*0.686*9 + 4 = $190.13` worst case within the $200 cap; expected about $62.

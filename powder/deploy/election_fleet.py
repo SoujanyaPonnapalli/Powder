@@ -81,6 +81,17 @@ def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False, max_m
             "estimated_total_ceiling_usd": projected, "approved_budget_usd": MAX_BUDGET_USD}
 
 
+# Ubuntu's apt-daily-upgrade timer fires at 06:00 + up to 60 min; unattended-upgrades then lets
+# needrestart restart services (2026-11-26: the root Python fault agent restarted mid-trial at 06:01).
+# Disable both before any package work and make needrestart list-only. Benchmark VMs live <= 14 h.
+QUIET_HOST = r'''systemctl disable --now apt-daily.timer apt-daily-upgrade.timer || true
+systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service || true
+systemctl disable unattended-upgrades.service || true
+mkdir -p /etc/needrestart/conf.d
+printf '%s\n' "\$nrconf{restart} = 'l';" > /etc/needrestart/conf.d/powder-no-autorestart.conf
+'''
+
+
 def user_data(*, max_minutes: int = MAX_MINUTES) -> str:
     if type(max_minutes) is not int or not 60 <= max_minutes <= MAX_MINUTES:
         raise ValueError(f"instance lifetime must be integer minutes in 60..{MAX_MINUTES}")
@@ -88,7 +99,7 @@ def user_data(*, max_minutes: int = MAX_MINUTES) -> str:
     # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
     # this experiment's TTL before any package work and add its own final marker.
     body = base.split("\n", 1)[1]
-    return (f'#!/usr/bin/env bash\nshutdown -h +{max_minutes} "election calibration backstop"\n' + body + r'''
+    return (f'#!/usr/bin/env bash\nshutdown -h +{max_minutes} "election calibration backstop"\n' + QUIET_HOST + body + r'''
 # Prefer the local AWS time service; leave the distro file intact.
 printf 'server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4\n' > /etc/chrony/sources.d/powder-election.sources
 chronyc reload sources || systemctl restart chrony

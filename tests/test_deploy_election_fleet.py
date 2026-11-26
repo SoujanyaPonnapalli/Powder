@@ -107,3 +107,13 @@ def test_minute_lifetime_envelope_is_bounded_by_the_approved_backstop():
         F.preview(wakeup_check=True, max_minutes=60)
     with pytest.raises(ValueError, match='observer'):
         F.preview(observer_mode='fallback')
+
+
+def test_bootstrap_disables_automatic_upgrades_and_service_restarts_first():
+    script = F.user_data(max_minutes=540)
+    first_apt = script.index('apt-get update')
+    for needle in ('disable --now apt-daily.timer apt-daily-upgrade.timer',
+                   'stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service',
+                   'disable unattended-upgrades.service', "$nrconf{restart} = 'l';"):
+        assert 0 < script.index(needle) < first_apt, needle
+    assert script.index('shutdown -h +540') < script.index('apt-daily.timer')
