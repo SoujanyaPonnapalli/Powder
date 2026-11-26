@@ -53,36 +53,57 @@ class ScriptedHTTP:
         assert headers == {"Authorization": "Bearer " + TOKEN}
         index = next(i for i, node in enumerate(NODES) if url.startswith(node.agent_url))
         if parsed.path == "/health":
-            return {"dry_run": self.mode == "dry_run", "watchdog_failures": int(self.mode == "watchdog"),
-                    "watchdog_error": None, "active": None, "process_alive": self.mode != "dead"}
+            return self.health()
         if parsed.path == "/clock":
-            elapsed = int((self.now - 100) * 1e9)
-            mono = (index + 1) * 100_000_000_000 + elapsed
-            return {"wall_ns": WALL + elapsed, "mono_before_ns": mono - 5,
-                    "mono_after_ns": mono + 5, "chrony_error_s": self.clock_error}
+            return self.clock(index)
         if parsed.path == "/log":
-            if self.isolated and not self.published and self.mode != "timeout":
-                self.now, self.published = 102.0, True
-                self.logs[0] += capture(0, 4, -1_000_000_000) + capture(0, 8, 2_000_000_000)
-                event = capture(1, 5, -500_000_000 if self.mode == "stale_transition" else 2_000_000_000,
-                                wall_step=10_000_000 if self.mode == "step" else 0)
-                extra = event + event + capture(1, 2, -3_000_000_000)
-                if self.mode in ('multiple_transitions', 'late_earlier_capture'):
-                    self.now = 102.2
-                    self.logs[2] += capture(2, 6, 2_100_000_000)
-                if self.mode == 'late_earlier_capture':
-                    self.delayed_event = extra
-                else:
-                    self.logs[1] += extra
-            if self.isolated:
-                self.isolated_log_reads[index] += 1
-                if index == 1 and self.isolated_log_reads[index] == 2 and self.delayed_event:
-                    self.logs[1] += self.delayed_event
-                    self.delayed_event = None
-            offset = int(parse_qs(parsed.query)["offset"][0])
-            data = self.logs[index].encode()
-            return {"offset": offset, "next_offset": len(data),
-                    "size": offset if self.mode == "size_race" else len(data), "text": data[offset:].decode()}
+            return self.log(index, parsed.query)
+        if parsed.path == "/snapshot":
+            if self.mode == "snapshot_error":
+                raise OSError("HTTP Error 500: snapshot fetch failed")
+            # Same order as the agent: health, then clock, then source read.
+            bundle = {"health": self.health(), "clock": self.clock(index), "capture": self.log(index, parsed.query)}
+            if self.mode == "snapshot_shape":
+                bundle.pop("health")
+            return bundle
+        return self.control(parsed, body)
+
+    def health(self):
+        return {"dry_run": self.mode == "dry_run", "watchdog_failures": int(self.mode == "watchdog"),
+                "watchdog_error": None, "active": dict(self.fault) if self.isolated else None,
+                "process_alive": self.mode != "dead", "trace_directory_exists": self.mode != "no_trace"}
+
+    def clock(self, index):
+        elapsed = int((self.now - 100) * 1e9)
+        mono = (index + 1) * 100_000_000_000 + elapsed
+        return {"wall_ns": WALL + elapsed, "mono_before_ns": mono - 5,
+                "mono_after_ns": mono + 5, "chrony_error_s": self.clock_error}
+
+    def log(self, index, query):
+        if self.isolated and not self.published and self.mode != "timeout":
+            self.now, self.published = 102.0, True
+            self.logs[0] += capture(0, 4, -1_000_000_000) + capture(0, 8, 2_000_000_000)
+            event = capture(1, 5, -500_000_000 if self.mode == "stale_transition" else 2_000_000_000,
+                            wall_step=10_000_000 if self.mode == "step" else 0)
+            extra = event + event + capture(1, 2, -3_000_000_000)
+            if self.mode in ('multiple_transitions', 'late_earlier_capture'):
+                self.now = 102.2
+                self.logs[2] += capture(2, 6, 2_100_000_000)
+            if self.mode == 'late_earlier_capture':
+                self.delayed_event = extra
+            else:
+                self.logs[1] += extra
+        if self.isolated:
+            self.isolated_log_reads[index] += 1
+            if index == 1 and self.isolated_log_reads[index] == 2 and self.delayed_event:
+                self.logs[1] += self.delayed_event
+                self.delayed_event = None
+        offset = int(parse_qs(query)["offset"][0])
+        data = self.logs[index].encode()
+        return {"offset": offset, "next_offset": len(data),
+                "size": offset if self.mode == "size_race" else len(data), "text": data[offset:].decode()}
+
+    def control(self, parsed, body):
         if parsed.path == "/isolate":
             assert body == {"trial_id": "trial-1", "lease_s": 15}
             self.isolated = True
@@ -105,8 +126,24 @@ class ScriptedHTTP:
         raise AssertionError((method, parsed.path))
 
 
+OBSERVER = "legacy"
+
+
+@pytest.fixture(autouse=True, params=["legacy", "batched-snapshot-v1"])
+def observer(request):
+    """Every trial-level contract must hold under both observer transports."""
+    global OBSERVER
+    OBSERVER = request.param
+    return request.param
+
+
 def controller(fake, **kwargs):
+    kwargs.setdefault("observer_mode", OBSERVER)
     return ElectionTrial(CONFIG, token=TOKEN, request=fake, clock=lambda: fake.now, sleep=fake.sleep, **kwargs)
+
+
+def agent_gets(fake):
+    return [c for c in fake.calls if c[0] == "GET" and c[2] != "127.0.0.1"]
 
 
 def test_default_http_disables_proxies_redirects_and_uses_json():
@@ -165,7 +202,7 @@ def test_bad_clock_stops_before_isolation(error):
     json.dumps(record, allow_nan=False)
 
 
-@pytest.mark.parametrize("mode", ["dry_run", "watchdog", "dead"])
+@pytest.mark.parametrize("mode", ["dry_run", "watchdog", "dead", "no_trace"])
 def test_live_health_required(mode):
     fake = ScriptedHTTP(mode)
     record = controller(fake).run_trial("trial-1")
@@ -240,3 +277,48 @@ def test_unconfirmed_write_or_cleanup_stops_trial(mode):
     record = controller(fake).run_trial("trial-1")
     assert record["status"] == "invalid"
     assert len([call for call in fake.calls if call[1] == "/heal"]) == 1
+
+
+def test_observer_modes_give_identical_source_records_and_four_fewer_wan_waves():
+    records, gets = {}, {}
+    for mode in ("legacy", "batched-snapshot-v1"):
+        fake = ScriptedHTTP()
+        trial = controller(fake, observer_mode=mode)
+        records[mode] = trial.run_trial("trial-1")
+        gets[mode] = agent_gets(fake)
+        trial.close()
+    legacy, batched = records["legacy"], records["batched-snapshot-v1"]
+    assert legacy["status"] == batched["status"] == "ok"
+    for key in ("source_event", "old_leader", "new_leader", "fault", "election_s",
+                "election_interval_s", "clock_uncertainty_s", "clock_step_error_s"):
+        assert legacy[key] == batched[key]
+    assert (legacy["observer_mode"], batched["observer_mode"]) == ("legacy", "batched-snapshot-v1")
+    # Synthetic request-count result only; not a runtime or recovery measurement.
+    assert len(gets["legacy"]) - len(gets["batched-snapshot-v1"]) == 4 * len(NODES)
+    assert sum(c[1] == "/snapshot" for c in gets["batched-snapshot-v1"]) == 2 * len(NODES)
+    assert not any(c[1] == "/clock" for c in gets["batched-snapshot-v1"])
+    assert sum(c[1] == "/health" for c in gets["batched-snapshot-v1"]) == len(NODES)  # post-heal only
+
+
+@pytest.mark.parametrize("mode", ["snapshot_shape", "snapshot_error"])
+def test_bad_snapshot_never_falls_back_and_never_isolates(mode):
+    fake = ScriptedHTTP(mode)
+    record = controller(fake, observer_mode="batched-snapshot-v1").run_trial("trial-1")
+    assert record["status"] == "invalid"
+    assert not any(c[1] in ("/isolate", "/clock", "/log", "/health", "/write") for c in fake.calls)
+
+
+@pytest.mark.parametrize("error", [float("nan"), float("inf")])
+def test_batched_invalid_clocks_are_retained_as_json_safe_metadata(error):
+    fake = ScriptedHTTP(clock_error=error)
+    record = controller(fake, observer_mode="batched-snapshot-v1").run_trial("trial-1")
+    assert record["reason"] == "unsynchronized_clock"
+    assert set(record["clocks"]["pre"]) == {n.name for n in NODES}
+    assert all(c["chrony_error_s"] == repr(error) for c in record["clocks"]["pre"].values())
+    assert set(record["health"]["pre"]) == {n.name for n in NODES}
+    json.dumps(record, allow_nan=False)
+
+
+def test_unknown_observer_mode_is_rejected():
+    with pytest.raises(ValueError, match="observer"):
+        ElectionTrial(CONFIG, token=TOKEN, observer_mode="fallback")

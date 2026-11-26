@@ -92,16 +92,16 @@ def live_preflight(ctx, plans):
     return azs
 
 
-def setup_map(fn, items, *, max_hours, workers):
+def setup_map(fn, items, *, max_minutes, workers):
     # Keep short-check I/O in the main thread: executor.__exit__ would wait
     # for running workers after the SIGALRM deadline interrupted that thread.
-    if max_hours == 1:
+    if max_minutes <= 60:
         return [fn(item) for item in items]
     with futures.ThreadPoolExecutor(workers) as pool:
         return list(pool.map(fn, items))
 
 
-def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
+def deploy(ctx, root, plans, *, max_minutes):
     azs = live_preflight(ctx, plans)
     operator = aws.detect_operator_cidr()
     network = plan_network(list(F.REGIONS), azs, operator)
@@ -118,7 +118,7 @@ def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
     counters = {r: 0 for r in F.REGIONS}
     for node in plans:
         i = counters[node.region]
-        aws_nodes.launch_node(ctx, node, azs[node.region], i, amis[node.region], F.user_data(max_hours=max_hours))
+        aws_nodes.launch_node(ctx, node, azs[node.region], i, amis[node.region], F.user_data(max_minutes=max_minutes))
         counters[node.region] += 1
     aws_nodes.wait_running(ctx, status_checks=False)
     for rec in ctx.state.instances.values():
@@ -133,10 +133,10 @@ def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
         wait_for(lambda: runner.run(node.name,
                  "test -f /var/lib/powder/election-bootstrap.done", timeout=25, check=False).returncode == 0,
                  timeout=600, interval=5, what=f"{node.name} bootstrap")
-    setup_map(await_bootstrap, plans, max_hours=max_hours, workers=6)
+    setup_map(await_bootstrap, plans, max_minutes=max_minutes, workers=6)
 
 
-def setup_cohort(ctx, root, rf, build, probe, *, max_hours=F.MAX_HOURS):
+def setup_cohort(ctx, root, rf, build, probe, *, max_minutes, observer_mode="legacy"):
     state = ctx.state
     runner = runner_for(state, rf)
     ctl = f"rf{rf}-ctl"
@@ -194,7 +194,7 @@ def setup_cohort(ctx, root, rf, build, probe, *, max_hours=F.MAX_HOURS):
         zones = ctx.clients.ec2(node.region).describe_availability_zones(ZoneNames=[rec.az])["AvailabilityZones"]
         return {"name": node.name, "addr": rec.private_ip + ":20160", "agent_url": f"http://{rec.private_ip}:8766",
                 "region": node.region, "az": rec.az, "az_id": zones[0]["ZoneId"], "pid": pid}
-    nodes_cfg = setup_map(setup_voter, voters, max_hours=max_hours, workers=3)
+    nodes_cfg = setup_map(setup_voter, voters, max_minutes=max_minutes, workers=3)
     runner.put(ctl, probe, f"{REMOTE}/bin/electionprobe")
     pcmd = f"{REMOTE}/bin/electionprobe serve --listen 127.0.0.1:8771 --allow-addr " + ",".join(n["addr"] for n in nodes_cfg)
     service(runner, ctl, "powder-election-probe", F.service_unit("powder-election-probe", pcmd), local / "probe.service")
@@ -208,8 +208,9 @@ def setup_cohort(ctx, root, rf, build, probe, *, max_hours=F.MAX_HOURS):
            "controller_source_sha256": sha(ROOT / "infra/tidb/election_controller.py"),
            "timing_endpoint": "source hook immediately after Leader role assignment",
            "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
+           "observer_mode": observer_mode,
            "deadline_wall_ns": int((dt.datetime.fromisoformat(state.created_at).timestamp() +
-                                     max_hours * 3600 - F.CLEANUP_RESERVE_S) * 1e9)}
+                                     max_minutes * 60 - F.CLEANUP_RESERVE_S) * 1e9)}
     put_text(runner, ctl, json.dumps(cfg), f"{REMOTE}/private/controller.json", local / "controller-private.json")
     return {"rf": rf, "nodes": nodes_cfg, "controller": ctl}
 
@@ -234,7 +235,7 @@ def checkpoint_progress(state, root, rfs, target):
     return progress
 
 
-def validate_pilot_projection(pilot, age_s):
+def validate_pilot_projection(pilot, age_s, *, max_minutes=F.MAX_MINUTES):
     if {row.get("rf") for row in pilot} != set(F.PLACEMENTS) or len(pilot) != len(F.PLACEMENTS):
         raise ValueError("pilot must cover exactly RF3/RF5/RF7")
     import math
@@ -245,8 +246,8 @@ def validate_pilot_projection(pilot, age_s):
         raise ValueError("invalid pilot cycle/accounting metadata")
     projected = max(row["mean_cycle_s"] for row in pilot) * (3000 - 30) + 60
     with_margin = projected * 1.15
-    if (age_s + with_margin + F.CLEANUP_RESERVE_S > F.MAX_HOURS * 3600
-            or with_margin > F.FULL_PHASE_MINUTES * 60):
+    if (age_s + with_margin + F.CLEANUP_RESERVE_S > max_minutes * 60
+            or with_margin > (max_minutes - F.PHASE_HEADROOM_MINUTES) * 60):
         raise RuntimeError("pilot projects beyond the approved lifetime/phase cap; stopping without altering gates")
     return projected
 
@@ -389,16 +390,25 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--wakeup-check", action="store_true",
                     help="RF3 only, six faults, hibernation off, one-hour instance backstop; never runs full sampling")
+    ap.add_argument("--max-minutes", type=int,
+                    help=f"full-study instance backstop, 60..{F.MAX_MINUTES}; default {F.MAX_MINUTES}")
+    ap.add_argument("--observer-mode", choices=F.OBSERVER_MODES, default="legacy",
+                    help="controller observation transport; recorded in every provenance record")
     ap.add_argument("--out-root", type=Path, default=ROOT / "outputs/tidb")
     a = ap.parse_args(argv)
-    plan = F.preview(wakeup_check=a.wakeup_check)
+    if a.wakeup_check and (a.max_minutes is not None or a.observer_mode != "legacy"):
+        ap.error("--wakeup-check keeps its fixed one-hour legacy-observer scope")
+    try:
+        plan = F.preview(wakeup_check=a.wakeup_check, max_minutes=a.max_minutes, observer_mode=a.observer_mode)
+    except ValueError as e:
+        ap.error(str(e))
     if a.dry_run:
         print(json.dumps(plan, indent=2)); return 0
     if not a.yes:
         ap.error("billable deployment requires explicit --yes after budget approval")
     if a.prior_spend_estimate_usd is None:
         ap.error("declare cumulative prior spend before starting another billable run")
-    budget = F.budget_envelope(a.prior_spend_estimate_usd, wakeup_check=a.wakeup_check)
+    budget = F.budget_envelope(a.prior_spend_estimate_usd, wakeup_check=a.wakeup_check, max_minutes=a.max_minutes)
     if not a.build_dir or not a.probe or not a.probe.is_file():
         ap.error("a verified timing build and portable direct probe are required")
     if not a.handle.startswith("electcal-") or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in a.handle):
@@ -446,8 +456,9 @@ def main(argv=None):
         # The diagnostic branch never allocates RF5/RF7 or calls full sampling.
         plans = [n for n in F.nodes() if not a.wakeup_check or n.name.startswith("rf3-")]
         live_preflight(ctx, plans)
-        deploy(ctx, root, [n for n in plans if n.name.startswith("rf3-")], max_hours=plan["max_hours"])
-        first = setup_cohort(ctx, root, 3, build, a.probe.resolve(), max_hours=plan["max_hours"])
+        minutes, mode = plan["max_minutes"], plan["observer_mode"]
+        deploy(ctx, root, [n for n in plans if n.name.startswith("rf3-")], max_minutes=minutes)
+        first = setup_cohort(ctx, root, 3, build, a.probe.resolve(), max_minutes=minutes, observer_mode=mode)
         ready = runner_for(state, 3).run("rf3-ctl", f"timeout --kill-after=10s 6m python3 -I {REMOTE}/code/infra/tidb/election_controller.py "
             f"--config {REMOTE}/private/controller.json --prepare-only", timeout=380, check=False)
         (root / "startup-validation.stdout").write_text(ready.stdout)
@@ -462,9 +473,10 @@ def main(argv=None):
             record["check"] = run_phase(state, root, 6, rfs=(3,), timeout_minutes=10)
             record["status"] = "wakeup_check_completed"
         else:
-            deploy(ctx, root, [n for n in plans if not n.name.startswith("rf3-")])
+            deploy(ctx, root, [n for n in plans if not n.name.startswith("rf3-")], max_minutes=minutes)
             with futures.ThreadPoolExecutor(2) as pool:
-                rest = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve()), (5, 7)))
+                rest = list(pool.map(lambda rf: setup_cohort(ctx, root, rf, build, a.probe.resolve(),
+                                                             max_minutes=minutes, observer_mode=mode), (5, 7)))
             cohorts = [first, *rest]
             (root / "cohorts.json").write_text(json.dumps(cohorts, indent=2) + "\n")
             for rf in (5, 7):
@@ -474,11 +486,11 @@ def main(argv=None):
             record["pilot"] = run_phase(state, root, 30, timeout_minutes=15)
             pilot_seconds = time.monotonic() - pilot_start
             age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(state.created_at)).total_seconds()
-            projected = validate_pilot_projection(record["pilot"], age)
+            projected = validate_pilot_projection(record["pilot"], age, max_minutes=minutes)
             record.update(status="pilot_passed", pilot_seconds=pilot_seconds, projected_full_seconds=projected)
             manifest.write_text(json.dumps(record, indent=2) + "\n")
             print(f"Pilot passed in {pilot_seconds:.1f}s; projected full {projected/3600:.2f}h", flush=True)
-            record["full"] = run_phase(state, root, 3000)
+            record["full"] = run_phase(state, root, 3000, timeout_minutes=plan["full_phase_cap_minutes"])
             record["status"] = "measurement_completed"
             print("All cohorts completed exactly 3000 physical trials; collecting evidence and tearing down", flush=True)
     except BaseException as e:

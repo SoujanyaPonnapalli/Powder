@@ -68,11 +68,11 @@ def test_wakeup_check_scope_and_budget_are_independent_of_full_study():
 
 def test_short_bootstrap_backstop_and_explicit_hibernation_controls():
     import tomllib
-    script = F.user_data(max_hours=1)
+    script = F.user_data(max_minutes=60)
     assert script.index('shutdown -h +60') < script.index('apt-get update')
-    for bad in (0, 8, 1.5, True):
+    for bad in (59, 421, 60.0, True):
         with pytest.raises(ValueError):
-            F.user_data(max_hours=bad)
+            F.user_data(max_minutes=bad)
     for mode in (True, False):
         cfg = tomllib.loads(F.tikv_config('us-east-1', 'az1', 'rf3-v1', hibernate_regions=mode))
         assert cfg['raftstore']['hibernate-regions'] is mode
@@ -87,3 +87,23 @@ def test_services_do_not_auto_restart_or_accept_injected_commands():
         F.service_unit('other-service', '/bin/true')
     with pytest.raises(ValueError):
         F.service_unit('powder-election-x', '/bin/true\nExecStart=/other')
+
+
+def test_minute_lifetime_envelope_is_bounded_by_the_approved_seven_hours():
+    p = F.preview(max_minutes=400, observer_mode='batched-snapshot-v1')
+    assert p['max_minutes'] == 400 and p['full_phase_cap_minutes'] == 370
+    assert p['observer_mode'] == 'batched-snapshot-v1'
+    assert p['max_compute_usd'] == pytest.approx(18 * 0.686 * 400 / 60)
+    b = F.budget_envelope(13, max_minutes=400)
+    assert b['estimated_total_ceiling_usd'] == pytest.approx(99.32)
+    # The stale seven-hour lifetime no longer fits after the latest pilot's spend.
+    with pytest.raises(ValueError, match='exceed'):
+        F.budget_envelope(13)
+    assert 'shutdown -h +400 ' in F.user_data(max_minutes=400)
+    for bad in (59, 421, 400.0, True, '400'):
+        with pytest.raises(ValueError):
+            F.preview(max_minutes=bad)
+    with pytest.raises(ValueError):
+        F.preview(wakeup_check=True, max_minutes=60)
+    with pytest.raises(ValueError, match='observer'):
+        F.preview(observer_mode='fallback')

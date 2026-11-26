@@ -84,7 +84,7 @@ def test_short_setup_is_serial_and_aborts_without_waiting_for_other_workers(monk
         seen.append(item)
         raise TimeoutError("synthetic deadline")
     with pytest.raises(TimeoutError, match="synthetic deadline"):
-        R.setup_map(operation, [1, 2, 3], max_hours=1, workers=3)
+        R.setup_map(operation, [1, 2, 3], max_minutes=60, workers=3)
     assert seen == [1]
 
 
@@ -96,7 +96,7 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
     build.mkdir()
     probe.write_text("synthetic-not-executable")
     cloud, calls = {}, []
-    hours, instances = (1, 4) if wakeup else (7, 18)
+    minutes, instances = (60, 4) if wakeup else (400, 18)
     ec2 = SimpleNamespace(describe_network_interfaces=lambda **_: {"NetworkInterfaces": []},
                           describe_volumes=lambda **_: {"Volumes": []})
     monkeypatch.setattr(R.aws, "Clients", lambda: SimpleNamespace(ec2=lambda _: ec2))
@@ -113,12 +113,12 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
         return {"deleted": {"instances": count}, "errors": []}
     monkeypatch.setattr(R.teardown, "discover", discover)
     monkeypatch.setattr(R.teardown, "teardown_run", teardown)
-    def deploy(ctx, root, plans, *, max_hours=F.MAX_HOURS):
+    def deploy(ctx, root, plans, *, max_minutes):
         calls.append("deploy")
         first = calls.count("deploy") == 1
         assert len(plans) == (4 if first else 14)
         assert all(n.name.startswith("rf3-") is first for n in plans)
-        assert max_hours == hours
+        assert max_minutes == minutes
         owned = cloud.setdefault(handle, R.teardown.RunResources(handle))
         for node in plans:
             ctx.state.instances[node.name] = InstanceRecord(node.name, node.role, node.region, node.instance_type)
@@ -128,8 +128,9 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
             raise RuntimeError("synthetic deploy failure")
     def preflight(_ctx, plans):
         assert len(plans) == instances
-    def setup(_ctx, _root, rf, _build, _probe, *, max_hours=F.MAX_HOURS):
-        assert rf in ((3,) if wakeup else (3, 5, 7)) and max_hours == hours
+    def setup(_ctx, _root, rf, _build, _probe, *, max_minutes, observer_mode='legacy'):
+        assert rf in ((3,) if wakeup else (3, 5, 7)) and max_minutes == minutes
+        assert observer_mode == ('legacy' if wakeup else 'batched-snapshot-v1')
         return {"rf": rf, "nodes": [], "controller": f"rf{rf}-ctl"}
     def verify(_state, _root, rf=3):
         calls.append("config")
@@ -142,7 +143,7 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
             assert target == 6 and rfs == (3,) and timeout_minutes == 10
         else:
             assert rfs == (3, 5, 7)
-            assert (target, timeout_minutes) in ((30, 15), (3000, 390))
+            assert (target, timeout_minutes) in ((30, 15), (3000, 370))
         if fail_at == "trials":
             raise RuntimeError("synthetic trial failure")
         return [{"rf": rf, "completed": target, "mean_cycle_s": 6} for rf in rfs]
@@ -157,7 +158,9 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
     monkeypatch.setattr(R, "collect_available", collect)
     monkeypatch.setattr(R, "runner_for", lambda *_: SimpleNamespace(run=lambda *a, **k:
                         SimpleNamespace(returncode=0, stdout="synthetic-ready", stderr="")))
-    args = (["--wakeup-check"] if wakeup else []) + ["--yes", "--prior-spend-estimate-usd", "9", "--handle", handle,
+    scope = (["--wakeup-check", "--prior-spend-estimate-usd", "9"] if wakeup else
+             ["--max-minutes", "400", "--observer-mode", "batched-snapshot-v1", "--prior-spend-estimate-usd", "13"])
+    args = scope + ["--yes", "--handle", handle,
             "--build-dir", str(build), "--probe", str(probe), "--out-root", str(tmp_path / "runs")]
     if fail_at:
         with pytest.raises(RuntimeError, match="synthetic"):
@@ -171,5 +174,24 @@ def test_main_obeys_selected_scope_and_cleans_every_outcome(tmp_path, monkeypatc
     assert meta["plan"]["instances"] == instances and meta["cleanup_verified"] is True
     assert meta["status"] == ("failed_or_partial" if fail_at else "wakeup_check_completed" if wakeup else "measurement_completed")
     if not wakeup:
-        assert meta["budget_envelope"]["estimated_total_ceiling_usd"] == pytest.approx(99.436)
+        assert meta["budget_envelope"]["estimated_total_ceiling_usd"] == pytest.approx(99.32)
+        assert meta["plan"]["observer_mode"] == "batched-snapshot-v1" and meta["plan"]["max_minutes"] == 400
     assert json.loads((root / "cleanup.json").read_text())["verified"] is True
+
+
+def test_wakeup_check_refuses_full_study_overrides(monkeypatch):
+    monkeypatch.setattr(R.aws, "Clients", lambda: pytest.fail("must not contact AWS"))
+    for extra in (["--max-minutes", "400"], ["--observer-mode", "batched-snapshot-v1"]):
+        with pytest.raises(SystemExit):
+            R.main(["--wakeup-check", "--dry-run", *extra])
+
+
+def test_full_study_refuses_an_unaffordable_or_unapproved_lifetime(monkeypatch, tmp_path):
+    monkeypatch.setattr(R.aws, "Clients", lambda: pytest.fail("must not contact AWS"))
+    for extra in (["--max-minutes", "421"], ["--max-minutes", "59"]):
+        with pytest.raises(SystemExit):
+            R.main(["--dry-run", *extra])
+    probe = tmp_path / "probe"; probe.write_text("synthetic")
+    with pytest.raises(ValueError, match="exceed"):
+        R.main(["--yes", "--prior-spend-estimate-usd", "13", "--build-dir", str(tmp_path),
+                "--probe", str(probe), "--handle", "electcal-synthetic-over-budget"])

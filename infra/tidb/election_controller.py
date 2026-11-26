@@ -239,7 +239,9 @@ def main(argv=None):
         nodes.append(Node(row["name"], store_id, peers[store_id]["id"], row["addr"], row["agent_url"], row["region"]))
     tc = TrialConfig(region["id"], region["epoch"]["conf_ver"], region["epoch"]["version"], tuple(nodes),
                      cfg["pd_url"], cfg["gateway_url"], cfg["probe_key"])
-    trial = ElectionTrial(tc, token=cfg["token"], workers=len(nodes))
+    # Older controller configs predate the field; they used the legacy observer.
+    trial = ElectionTrial(tc, token=cfg["token"], workers=len(nodes),
+                          observer_mode=cfg.get("observer_mode", "legacy"))
     pool = concurrent.futures.ThreadPoolExecutor(len(nodes))
     workload = None
     try:

@@ -152,6 +152,7 @@ def audit_cohort(run, rf, meta, cohort):
                        "hibernate_regions": meta["plan"]["hibernate_regions"],
                        "grpc_keepalive_time_s": meta["plan"]["grpc_keepalive_time_s"],
                        "grpc_keepalive_timeout_s": meta["plan"]["grpc_keepalive_timeout_s"],
+                       "observer_mode": meta["plan"].get("observer_mode", "legacy"),
                        "endpoint": "file capture immediately after Leader assignment",
                        "instrumentation_patch_sha256": meta["artifact"]["patch_sha256"]},
         workload={"mode": "active low load", "target_writes_per_s": 10, "client": "direct nonretrying RawPut",

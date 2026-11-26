@@ -1,0 +1,123 @@
+# Batch TiKV election observer RPCs without changing measurement gates
+
+Date: 2026-11-24. Branch: `raft-election-spurious-1x`.
+
+## Authorization and current state
+
+The user selected **Optimize within $100** after the valid 30/RF pilot hit the conservative runtime gate.
+Authorization covers **offline design, implementation and tests first**. **Do not launch another VM/fleet
+until this revised design, lifetime and budget have been reviewed.** All previous study resources are verified
+removed. Preserve the requested 3,000 physical faults/RF; never pool extra Regions from one fault.
+
+Baseline: `electcal-rf357-h0-t1-20261124a`, source `727f1a2`, measured RF7 cycle 6.904022s. Elections themselves
+had median 1.065153s. The excess is observer/preparation/reset work, not a return of the TCP failure-detector wait.
+See `figs-04-tikv-election-calibration.md` Section 12 for the complete audited pilot and cleanup evidence.
+
+### Where the RF7 cycle goes (retained pilot timings)
+
+Per-trial controller diagnostics from the 30/RF pilot, means in seconds:
+
+| RF | Complete cycle | Trial call | Pre-fault waves (health, log, clock, log) | Post-detect log+clock | Outside trial (prepare, 1–1.2s quiet, fences) |
+|---|---:|---:|---:|---:|---:|
+| 3 | 5.996 | 2.988 | 0.702 | 0.174 | 3.008 |
+| 5 | 6.367 | 2.985 | 0.837 | 0.207 | 3.382 |
+| 7 | 6.904 | 3.303 | 1.007 | 0.255 | 3.601 |
+
+Each RF7 observer wave costs roughly 0.25s, set by the slowest (Oregon) voter. Collapsing four pre-fault waves
+to one and two post-detection waves to one is **estimated** to save about 0.87s, giving an RF7 cycle near
+6.0s. This is an estimate from these WAN timings, not a measured result; the fresh pilot decides.
+
+## What changes—and what must not
+
+Only the observer transport/API changes. Keep the same TiKV/PD binaries and tiny Leader source hook, RF/Region
+placements, hibernation=false, 1s nominal election setting, heartbeat200ms, lease900ms, pre-vote, gRPC10s/3s,
+low-load writer, balanced old-leader schedule, 1–1.2s quiet interval, physical packet blackhole, fault lease,
+source-time endpoint, clock/error checks, direct nonretrying write, unconditional heal and post-heal catch-up gate.
+
+### Batched API contract
+
+Add authenticated **GET `/snapshot?offset=N[&limit=...]`**, returning:
+
+```json
+{
+  "health": "the existing state/health object",
+  "clock": "the existing clock_snapshot object",
+  "capture": "the existing fixed-file log cursor chunk"
+}
+```
+
+The three values are obtained in **health -> clock -> source-file read** order. HTTP 200 means the bundle was
+fetched, **not** that the node is healthy. Embedded bad health/clock data must still invalidate the trial.
+Never hold the fault-controller lock across `chronyc` or file I/O; a read must not delay the lease watchdog.
+Reuse `/log` cursor, size, complete-line, UTF-8, byte-limit and error behavior. No arbitrary path/command endpoint,
+no auth change, no changes to fault installation or healing, and no silent fallback to separate RPCs.
+The existing endpoints remain available for legacy reproduction, readiness and post-heal health checks.
+
+### Client sequence
+
+- Keep legacy mode explicitly available. The new mode is opt-in and versioned **`batched-snapshot-v1`**;
+  record it in the public controller/run/profile configuration and fingerprints.
+- **Before fault:** one parallel snapshot per voter replaces the separate health, first log drain, clock,
+  and final log drain waves. Validate every health/clock/cursor/source-identity condition before isolation.
+  The source read is after the clock sample, as required for the final pre-fault baseline. A full buffer may
+  require additional `/log` chunks: never skip records merely to keep the fast path to one request.
+- **After a candidate Leader is observed:** one parallel snapshot per voter replaces the extra source drain
+  and post-clock wave. Ingest all source records and reselect the **first** replacement event across files
+  before computing the endpoint and selecting the winning node's pre/post clock bounds. Do not discard stale
+  or ambiguous records. Keep first-write confirmation through that selected Leader separate from timing.
+- **After heal:** retain the existing independent health check, because health before healing is not proof of
+  restored connectivity or a cleared fault. Keep both catch-up/fence gates and the quiet interval unchanged.
+- Retain full failing clock/health metadata where available and sanitize non-finite clock errors before JSON
+  serialization, including when several parallel nodes return invalid data.
+
+This structurally removes **four serial WAN observer request waves per trial** on the small-chunk path
+(4n fewer GETs for n voters). This is a request-count result, **not a measured runtime speedup**. Source-time
+recovery must remain identical for identical captures even if controller observation becomes faster.
+
+## Offline validation before proposing another paid run
+
+1. Server tests: authentication, fixed-file scope, payload order, old-route compatibility, missing/invalid
+   cursors, bounded reads, partial-line/UTF-8 handling, append races, unhealthy-state visibility and lock release.
+   Use fake/dry-run controllers and loopback HTTP only; never iptables, chronyc, AWS or TiKV processes.
+2. Client parity tests for legacy and batched modes: source timing/uncertainty, ordinary success, clock failure,
+   dead process, missing trace directory, watchdog failure, conflicting captures, stale transitions, late earlier
+   Leader, capture cursor races, timeouts, lost isolate replies, failed write and failed heal. Every applicable
+   failure remains retained and stops the caller; every attempted fault is healed.
+3. Deterministic request-count/virtual-WAN tests may demonstrate the four-wave saving, but label them synthetic;
+   do not report their durations as TiKV recovery measurements or real AWS cycle times.
+4. Test explicit mode validation, metadata/provenance, unchanged legacy behavior, and pure dry-run/no-consent
+   paths. Keep the strict full-study 3,000/RF audit and no-partial-profile-promotion rules.
+5. Re-run the complete election regression set and commit only the relevant implementation/tests/plan.
+
+## Proposed next deployment—not authorized yet
+
+Historical conservative prior-spend reserve is now **$13**, not $9. Keep the total cap **$100**. A proposed
+shorter **400-minute (6h40m) per-instance backstop** yields `13 + 18*0.686*(400/60) + 4 = $99.32` using the
+2026-11-24 official quote, including the unchanged $4 ancillary reserve. Implement minute-granularity lifetime
+selection bounded by the already approved seven-hour maximum, with consistent budget, controller, projection
+and SSH limits. Do not merely lower a bookkeeping reserve or remove the 15% runtime cushion to force a fit.
+
+At 400 minutes, with the last run's 713s setup+pilot age, the gate passes only if the slowest pilot cohort's
+complete cycle is at most **6.480s** (phase cap binds; the lifetime alone would allow 6.534s). The legacy RF7
+cycle of 6.904s fails it; the estimated batched ~6.0s would pass with roughly 0.45s/trial headroom. $100 at a
+$13 prior reserve affords at most 403 minutes, so no larger lifetime is available without a new budget decision.
+
+Proposed fresh full study still has a 30/RF validity/runtime pilot, then exactly 3,000/RF only if the new measured
+complete cycles plus **15%** margin, elapsed startup, and a **15-minute cleanup reserve** fit the shorter
+lifetime and phase cap. Exclude all previous pilots because the observer implementation/profile changes.
+One physical isolation still yields only one designated Region sample toward the target.
+
+Proposed command, **for review only; do not execute without renewed deployment authorization**:
+
+```bash
+/home/ubuntu/.cache/powder/venv/bin/python -u infra/tidb/run_election_calibration.py \
+  --yes --observer-mode batched-snapshot-v1 --max-minutes 400 \
+  --prior-spend-estimate-usd 13 \
+  --build-dir outputs/tidb/election-build-20261118-181136 \
+  --probe /tmp/powder-electionprobe \
+  --handle electcal-rf357-batch-h0-t1-<UTC timestamp>
+```
+
+Keep scoped creation/collection/cleanup and progress supervision. If an affordable projection cannot be
+established, stop with the offline result; no automatic budget increase, shortened quiet interval, skipped
+fence/clock/health gate, correlated five-group counting, or promoted pilot law.

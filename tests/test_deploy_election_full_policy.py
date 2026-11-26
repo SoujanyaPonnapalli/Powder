@@ -87,3 +87,13 @@ def test_full_phase_limits_and_failure_stop_all_selected_cohorts(tmp_path, monke
         assert {row['rf'] for row in rows} == {3, 5, 7}
     with pytest.raises(ValueError):
         R.run_phase(None, tmp_path, 3000, timeout_minutes=391)
+
+
+def test_projection_uses_the_selected_shorter_lifetime():
+    # 400-minute instance backstop, 370-minute phase cap, same 15% cushion.
+    assert R.validate_pilot_projection(pilot(6.0), 720, max_minutes=400) == 6.0 * 2970 + 60
+    with pytest.raises(RuntimeError, match='approved lifetime/phase'):
+        R.validate_pilot_projection(pilot(6.6), 720, max_minutes=400)
+    # The legacy RF7 cycle measured on 2026-11-24 cannot pass the shorter lifetime.
+    with pytest.raises(RuntimeError):
+        R.validate_pilot_projection(pilot(6.904022415866674), 717, max_minutes=400)

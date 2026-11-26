@@ -69,7 +69,11 @@ class ElectionTrial:
 
     def __init__(self, config: TrialConfig, *, token: str, request=http_json,
                  clock=time.monotonic, sleep=time.sleep, poll_s=0.05,
-                 max_clock_error_s=0.0015, max_uncertainty_s=0.005, workers=1):
+                 max_clock_error_s=0.0015, max_uncertainty_s=0.005, workers=1,
+                 observer_mode="legacy"):
+        if observer_mode not in ("legacy", "batched-snapshot-v1"):
+            raise ValueError("unsupported observer mode")
+        self.observer_mode = observer_mode
         self.config, self.token, self.request = config, token, request
         self.clock, self.sleep, self.poll_s = clock, sleep, poll_s
         self.max_clock_error_s, self.max_uncertainty_s = max_clock_error_s, max_uncertainty_s
@@ -101,38 +105,57 @@ class ElectionTrial:
         return self._call("GET" if body is None else "POST", node.agent_url.rstrip("/") + path,
                           body=body, headers={"Authorization": "Bearer " + self.token}, deadline=deadline)
 
+    @staticmethod
+    def _safe_metadata(value):
+        if isinstance(value, float) and not math.isfinite(value):
+            return repr(value)
+        if isinstance(value, dict):
+            return {key: ElectionTrial._safe_metadata(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [ElectionTrial._safe_metadata(item) for item in value]
+        return value
+
+    @staticmethod
+    def _check_health(state):
+        if (not isinstance(state, dict) or state.get("dry_run") is not False
+                or state.get("watchdog_failures") != 0 or state.get("watchdog_error")
+                or state.get("active") is not None
+                or ("process_alive" in state and state["process_alive"] is not True)
+                or ("trace_directory_exists" in state and state["trace_directory_exists"] is not True)):
+            raise _Invalid("unhealthy_agent")
+
     def _health(self, into, deadline=None):
         states = self._map(lambda n: (n, self._agent(n, "/health", deadline=deadline)))
         for node, state in states:
-            into[node.name] = state
-            if (state.get("dry_run") is not False or state.get("watchdog_failures") != 0
-                    or state.get("watchdog_error") or state.get("active") is not None
-                    or ("process_alive" in state and state["process_alive"] is not True)):
-                raise _Invalid("unhealthy_agent")
+            into[node.name] = self._safe_metadata(state)
+        for node, _ in states:
+            self._check_health(into[node.name])
 
-    def poll_captures(self, *, deadline=None):
-        """Drain complete CSV records using byte offsets; return unseen target events."""
-        def read_node(node):
-            offset = self.offsets[node.name]
-            events = []
-            while True:
-                chunk = self._agent(node, f"/log?offset={offset}", deadline=deadline)
-                text, end, size = chunk["text"], chunk["next_offset"], chunk["size"]
-                if (chunk["offset"] != offset or end != offset + len(text.encode("utf-8"))
-                        or size < offset or (end == offset and size > end)):
-                    raise _Invalid("invalid_capture_cursor_or_partial_record")
-                for event in parse_captures(text):
-                    if event.peer_id not in self.nodes:
-                        continue
-                    if event.peer_id != node.peer_id:
-                        raise _Invalid("capture_source_mismatch")
-                    events.append(event)
-                offset = end
-                if end >= size:
-                    return node, offset, events
+    def _read_capture_chunks(self, node, offset, *, first=None, deadline=None):
+        events = []
+        chunk = first if first is not None else self._agent(node, f"/log?offset={offset}", deadline=deadline)
+        while True:
+            if (not isinstance(chunk, dict) or not isinstance(chunk.get("text"), str)
+                    or any(type(chunk.get(key)) is not int for key in ("offset", "next_offset", "size"))):
+                raise _Invalid("invalid_capture_cursor_or_partial_record")
+            text, end, size = chunk["text"], chunk["next_offset"], chunk["size"]
+            if (chunk["offset"] != offset or end != offset + len(text.encode("utf-8"))
+                    or size < offset or (end == offset and size > end)):
+                raise _Invalid("invalid_capture_cursor_or_partial_record")
+            for event in parse_captures(text):
+                if event.peer_id not in self.nodes:
+                    continue
+                if event.peer_id != node.peer_id:
+                    raise _Invalid("capture_source_mismatch")
+                events.append(event)
+            offset = end
+            if end >= size:
+                return node, offset, events
+            chunk = self._agent(node, f"/log?offset={offset}", deadline=deadline)
 
+    def _ingest_capture_reads(self, reads):
         fresh = []
-        for node, offset, events in self._map(read_node):
+        for node, offset, events in reads:
             self.offsets[node.name] = offset
             for event in events:
                 key = (event.peer_id, event.term)
@@ -142,6 +165,34 @@ class ElectionTrial:
                     self.captures[key] = event
                     fresh.append(event)
         return fresh
+
+    def poll_captures(self, *, deadline=None):
+        """Drain complete CSV records using byte offsets; return unseen target events."""
+        return self._ingest_capture_reads(self._map(lambda node:
+            self._read_capture_chunks(node, self.offsets[node.name], deadline=deadline)))
+
+    def snapshot_observation(self, *, deadline, clocks_into, health_into=None):
+        """One health->clock->capture bundle per voter; never silently fall back."""
+        health = {} if health_into is None else health_into
+        def fetch(node):
+            offset = self.offsets[node.name]
+            response = self._agent(node, f"/snapshot?offset={offset}", deadline=deadline)
+            clocks_into[node.name] = self._safe_metadata(response.get("clock"))
+            health[node.name] = self._safe_metadata(response.get("health"))
+            if set(response) != {"health", "clock", "capture"} or not isinstance(response["capture"], dict):
+                raise _Invalid("invalid_observer_snapshot")
+            return self._read_capture_chunks(node, offset, first=response["capture"], deadline=deadline)
+        reads = self._map(fetch)
+        for node in self.config.nodes:
+            if health_into is not None:
+                self._check_health(health[node.name])
+                # Unlike legacy HTTP health, snapshot HTTP200 is not a health verdict.
+                if (health[node.name].get("process_alive") is not True
+                        or health[node.name].get("trace_directory_exists") is not True):
+                    raise _Invalid("unhealthy_agent")
+            self._check_clock(clocks_into[node.name])
+        self._ingest_capture_reads(reads)
+        return clocks_into
 
     def latest_leader(self, *, after_term=0, exclude_peer_id=None):
         """Latest captured term, never an asynchronous log/PD observation time."""
@@ -165,24 +216,26 @@ class ElectionTrial:
             raise _Invalid("ambiguous_leader_term")
         return first
 
+    def _check_clock(self, snap):
+        if not isinstance(snap, dict):
+            raise _Invalid("unsynchronized_clock")
+        error = snap.get("chrony_error_s")
+        if (isinstance(error, bool) or not isinstance(error, (float, int))
+                or not math.isfinite(error) or not 0 <= error <= self.max_clock_error_s
+                or any(type(snap.get(key)) is not int or snap[key] <= 0
+                       for key in ("wall_ns", "mono_before_ns", "mono_after_ns"))
+                or not 0 <= snap["mono_after_ns"] - snap["mono_before_ns"] <= self.max_uncertainty_s * 1e9):
+            raise _Invalid("unsynchronized_clock")
+
     def snapshot_clocks(self, *, deadline=None, into=None):
         """Validate synchronization; optional ``into`` retains even a failing snapshot."""
         snapshots = {} if into is None else into
         def fetch(node):
-            snap = self._agent(node, "/clock", deadline=deadline)
-            error = snap.get("chrony_error_s")
-            if isinstance(error, float) and not math.isfinite(error):
-                snap["chrony_error_s"] = repr(error)  # Sanitize every fetched node before any validation raises.
+            snap = self._safe_metadata(self._agent(node, "/clock", deadline=deadline))
             snapshots[node.name] = snap
-            return node, snap
-        for node, snap in self._map(fetch):
-            error = snap.get("chrony_error_s")
-            if (isinstance(error, bool) or not isinstance(error, (float, int))
-                    or not math.isfinite(error) or not 0 <= error <= self.max_clock_error_s
-                    or any(type(snap.get(key)) is not int or snap[key] <= 0
-                           for key in ("wall_ns", "mono_before_ns", "mono_after_ns"))
-                    or not 0 <= snap["mono_after_ns"] - snap["mono_before_ns"] <= self.max_uncertainty_s * 1e9):
-                raise _Invalid("unsynchronized_clock")
+        self._map(fetch)  # Retain/sanitize every fetched node before validating any.
+        for node in self.config.nodes:
+            self._check_clock(snapshots[node.name])
         return snapshots
 
     def _isolate(self, node, trial_id, record, deadline):
@@ -222,15 +275,19 @@ class ElectionTrial:
                   "version": self.config.version, "pd_url": self.config.pd_url,
                   "old_leader": None, "new_leader": None, "fault": None, "source_event": None,
                   "clocks": {"pre": {}, "post": {}}, "health": {"pre": {}, "post": {}},
-                  "diagnostics": {}}
+                  "diagnostics": {}, "observer_mode": self.observer_mode}
         old = None
         attempted = False
         stage = "preflight"
         try:
-            self._health(record["health"]["pre"], end)
-            self.poll_captures(deadline=end)
-            self.snapshot_clocks(deadline=end, into=record["clocks"]["pre"])
-            self.poll_captures(deadline=end)
+            if self.observer_mode == "batched-snapshot-v1":
+                self.snapshot_observation(deadline=end, clocks_into=record["clocks"]["pre"],
+                                          health_into=record["health"]["pre"])
+            else:
+                self._health(record["health"]["pre"], end)
+                self.poll_captures(deadline=end)
+                self.snapshot_clocks(deadline=end, into=record["clocks"]["pre"])
+                self.poll_captures(deadline=end)
             baseline = self.latest_leader()
             if baseline is None:
                 raise _Invalid("missing_initial_leader_capture")
@@ -248,8 +305,9 @@ class ElectionTrial:
                     # A faster node's read can precede its transition while a
                     # slower node already returns a later transition. Drain once
                     # more before choosing the first event across voter files.
-                    self.poll_captures(deadline=end)
-                    event = self.first_replacement_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
+                    if self.observer_mode == "legacy":
+                        self.poll_captures(deadline=end)
+                        event = self.first_replacement_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
                     break
                 remaining = end - self.clock()
                 if remaining <= 0:
@@ -259,7 +317,15 @@ class ElectionTrial:
             record.update(new_leader=asdict(winner), source_event=event.as_dict())
             record["diagnostics"]["observed_after_fault_request_s"] = self.clock() - fault_requested
             stage = "postclock"
-            self.snapshot_clocks(deadline=end, into=record["clocks"]["post"])
+            if self.observer_mode == "batched-snapshot-v1":
+                self.snapshot_observation(deadline=end, clocks_into=record["clocks"]["post"])
+                event = self.first_replacement_leader(after_term=baseline.term, exclude_peer_id=old.peer_id)
+                if event is None:
+                    raise _Invalid("missing_replacement_capture")
+                winner = self.nodes[event.peer_id]
+                record.update(new_leader=asdict(winner), source_event=event.as_dict())
+            else:
+                self.snapshot_clocks(deadline=end, into=record["clocks"]["post"])
             step = record["clock_step_error_s"] = clock_step_error(event, record["clocks"]["pre"][winner.name])
             if not math.isfinite(step) or step > self.max_clock_error_s:
                 raise _Invalid("winner_clock_step")

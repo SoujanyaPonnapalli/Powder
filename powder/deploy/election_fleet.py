@@ -17,9 +17,12 @@ PLACEMENTS = {3: (1, 1, 1), 5: (2, 2, 1), 7: (3, 2, 2)}
 RATE_USD_PER_H = 0.686
 # Explicit user selection on 2026-11-24: $100 cumulative, 3,000/RF, seven-hour backstop.
 MAX_HOURS = 7
+MAX_MINUTES = MAX_HOURS * 60
 MAX_BUDGET_USD = 100.0
 CLEANUP_RESERVE_S = 15 * 60
-FULL_PHASE_MINUTES = MAX_HOURS * 60 - 30
+PHASE_HEADROOM_MINUTES = 30
+FULL_PHASE_MINUTES = MAX_MINUTES - PHASE_HEADROOM_MINUTES
+OBSERVER_MODES = ("legacy", "batched-snapshot-v1")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -35,28 +38,40 @@ def nodes() -> list[NodePlan]:
     return result
 
 
-def preview(*, wakeup_check: bool = False) -> dict:
+def lifetime_minutes(max_minutes=None, *, wakeup_check: bool = False) -> int:
+    """Instance backstop; never above the user-approved seven hours."""
+    minutes = 60 if wakeup_check else (MAX_MINUTES if max_minutes is None else max_minutes)
+    if type(minutes) is not int or not 60 <= minutes <= MAX_MINUTES or (wakeup_check and max_minutes is not None):
+        raise ValueError(f"instance lifetime must be integer minutes in 60..{MAX_MINUTES}")
+    return minutes
+
+
+def preview(*, wakeup_check: bool = False, max_minutes=None, observer_mode: str = "legacy") -> dict:
+    if observer_mode not in OBSERVER_MODES:
+        raise ValueError("unsupported observer mode")
+    minutes = lifetime_minutes(max_minutes, wakeup_check=wakeup_check)
     plan = [n for n in nodes() if not wakeup_check or n.name.startswith("rf3-")]
     rfs = (3,) if wakeup_check else tuple(PLACEMENTS)
-    hours = 1 if wakeup_check else MAX_HOURS
     return {"regions": list(REGIONS), "type": TYPE, "instances": len(plan), "voters": sum(rfs),
             "controllers": len(rfs), "compute_usd_per_hour_quote": len(plan) * RATE_USD_PER_H,
-            "max_compute_usd": len(plan) * RATE_USD_PER_H * hours, "max_hours": hours,
-            "approved_total_budget_usd": MAX_BUDGET_USD, "timeout_s": 1,
+            "max_compute_usd": len(plan) * RATE_USD_PER_H * minutes / 60, "max_hours": minutes / 60,
+            "max_minutes": minutes, "approved_total_budget_usd": MAX_BUDGET_USD, "timeout_s": 1,
             "trials_per_rf": 6 if wakeup_check else 3000, "pilot_per_rf": 0 if wakeup_check else 30,
             "hibernate_regions": False, "grpc_keepalive_time_s": 10, "grpc_keepalive_timeout_s": 3,
+            "observer_mode": observer_mode,
             "mode": "wakeup_check" if wakeup_check else "full_calibration",
             "cohorts": {str(rf): dict(zip(REGIONS, PLACEMENTS[rf])) for rf in rfs},
-            "cleanup_reserve_s": CLEANUP_RESERVE_S, "full_phase_cap_minutes": FULL_PHASE_MINUTES,
+            "cleanup_reserve_s": CLEANUP_RESERVE_S,
+            "full_phase_cap_minutes": minutes - PHASE_HEADROOM_MINUTES,
             "note": "Cost envelope only; actual execution status is recorded separately. Prior and ancillary charges consume the $100 budget."}
 
 
-def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> dict:
+def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False, max_minutes=None) -> dict:
     import math
     if not math.isfinite(prior_spend_usd) or prior_spend_usd < 0:
         raise ValueError("prior spend estimate must be finite and nonnegative")
     ancillary = 2.0 if wakeup_check else 4.0
-    incremental = preview(wakeup_check=wakeup_check)["max_compute_usd"] + ancillary
+    incremental = preview(wakeup_check=wakeup_check, max_minutes=max_minutes)["max_compute_usd"] + ancillary
     projected = prior_spend_usd + incremental
     if projected > MAX_BUDGET_USD:
         raise ValueError(f"full lifetime plus prior spend and ancillary reserve would exceed the approved ${MAX_BUDGET_USD:g}")
@@ -65,14 +80,14 @@ def budget_envelope(prior_spend_usd: float, *, wakeup_check: bool = False) -> di
             "estimated_total_ceiling_usd": projected, "approved_budget_usd": MAX_BUDGET_USD}
 
 
-def user_data(*, max_hours: int = MAX_HOURS) -> str:
-    if type(max_hours) is not int or not 1 <= max_hours <= MAX_HOURS:
-        raise ValueError(f"instance lifetime must be an integer in 1..{MAX_HOURS} hours")
+def user_data(*, max_minutes: int = MAX_MINUTES) -> str:
+    if type(max_minutes) is not int or not 60 <= max_minutes <= MAX_MINUTES:
+        raise ValueError(f"instance lifetime must be integer minutes in 60..{MAX_MINUTES}")
     base = (ROOT / "infra/tidb/node_bootstrap.sh").read_text()
     # The existing bootstrap is reviewed, fresh-instance-only NVMe setup. Keep
     # this experiment's TTL before any package work and add its own final marker.
     body = base.split("\n", 1)[1]
-    return (f'#!/usr/bin/env bash\nshutdown -h +{max_hours * 60} "election calibration backstop"\n' + body + r'''
+    return (f'#!/usr/bin/env bash\nshutdown -h +{max_minutes} "election calibration backstop"\n' + body + r'''
 # Prefer the local AWS time service; leave the distro file intact.
 printf 'server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4\n' > /etc/chrony/sources.d/powder-election.sources
 chronyc reload sources || systemctl restart chrony
