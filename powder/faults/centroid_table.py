@@ -30,6 +30,11 @@ class CentroidTable:
         self.protocol, self.strategy = protocol, strategy
         self.horizon_s, self.network = horizon_s, network
         self.runs, self.seed = runs, seed
+        # A size-dependent (measured) election law must not reuse scores cached under another law:
+        # keep its entries in a per-law subdirectory (load_cache's sibling glob is not recursive).
+        tag = getattr(protocol, "cache_tag", "")
+        if cache_path and tag:
+            cache_path = Path(cache_path).parent / tag / Path(cache_path).name
         self.cache_path = cache_path
         self.memo: dict[str, float] = load_cache(cache_path) if cache_path else {}
         self.computed = 0

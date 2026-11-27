@@ -1,0 +1,25 @@
+{
+  "kind": "hibernation_off_wakeup_check_not_calibrated_profile",
+  "run": "electcal-hibernate-off-20261121a",
+  "source_commit": "4c01df687b84d66c2bbdebf1e8ffbf36639396bd",
+  "rf": 3,
+  "n": 6,
+  "hibernate_regions": false,
+  "grpc_keepalive_timeout_s": 3,
+  "median_s": 1.4050870265,
+  "mean_s": 1.4521294273333334,
+  "min_s": 1.09228121,
+  "max_s": 1.779617138,
+  "all_recoveries_below_3s": true,
+  "max_uncertainty_s": 0.0018433355,
+  "campaigns_observed_before_3s": 6,
+  "unreachable_observed_before_leader": 0,
+  "baseline": {
+    "run": "electcal-rf357-t1-20261118b",
+    "n": 30,
+    "median_s": 4.724009006499999
+  },
+  "cleanup_verified": true,
+  "write_confirmations": 6,
+  "limitations": "Six-trial mechanism check, not a tail distribution or paired statistical comparison. Earlier phase times are asynchronous log diagnostics; primary duration uses source timestamps."
+}

@@ -1,0 +1,252 @@
+{
+  "region": {
+    "id": 6,
+    "start_key": "",
+    "end_key": "7200000000000000FB",
+    "epoch": {
+      "conf_ver": 13,
+      "version": 5
+    },
+    "peers": [
+      {
+        "role_name": "Voter",
+        "id": 7,
+        "store_id": 1
+      },
+      {
+        "role_name": "Voter",
+        "id": 14,
+        "store_id": 4
+      },
+      {
+        "role_name": "Voter",
+        "id": 19,
+        "store_id": 5
+      },
+      {
+        "role_name": "Voter",
+        "id": 26,
+        "store_id": 24
+      },
+      {
+        "role_name": "Voter",
+        "id": 31,
+        "store_id": 25
+      },
+      {
+        "role_name": "Voter",
+        "id": 37,
+        "store_id": 36
+      },
+      {
+        "role_name": "Voter",
+        "id": 43,
+        "store_id": 42
+      }
+    ],
+    "leader": {
+      "role_name": "Voter",
+      "id": 7,
+      "store_id": 1
+    },
+    "cpu_usage": 0,
+    "written_bytes": 0,
+    "read_bytes": 0,
+    "written_keys": 0,
+    "read_keys": 0,
+    "approximate_size": 1,
+    "approximate_keys": 0
+  },
+  "stores": {
+    "10.0.43.135:20160": {
+      "id": 1,
+      "address": "10.0.43.135:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-1"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v2"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-1c"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.0.43.135:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673697,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673857679059691,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.0.27.46:20160": {
+      "id": 4,
+      "address": "10.0.27.46:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-1"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v1"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-1b"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.0.27.46:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673698,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673858116993871,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.0.1.92:20160": {
+      "id": 5,
+      "address": "10.0.1.92:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-1"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v3"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-1a"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.0.1.92:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673698,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673858591773099,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.1.41.245:20160": {
+      "id": 24,
+      "address": "10.1.41.245:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-2"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v4"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-2c"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.1.41.245:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673747,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673857691742299,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.1.9.12:20160": {
+      "id": 25,
+      "address": "10.1.9.12:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-2"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v5"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-2a"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.1.9.12:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673748,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673858306402303,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.3.25.225:20160": {
+      "id": 36,
+      "address": "10.3.25.225:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-west-2"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v6"
+        },
+        {
+          "key": "zone",
+          "value": "us-west-2b"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.3.25.225:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673764,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673854693374570,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.3.47.49:20160": {
+      "id": 42,
+      "address": "10.3.47.49:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-west-2"
+        },
+        {
+          "key": "host",
+          "value": "rf7-v7"
+        },
+        {
+          "key": "zone",
+          "value": "us-west-2c"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.3.47.49:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673806,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673857219001354,
+      "node_state": 1,
+      "state_name": "Up"
+    }
+  },
+  "bootstrap_regions": 5
+}

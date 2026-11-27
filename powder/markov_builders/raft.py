@@ -86,7 +86,8 @@ def build_raft_model(
     if not isinstance(protocol, RaftLikeProtocol):
         raise TypeError(f"Expected RaftLikeProtocol, got {type(protocol).__name__}")
 
-    mu_election = protocol.election_rate
+    # Measured election laws differ by voter count: select by this RSM's size.
+    mu_election = protocol.election_rate_for(n)
 
     builders = {
         QualityLevel.SIMPLIFIED: _build_simplified,

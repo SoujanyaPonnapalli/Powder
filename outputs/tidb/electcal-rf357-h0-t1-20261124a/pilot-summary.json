@@ -1,0 +1,52 @@
+{
+  "status": "pilot_only_not_promoted",
+  "endpoint": "disconnect_to_leader",
+  "source_commit": "727f1a2cac49a87f528f82a31b09946a7b573297",
+  "samples_per_rf": 30,
+  "hibernate_regions": false,
+  "grpc_keepalive_timeout_s": 3,
+  "full_phase_started": false,
+  "cleanup_verified": true,
+  "cohorts": {
+    "3": {
+      "n": 30,
+      "mean_s": 1.3626400383,
+      "median_s": 1.3468531480000001,
+      "min_s": 0.901025958,
+      "max_s": 1.915735191,
+      "max_uncertainty_s": 0.0018720835,
+      "mean_cycle_s": 5.995794502366656,
+      "all_writes_and_resets_confirmed": true
+    },
+    "5": {
+      "n": 30,
+      "mean_s": 1.1291444880000001,
+      "median_s": 1.1133330730000002,
+      "min_s": 0.904657034,
+      "max_s": 1.461039116,
+      "max_uncertainty_s": 0.0020160729999999997,
+      "mean_cycle_s": 6.36727241886667,
+      "all_writes_and_resets_confirmed": true
+    },
+    "7": {
+      "n": 30,
+      "mean_s": 1.1147437887666667,
+      "median_s": 1.0651532255,
+      "min_s": 0.966970205,
+      "max_s": 1.418658427,
+      "max_uncertainty_s": 0.0021544135,
+      "mean_cycle_s": 6.904022415866674,
+      "all_writes_and_resets_confirmed": true
+    }
+  },
+  "projection": {
+    "slowest_rf": 7,
+    "remaining_2970_plus_60s_h": 5.712485159756672,
+    "remaining_with_15pct_margin_h": 6.569357933720172,
+    "full_phase_cap_h": 6.5,
+    "phase_excess_s": 249.6885613926206,
+    "global_hours_lower_bound_including_setup_margin_cleanup": 7.01832525720545,
+    "global_cap_h": 7
+  },
+  "note": "All 90 pilot observations audited; no 3000-per-RF law, fitted tail, or simulator default promoted."
+}

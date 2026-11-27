@@ -1,0 +1,19 @@
+{
+  "checked_at": "2026-11-24T21:47:49.361062+00:00",
+  "type": "i4i.2xlarge",
+  "source": "AWS Price List GetProducts",
+  "filters": {
+    "instanceType": "i4i.2xlarge",
+    "operatingSystem": "Linux",
+    "tenancy": "Shared",
+    "preInstalledSw": "NA",
+    "capacitystatus": "Used"
+  },
+  "regions": {
+    "us-east-1": 0.686,
+    "us-east-2": 0.686,
+    "us-west-2": 0.686
+  },
+  "unit": "USD per instance-hour",
+  "note": "Official on-demand compute quotes only; EBS, IPv4 and transfer are additional."
+}

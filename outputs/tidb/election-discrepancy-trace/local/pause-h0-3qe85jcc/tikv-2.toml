@@ -1,0 +1,16 @@
+memory-usage-limit="1GB"
+# Pinned active low-load calibration; all other consensus/storage settings remain stock.
+[server]
+labels = { region = "us-west-2", zone = "synthetic-local-az2", host = "rf3-v3" }
+[raftstore]
+raft-base-tick-interval = "100ms"
+raft-heartbeat-ticks = 2
+raft-election-timeout-ticks = 10
+raft-min-election-timeout-ticks = 10
+raft-max-election-timeout-ticks = 20
+raft-store-max-leader-lease = "900ms"
+prevote = true
+
+hibernate-regions=false
+[storage.block-cache]
+capacity="128MB"

@@ -1,0 +1,35 @@
+[
+  {
+    "rf": 3,
+    "nodes": [
+      {
+        "name": "rf3-v1",
+        "addr": "10.0.19.182:20160",
+        "agent_url": "http://10.0.19.182:8766",
+        "region": "us-east-1",
+        "az": "us-east-1b",
+        "az_id": "use1-az1",
+        "pid": 2364
+      },
+      {
+        "name": "rf3-v2",
+        "addr": "10.1.6.47:20160",
+        "agent_url": "http://10.1.6.47:8766",
+        "region": "us-east-2",
+        "az": "us-east-2a",
+        "az_id": "use2-az1",
+        "pid": 2365
+      },
+      {
+        "name": "rf3-v3",
+        "addr": "10.3.12.28:20160",
+        "agent_url": "http://10.3.12.28:8766",
+        "region": "us-west-2",
+        "az": "us-west-2a",
+        "az_id": "usw2-az2",
+        "pid": 2370
+      }
+    ],
+    "controller": "rf3-ctl"
+  }
+]

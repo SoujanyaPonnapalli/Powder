@@ -26,6 +26,11 @@ success/error classification, not-leader hints, invocation wall timestamps and a
 HTTP 200 means an attempt completed: callers **must inspect `ok`**. A deadline/transport error does not prove
 the write was never committed.
 
+`POST /inspect` accepts `{ "addr": "10.0.0.10:20160", "region_id": 1, "timeout_ms": 500 }` and uses the
+read-only TiKV Debug `RegionInfo` RPC. It reports term, last/applied/commit indices and peer state. The controller
+pauses writes, commits a fence and checks every voter's applied index before another trial; a connected socket
+or stale PD map is not sufficient proof of catch-up. This endpoint does not report the leader-election time.
+
 An acknowledged write is a useful **write-recovery diagnostic**, not an exact internal election timestamp.
 Client/transport latency, timeout policy and probe cadence must be reported separately. The listener is
 loopback-only and upstream addresses must be explicitly allowlisted; do not expose it as an unauthenticated

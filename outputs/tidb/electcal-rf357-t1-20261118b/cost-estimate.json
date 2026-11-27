@@ -1,0 +1,170 @@
+{
+  "kind": "pilot_compute_estimate_not_receipt",
+  "instances": [
+    {
+      "Id": "i-0c88ef527cd827269",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:08:14+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 978.0,
+      "compute_estimate_usd": 0.18636333333333335
+    },
+    {
+      "Id": "i-014af10e0d61d3faa",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:36+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 776.0,
+      "compute_estimate_usd": 0.14787111111111112
+    },
+    {
+      "Id": "i-00c0cb9ecdf89a936",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:24+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 788.0,
+      "compute_estimate_usd": 0.15015777777777778
+    },
+    {
+      "Id": "i-0c59eb5662d7c1b84",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:35+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 777.0,
+      "compute_estimate_usd": 0.14806166666666667
+    },
+    {
+      "Id": "i-00f04d1615a31af27",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:26+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 786.0,
+      "compute_estimate_usd": 0.14977666666666667
+    },
+    {
+      "Id": "i-0eaf0bec082bd5f56",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:33+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 779.0,
+      "compute_estimate_usd": 0.14844277777777778
+    },
+    {
+      "Id": "i-01401a93d59788bfd",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:25+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 787.0,
+      "compute_estimate_usd": 0.14996722222222225
+    },
+    {
+      "Id": "i-0329e263bea8208c6",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:32+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 780.0,
+      "compute_estimate_usd": 0.14863333333333334
+    },
+    {
+      "Id": "i-0e3ffba168a4e0642",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:08:13+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:32 GMT)",
+      "region": "us-east-1",
+      "runtime_estimate_s": 979.0,
+      "compute_estimate_usd": 0.1865538888888889
+    },
+    {
+      "Id": "i-06532cec142d6d3cb",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:39+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:33 GMT)",
+      "region": "us-east-2",
+      "runtime_estimate_s": 774.0,
+      "compute_estimate_usd": 0.14749
+    },
+    {
+      "Id": "i-01a10c3e12c0f331f",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:29+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:33 GMT)",
+      "region": "us-east-2",
+      "runtime_estimate_s": 784.0,
+      "compute_estimate_usd": 0.14939555555555556
+    },
+    {
+      "Id": "i-0d29ea7180e94a4ae",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:08:16+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:33 GMT)",
+      "region": "us-east-2",
+      "runtime_estimate_s": 977.0,
+      "compute_estimate_usd": 0.1861727777777778
+    },
+    {
+      "Id": "i-0bd992755d7b04da0",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:28+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:33 GMT)",
+      "region": "us-east-2",
+      "runtime_estimate_s": 785.0,
+      "compute_estimate_usd": 0.14958611111111111
+    },
+    {
+      "Id": "i-0b24e1e904e02a28d",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:37+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:33 GMT)",
+      "region": "us-east-2",
+      "runtime_estimate_s": 776.0,
+      "compute_estimate_usd": 0.14787111111111112
+    },
+    {
+      "Id": "i-0bbe46497c327602b",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:41+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:34 GMT)",
+      "region": "us-west-2",
+      "runtime_estimate_s": 773.0,
+      "compute_estimate_usd": 0.14729944444444446
+    },
+    {
+      "Id": "i-0ca1e55cb1b90f0f1",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:30+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:34 GMT)",
+      "region": "us-west-2",
+      "runtime_estimate_s": 784.0,
+      "compute_estimate_usd": 0.14939555555555556
+    },
+    {
+      "Id": "i-080ad6bd7147e889d",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:11:40+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:34 GMT)",
+      "region": "us-west-2",
+      "runtime_estimate_s": 774.0,
+      "compute_estimate_usd": 0.14749
+    },
+    {
+      "Id": "i-06f24577f44532c4b",
+      "State": "terminated",
+      "Launch": "2026-11-18T22:08:17+00:00",
+      "Transition": "User initiated (2026-11-18 22:24:34 GMT)",
+      "region": "us-west-2",
+      "runtime_estimate_s": 977.0,
+      "compute_estimate_usd": 0.1861727777777778
+    }
+  ],
+  "compute_estimate_usd": 2.8267011111111113,
+  "samples": 90,
+  "note": "All instances terminated; ancillary charges additional."
+}

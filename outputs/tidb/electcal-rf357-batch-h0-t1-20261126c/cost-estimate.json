@@ -1,0 +1,7 @@
+{
+  "rate_usd_per_instance_h_quote": 0.686,
+  "recorded_instances": 18,
+  "provisioning_through_cleanup_h": 5.131944444444445,
+  "compute_estimate_usd": 63.36925000000001,
+  "note": "Conservative estimate charging every recorded VM from run creation through cleanup; not a bill; ancillary charges extra."
+}

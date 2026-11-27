@@ -18,6 +18,8 @@ REGION=${POWDER_CPU_REGION:-us-west-2}
 TYPE=${POWDER_CPU_TYPE:-c7i.8xlarge}
 HANDLE=${POWDER_CPU_HANDLE:-cpu-mc}
 MAX_MIN=${POWDER_CPU_MAX_MIN:-120}
+DISK_GB=${POWDER_CPU_DISK_GB:-40}
+[[ $DISK_GB =~ ^[1-9][0-9]*$ && $DISK_GB -ge 8 && $DISK_GB -le 1000 ]] || { printf 'invalid CPU root disk size\n' >&2; exit 2; }
 STATE=${POWDER_CPU_STATE:-$HOME/.cache/powder/$HANDLE.env}
 KEY=$HOME/.ssh/powder-$HANDLE
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -77,7 +79,7 @@ up() {
       --subnet-id "$SUBNET" --security-group-ids "$SG" --user-data "$ud" \
       --instance-initiated-shutdown-behavior terminate \
       --metadata-options HttpTokens=required,HttpEndpoint=enabled \
-      --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=40,VolumeType=gp3,DeleteOnTermination=true}' \
+      --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=$DISK_GB,VolumeType=gp3,DeleteOnTermination=true}" \
       --tag-specifications "$(tags instance)" "$(tags volume)" "$(tags network-interface)" --query 'Instances[0].InstanceId' --output text)
   save INSTANCE "$INSTANCE"
   ec2 wait instance-running --instance-ids "$INSTANCE"

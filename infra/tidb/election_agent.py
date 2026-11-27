@@ -35,6 +35,11 @@ class FaultController:
         if type(self.dry_run) is not bool:
             raise ValueError("dry_run must be a JSON boolean")
         self.log_file = Path(config["log_file"])
+        self.process_pid = config.get("process_pid")
+        self.process_start_ticks = config.get("process_start_ticks")
+        if self.process_pid is not None and (type(self.process_pid) is not int or self.process_pid <= 0
+                or type(self.process_start_ticks) is not int or self.process_start_ticks <= 0):
+            raise ValueError("watched process requires a positive PID and start tick")
         self.audit = Path(config["audit_file"])
         self.audit.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -118,8 +123,18 @@ class FaultController:
 
     def state(self):
         with self.lock:
+            alive = None
+            if self.process_pid is not None:
+                try:
+                    stat = Path(f"/proc/{self.process_pid}/stat").read_text()
+                    fields = stat.rsplit(")", 1)[1].split()
+                    start = int(fields[19])
+                    alive = start == self.process_start_ticks and fields[0] not in ("Z", "X")
+                except (OSError, ValueError, IndexError):
+                    alive = False
             return {"active": self.active, "last": self.last, "dry_run": self.dry_run, "chain": self.chain,
-                    "watchdog_error": self.watchdog_error, "watchdog_failures": self.watchdog_failures}
+                    "watchdog_error": self.watchdog_error, "watchdog_failures": self.watchdog_failures,
+                    "process_alive": alive, "trace_directory_exists": self.log_file.parent.is_dir()}
 
     def close(self):
         self.heal(reason="agent_shutdown")
@@ -156,6 +171,27 @@ def clock_snapshot(run=subprocess.run):
             "chrony_error_s": chrony_error(tracking), "chrony_tracking": tracking}
 
 
+def _read_log_chunk(log_file, query):
+    """Read complete UTF-8 lines from the configured file using byte cursors."""
+    q = parse_qs(query)
+    size = log_file.stat().st_size if log_file.exists() else 0
+    offset = size if q.get("offset") == ["end"] else int(q.get("offset", ["0"])[0])
+    if not 0 <= offset <= size:
+        raise ValueError("invalid log offset or log rotated")
+    limit = min(262144, max(1, int(q.get("limit", ["262144"])[0])))
+    data = b""
+    if log_file.exists():
+        with log_file.open("rb") as f:
+            f.seek(offset)
+            data = f.read(limit)
+    # Never split a log line or UTF-8 sequence between requests. Keep the size
+    # sampled before reading: an append may legitimately make next_offset larger.
+    cut = data.rfind(b"\n") + 1
+    data = data[:cut]
+    return {"offset": offset, "next_offset": offset + len(data), "size": size,
+            "text": data.decode("utf-8", errors="strict")}
+
+
 def make_handler(controller, token):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -183,25 +219,29 @@ def make_handler(controller, token):
                 return self.reply(200, clock_snapshot())
             if parsed.path in ("/health", "/state"):
                 state = controller.state()
-                return self.reply(503 if parsed.path == "/health" and state["watchdog_failures"] else 200, state)
+                failed = (state["watchdog_failures"] or state["process_alive"] is False
+                          or not state["trace_directory_exists"])
+                return self.reply(503 if parsed.path == "/health" and failed else 200, state)
+            if parsed.path == "/snapshot":
+                stage = "health"
+                try:
+                    health = controller.state()
+                    # state() owns/releases its lock. Neither chronyc nor the
+                    # log read may block the fault watchdog from healing.
+                    stage = "clock"
+                    clock = clock_snapshot()
+                    stage = "capture"
+                    capture = _read_log_chunk(controller.log_file, parsed.query)
+                except Exception as e:
+                    code = 409 if stage == "capture" and isinstance(e, (ValueError, OSError)) else 500
+                    # Do not expose exception text: it can contain query values,
+                    # paths, or credentials, and need not have bounded length.
+                    return self.reply(code, {"error": "snapshot fetch failed", "stage": stage})
+                # Success means fetched, not healthy; clients validate health.
+                return self.reply(200, {"health": health, "clock": clock, "capture": capture})
             if parsed.path == "/log":
                 try:
-                    q = parse_qs(parsed.query)
-                    size = controller.log_file.stat().st_size if controller.log_file.exists() else 0
-                    offset = size if q.get("offset") == ["end"] else int(q.get("offset", ["0"])[0])
-                    if not 0 <= offset <= size:
-                        raise ValueError("invalid log offset or log rotated")
-                    limit = min(262144, max(1, int(q.get("limit", ["262144"])[0])))
-                    data = b""
-                    if controller.log_file.exists():
-                        with controller.log_file.open("rb") as f:
-                            f.seek(offset)
-                            data = f.read(limit)
-                    # Never split a log line or UTF-8 sequence between requests.
-                    cut = data.rfind(b"\n") + 1
-                    data = data[:cut]
-                    return self.reply(200, {"offset": offset, "next_offset": offset + len(data), "size": size,
-                                            "text": data.decode("utf-8", errors="strict")})
+                    return self.reply(200, _read_log_chunk(controller.log_file, parsed.query))
                 except (ValueError, OSError) as e:
                     return self.reply(409, {"error": str(e)})
             return self.reply(404, {"error": "unknown endpoint"})

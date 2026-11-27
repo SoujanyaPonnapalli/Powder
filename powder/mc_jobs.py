@@ -33,6 +33,7 @@ from .simulation.distributions import (
 )
 from .simulation.network import NetworkConfig
 from .simulation.node import NodeConfig
+from .simulation.election_times import ElectionTimesByRSMSize
 from .simulation.protocol import LeaderlessProtocol, Protocol, RaftLikeProtocol
 from .simulation.strategy import (
     AdaptiveReplacementStrategy,
@@ -206,12 +207,20 @@ def node_config_spec(config: NodeConfig) -> dict[str, Any]:
     return spec
 
 
-def protocol_spec(protocol: Protocol) -> dict[str, Any]:
-    """Convert a `Protocol` into its JSON form."""
+def protocol_spec(protocol: Protocol, rsm_size: int | None = None) -> dict[str, Any]:
+    """Convert a `Protocol` into its JSON form.
+
+    ``rsm_size`` selects a size-dependent election law (``ElectionTimesByRSMSize``); the Rust
+    engine receives the one distribution for this RSM.
+    """
     if isinstance(protocol, RaftLikeProtocol):
+        if isinstance(protocol.election_time_dist, ElectionTimesByRSMSize) and rsm_size is None:
+            raise ValueError("a size-dependent election law needs the RSM size to serialize")
+        election = (protocol.election_time_dist_for(rsm_size) if rsm_size is not None
+                    else protocol.election_time_dist)
         return {
             "type": "raft",
-            "election_time_dist": distribution_spec(protocol.election_time_dist),
+            "election_time_dist": distribution_spec(election),
             "commit_rate": protocol.commit_rate,
             "snapshot_interval": protocol.snapshot_interval,
             "log_retention_ops": protocol.log_retention_ops,
@@ -377,7 +386,7 @@ def build_job(
             "current_time": cluster.current_time,
             "commit_index": cluster.commit_index,
         },
-        "protocol": protocol_spec(protocol),
+        "protocol": protocol_spec(protocol, cluster.target_cluster_size or len(cluster.nodes)),
         "strategy": strategy_spec(strategy, config_names),
         "run": {
             "max_time": max_time,

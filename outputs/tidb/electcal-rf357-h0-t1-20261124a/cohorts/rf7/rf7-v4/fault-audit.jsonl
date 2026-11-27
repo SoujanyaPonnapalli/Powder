@@ -1,0 +1,11 @@
+{"chain": "PWE_1728bcb72ee9ff68", "dry_run": false, "event": "initialized", "wall_ns": 1795558340473357101}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 303080748971, "mono_after_ns": 288082713828, "mono_before_ns": 288080748971, "trial_id": "rf7-00003", "wall_after_ns": 1795558475122283424, "wall_before_ns": 1795558475120317283}
+{"dry_run": false, "event": "healed", "mono_ns": 290132226814, "reason": "controller", "trial_id": "rf7-00003", "wall_ns": 1795558477171795433}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 359981961359, "mono_after_ns": 344983403127, "mono_before_ns": 344981961359, "trial_id": "rf7-00011", "wall_after_ns": 1795558532022972728, "wall_before_ns": 1795558532021529781}
+{"dry_run": false, "event": "healed", "mono_ns": 346995183374, "reason": "controller", "trial_id": "rf7-00011", "wall_ns": 1795558534034752153}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 401208280866, "mono_after_ns": 386209732823, "mono_before_ns": 386208280866, "trial_id": "rf7-00017", "wall_after_ns": 1795558573249302357, "wall_before_ns": 1795558573247848934}
+{"dry_run": false, "event": "healed", "mono_ns": 388434201098, "reason": "controller", "trial_id": "rf7-00017", "wall_ns": 1795558575473769929}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 429486735806, "mono_after_ns": 414488196840, "mono_before_ns": 414486735806, "trial_id": "rf7-00021", "wall_after_ns": 1795558601527766397, "wall_before_ns": 1795558601526304340}
+{"dry_run": false, "event": "healed", "mono_ns": 416587211628, "reason": "controller", "trial_id": "rf7-00021", "wall_ns": 1795558603626780453}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 476527150491, "mono_after_ns": 461528589697, "mono_before_ns": 461527150491, "trial_id": "rf7-00028", "wall_after_ns": 1795558648568159173, "wall_before_ns": 1795558648566718915}
+{"dry_run": false, "event": "healed", "mono_ns": 463855226367, "reason": "controller", "trial_id": "rf7-00028", "wall_ns": 1795558650894795112}

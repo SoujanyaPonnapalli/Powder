@@ -1,0 +1,129 @@
+{
+  "handle": "electcal-rf357-batch-h0-t1-20261126c",
+  "checked_at": "2026-11-26T11:17:28+00:00",
+  "verified": true,
+  "instances": [
+    {
+      "name": "rf7-v2",
+      "region": "us-east-1",
+      "instance_id": "i-0d7a6ea85f77fd016",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-v2",
+      "region": "us-east-1",
+      "instance_id": "i-096c337a77f9467cb",
+      "state": "terminated"
+    },
+    {
+      "name": "rf3-v1",
+      "region": "us-east-1",
+      "instance_id": "i-0992ddf69c1099b94",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-ctl",
+      "region": "us-east-1",
+      "instance_id": "i-05f9b3a12889b78a0",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-ctl",
+      "region": "us-east-1",
+      "instance_id": "i-0c0112b1334fb9042",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v3",
+      "region": "us-east-1",
+      "instance_id": "i-00b79980371096ec9",
+      "state": "terminated"
+    },
+    {
+      "name": "rf3-ctl",
+      "region": "us-east-1",
+      "instance_id": "i-076b4cdc3c71bbf09",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-v1",
+      "region": "us-east-1",
+      "instance_id": "i-024c7488e8bfa209d",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v1",
+      "region": "us-east-1",
+      "instance_id": "i-0390388357aaf5834",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-v3",
+      "region": "us-east-2",
+      "instance_id": "i-0ce9b20f503fa76a7",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-v4",
+      "region": "us-east-2",
+      "instance_id": "i-0aa17a05b3604152d",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v5",
+      "region": "us-east-2",
+      "instance_id": "i-0f316af52a290b798",
+      "state": "terminated"
+    },
+    {
+      "name": "rf3-v2",
+      "region": "us-east-2",
+      "instance_id": "i-0d7c39badd797a8da",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v4",
+      "region": "us-east-2",
+      "instance_id": "i-02bf18502ff3e0687",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v7",
+      "region": "us-west-2",
+      "instance_id": "i-0adbcaddb47b93c39",
+      "state": "terminated"
+    },
+    {
+      "name": "rf3-v3",
+      "region": "us-west-2",
+      "instance_id": "i-0a15cacdac9f07ed2",
+      "state": "terminated"
+    },
+    {
+      "name": "rf7-v6",
+      "region": "us-west-2",
+      "instance_id": "i-053dbfab34f19becc",
+      "state": "terminated"
+    },
+    {
+      "name": "rf5-v5",
+      "region": "us-west-2",
+      "instance_id": "i-05dbfebdd65d9a045",
+      "state": "terminated"
+    }
+  ],
+  "remaining_enis_volumes": {
+    "us-east-1": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-east-2": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-west-2": {
+      "enis": [],
+      "volumes": []
+    }
+  }
+}

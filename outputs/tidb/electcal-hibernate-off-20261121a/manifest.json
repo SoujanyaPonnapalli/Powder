@@ -1,0 +1,140 @@
+{
+  "plan": {
+    "regions": [
+      "us-east-1",
+      "us-east-2",
+      "us-west-2"
+    ],
+    "type": "i4i.2xlarge",
+    "instances": 4,
+    "voters": 3,
+    "controllers": 1,
+    "compute_usd_per_hour_quote": 2.744,
+    "max_compute_usd": 2.744,
+    "max_hours": 1,
+    "approved_total_budget_usd": 60.0,
+    "timeout_s": 1,
+    "trials_per_rf": 6,
+    "pilot_per_rf": 0,
+    "hibernate_regions": false,
+    "grpc_keepalive_time_s": 10,
+    "grpc_keepalive_timeout_s": 3,
+    "mode": "wakeup_check",
+    "cohorts": {
+      "3": {
+        "us-east-1": 1,
+        "us-east-2": 1,
+        "us-west-2": 1
+      }
+    },
+    "note": "No deployment performed. Builder cost and ancillary charges also consume the $60 budget."
+  },
+  "artifact": {
+    "tikv_revision": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+    "raft_revision": "ad13f3d90780f53aea2488c6a4b76c0d334bf136",
+    "instrumentation": "one post-Leader-assignment file-capture call; no logger/consensus changes",
+    "patch_sha256": "80cdf9d0c51773411894fc2f97657fd21a230567cbc1d890bf04e9b8e727162c",
+    "cargo_before_sha256": "a5d1e07bfd095009b75afc90f0723f1d5abe810754d59e5c854ac76059c308db",
+    "cargo_after_sha256": "eae56e904de8c6e5844aa69a35d208717406ead377f7f4e32a1087e189945e6a",
+    "lock_before_sha256": "0b5fb8798414c37850a5b0e23c991449936afefbda4b9db464f83dbe7e2268ad",
+    "lock_after_sha256": "6ff1c6d2f72e62f58c972ca02ed9ced837da19a22a4d6dbca1a18e2ac5024c99",
+    "trace_format": "peer_id,term,wall_ns,mono_before_ns,mono_after_ns",
+    "trace_directory_env": "POWDER_ELECTION_TRACE_DIR",
+    "trace_files": "leader-<pid>.csv",
+    "binary_sha256": "76c7ac4516bc4e2d66c7ed490895bed2251259f41d8a606066761e97487a61b9",
+    "build_dir": "/home/ubuntu/Powder/outputs/tidb/election-build-20261118-181136"
+  },
+  "created_at": "2026-11-21T01:28:05+00:00",
+  "status": "wakeup_check_completed",
+  "source_commit": "4c01df687b84d66c2bbdebf1e8ffbf36639396bd",
+  "source_hashes": {
+    "infra/tidb/election_controller.py": "274cefd52bf7ada388ea62943077ae3f77be22554d98c386df1301cd7dfa5b5d",
+    "powder/__init__.py": "d22cba0b739f0a29b82b6f014e9c84879c677a4a38c9fe4ef795b0154f50822e",
+    "powder/deploy/__init__.py": "8f41fe4e866e7d1c26f1dce11bc9a0adae9306275d9ae075a793222810a9cccc",
+    "powder/deploy/election_timing.py": "523271b601c9900f8d61153c0add4885d86c53f841fdc6a887078564aa7c7505",
+    "powder/deploy/election_trial.py": "eeecfa5ea920929ae6f73f4396888e5dd40ffecbcc6035cab3c534be07e25a5b",
+    "infra/tidb/election_agent.py": "0a810a533f0638364981126cd2bff1873ca4429f2d64426790288ce218f13ef3",
+    "infra/tidb/run_election_calibration.py": "d19057524931847ed689768c207bb012663ebef391bcbd4e922f4036d01fece3",
+    "powder/deploy/election_fleet.py": "696a6e69d6153cd2cdeb0fab1e263ca198df9f616edc0299ffbf4ce2a00e0c06",
+    "infra/tidb/electionprobe/gateway.go": "e99585aed4dd94d77a266c788003c66571302ea5043f15c20cd4daf3da0f4047",
+    "infra/tidb/electionprobe/inspect.go": "1fabe743c60863b7fad9a2e75014a1b334e4dc7fe2e008f4e61da0e396416838",
+    "infra/tidb/electionprobe/main.go": "7b867364fd9854d8523c07e60fc525b664df3767ce626f3f4d2f074509e3d5f7",
+    "infra/tidb/electionprobe/go.mod": "9a340581d5aebe0d8d9d6fed20a14a7ed848f02a61b21ac9235b9f960dd4478e",
+    "infra/tidb/electionprobe/go.sum": "b0b2c3d95833cd318362d14d20b55e21d0abbac44535611eede11c63c49dd5fa"
+  },
+  "budget_envelope": {
+    "prior_spend_estimate_usd": 8.0,
+    "ancillary_reserve_usd": 2.0,
+    "incremental_allowance_usd": 4.744,
+    "estimated_total_ceiling_usd": 12.744,
+    "approved_budget_usd": 60.0
+  },
+  "probe_sha256": "00e070e517e3955b6bf2b87de641a244482cff16c5761567b860d207f5896bc9",
+  "management_pd_per_cohort": 1,
+  "management_pd_colocated_with_controller": true,
+  "effective_configs": {
+    "rf3-v1": {
+      "raftstore": {
+        "hibernate-regions": false,
+        "raft-base-tick-interval": "100ms",
+        "raft-heartbeat-ticks": 2,
+        "raft-election-timeout-ticks": 10,
+        "raft-min-election-timeout-ticks": 10,
+        "raft-max-election-timeout-ticks": 20,
+        "raft-store-max-leader-lease": "900ms",
+        "prevote": true
+      },
+      "server": {
+        "grpc-keepalive-time": "10s",
+        "grpc-keepalive-timeout": "3s"
+      },
+      "response_sha256": "8dc9bef8d703755eb4841c979555976abaf9b33000fee3f0eb40082d899685b9"
+    },
+    "rf3-v2": {
+      "raftstore": {
+        "hibernate-regions": false,
+        "raft-base-tick-interval": "100ms",
+        "raft-heartbeat-ticks": 2,
+        "raft-election-timeout-ticks": 10,
+        "raft-min-election-timeout-ticks": 10,
+        "raft-max-election-timeout-ticks": 20,
+        "raft-store-max-leader-lease": "900ms",
+        "prevote": true
+      },
+      "server": {
+        "grpc-keepalive-time": "10s",
+        "grpc-keepalive-timeout": "3s"
+      },
+      "response_sha256": "6cdd4f88e757da06fe04258869d373072783bf8531e4210b6984300d14fd29dc"
+    },
+    "rf3-v3": {
+      "raftstore": {
+        "hibernate-regions": false,
+        "raft-base-tick-interval": "100ms",
+        "raft-heartbeat-ticks": 2,
+        "raft-election-timeout-ticks": 10,
+        "raft-min-election-timeout-ticks": 10,
+        "raft-max-election-timeout-ticks": 20,
+        "raft-store-max-leader-lease": "900ms",
+        "prevote": true
+      },
+      "server": {
+        "grpc-keepalive-time": "10s",
+        "grpc-keepalive-timeout": "3s"
+      },
+      "response_sha256": "c05434dc12b71bb3cf95f5ab2e7e580f23cec76a38ea2bdc48a15358d8d2a812"
+    }
+  },
+  "check": [
+    {
+      "rf": 3,
+      "completed": 6,
+      "target": 6,
+      "last_election_s": 1.288348308,
+      "wall_ns": 1795224825687744298,
+      "mean_cycle_s": 5.967218014166666
+    }
+  ],
+  "finished_at": "2026-11-21T01:35:31+00:00",
+  "cleanup_verified": true
+}

@@ -1,0 +1,857 @@
+{"chain": "PWE_1e1342fd46990a6a", "dry_run": false, "event": "initialized", "wall_ns": 1795673820368892820}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 312980940925, "mono_after_ns": 297982981678, "mono_before_ns": 297980940925, "trial_id": "rf7-00006", "wall_after_ns": 1795673901019638321, "wall_before_ns": 1795673901017595936}
+{"dry_run": false, "event": "healed", "mono_ns": 299891207120, "reason": "controller", "trial_id": "rf7-00006", "wall_ns": 1795673902927862952}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 318968831800, "mono_after_ns": 303970239157, "mono_before_ns": 303968831800, "trial_id": "rf7-00007", "wall_after_ns": 1795673907006895641, "wall_before_ns": 1795673907005487287}
+{"dry_run": false, "event": "healed", "mono_ns": 305865260785, "reason": "controller", "trial_id": "rf7-00007", "wall_ns": 1795673908901916520}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 394985307153, "mono_after_ns": 379986772389, "mono_before_ns": 379985307153, "trial_id": "rf7-00020", "wall_after_ns": 1795673983023428942, "wall_before_ns": 1795673983021962438}
+{"dry_run": false, "event": "healed", "mono_ns": 381617233445, "reason": "controller", "trial_id": "rf7-00020", "wall_ns": 1795673984653889281}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 435836313075, "mono_after_ns": 420837773763, "mono_before_ns": 420836313075, "trial_id": "rf7-00027", "wall_after_ns": 1795674023874430228, "wall_before_ns": 1795674023872968568}
+{"dry_run": false, "event": "healed", "mono_ns": 422805295694, "reason": "controller", "trial_id": "rf7-00027", "wall_ns": 1795674025841951407}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 474905240950, "mono_after_ns": 459906707884, "mono_before_ns": 459905240950, "trial_id": "rf7-00033", "wall_after_ns": 1795674062943364400, "wall_before_ns": 1795674062941896396}
+{"dry_run": false, "event": "healed", "mono_ns": 461555230101, "reason": "controller", "trial_id": "rf7-00033", "wall_ns": 1795674064591885993}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 492875072759, "mono_after_ns": 477876581742, "mono_before_ns": 477875072759, "trial_id": "rf7-00036", "wall_after_ns": 1795674080913238748, "wall_before_ns": 1795674080911727695}
+{"dry_run": false, "event": "healed", "mono_ns": 479537256424, "reason": "controller", "trial_id": "rf7-00036", "wall_ns": 1795674082573912265}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 551566899319, "mono_after_ns": 536568414393, "mono_before_ns": 536566899319, "trial_id": "rf7-00046", "wall_after_ns": 1795674139605071045, "wall_before_ns": 1795674139603554776}
+{"dry_run": false, "event": "healed", "mono_ns": 539842221515, "reason": "controller", "trial_id": "rf7-00046", "wall_ns": 1795674142878877361}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 588392187225, "mono_after_ns": 573393638160, "mono_before_ns": 573392187225, "trial_id": "rf7-00052", "wall_after_ns": 1795674176430294694, "wall_before_ns": 1795674176428842670}
+{"dry_run": false, "event": "healed", "mono_ns": 575403236888, "reason": "controller", "trial_id": "rf7-00052", "wall_ns": 1795674178439892257}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 625368343106, "mono_after_ns": 610369724837, "mono_before_ns": 610368343106, "trial_id": "rf7-00058", "wall_after_ns": 1795674213406381290, "wall_before_ns": 1795674213404998483}
+{"dry_run": false, "event": "healed", "mono_ns": 612133217287, "reason": "controller", "trial_id": "rf7-00058", "wall_ns": 1795674215169873110}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 654021887770, "mono_after_ns": 639023304451, "mono_before_ns": 639021887770, "trial_id": "rf7-00063", "wall_after_ns": 1795674242059961015, "wall_before_ns": 1795674242058543244}
+{"dry_run": false, "event": "healed", "mono_ns": 640694199399, "reason": "controller", "trial_id": "rf7-00063", "wall_ns": 1795674243730855234}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 693720706091, "mono_after_ns": 678722157698, "mono_before_ns": 678720706091, "trial_id": "rf7-00070", "wall_after_ns": 1795674281758814210, "wall_before_ns": 1795674281757361553}
+{"dry_run": false, "event": "healed", "mono_ns": 680435224004, "reason": "controller", "trial_id": "rf7-00070", "wall_ns": 1795674283471879885}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 742394577870, "mono_after_ns": 727396023088, "mono_before_ns": 727394577870, "trial_id": "rf7-00078", "wall_after_ns": 1795674330432679632, "wall_before_ns": 1795674330431233264}
+{"dry_run": false, "event": "healed", "mono_ns": 729380243273, "reason": "controller", "trial_id": "rf7-00078", "wall_ns": 1795674332416899018}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 778223701887, "mono_after_ns": 763225134543, "mono_before_ns": 763223701887, "trial_id": "rf7-00084", "wall_after_ns": 1795674366261791204, "wall_before_ns": 1795674366260357342}
+{"dry_run": false, "event": "healed", "mono_ns": 764894219383, "reason": "controller", "trial_id": "rf7-00084", "wall_ns": 1795674367930875230}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 830837125103, "mono_after_ns": 815838592482, "mono_before_ns": 815837125103, "trial_id": "rf7-00093", "wall_after_ns": 1795674418875248978, "wall_before_ns": 1795674418873780600}
+{"dry_run": false, "event": "healed", "mono_ns": 817538256456, "reason": "controller", "trial_id": "rf7-00093", "wall_ns": 1795674420574912411}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 865783111323, "mono_after_ns": 850784541273, "mono_before_ns": 850783111323, "trial_id": "rf7-00099", "wall_after_ns": 1795674453821197711, "wall_before_ns": 1795674453819766542}
+{"dry_run": false, "event": "healed", "mono_ns": 852755281375, "reason": "controller", "trial_id": "rf7-00099", "wall_ns": 1795674455791937041}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 913668146172, "mono_after_ns": 898669555014, "mono_before_ns": 898668146172, "trial_id": "rf7-00107", "wall_after_ns": 1795674501706211682, "wall_before_ns": 1795674501704801650}
+{"dry_run": false, "event": "healed", "mono_ns": 900423191152, "reason": "controller", "trial_id": "rf7-00107", "wall_ns": 1795674503459847009}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 968070703092, "mono_after_ns": 953072169251, "mono_before_ns": 953070703092, "trial_id": "rf7-00116", "wall_after_ns": 1795674556108825858, "wall_before_ns": 1795674556107358558}
+{"dry_run": false, "event": "healed", "mono_ns": 954742216887, "reason": "controller", "trial_id": "rf7-00116", "wall_ns": 1795674557778872722}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 993237164334, "mono_after_ns": 978238646229, "mono_before_ns": 978237164334, "trial_id": "rf7-00120", "wall_after_ns": 1795674581275302758, "wall_before_ns": 1795674581273819534}
+{"dry_run": false, "event": "healed", "mono_ns": 980258212148, "reason": "controller", "trial_id": "rf7-00120", "wall_ns": 1795674583294868131}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1027671194913, "mono_after_ns": 1012672648594, "mono_before_ns": 1012671194913, "trial_id": "rf7-00126", "wall_after_ns": 1795674615709305105, "wall_before_ns": 1795674615707850465}
+{"dry_run": false, "event": "healed", "mono_ns": 1014794247240, "reason": "controller", "trial_id": "rf7-00126", "wall_ns": 1795674617830903102}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1089019675560, "mono_after_ns": 1074021097867, "mono_before_ns": 1074019675560, "trial_id": "rf7-00136", "wall_after_ns": 1795674677057754482, "wall_before_ns": 1795674677056330820}
+{"dry_run": false, "event": "healed", "mono_ns": 1075699276359, "reason": "controller", "trial_id": "rf7-00136", "wall_ns": 1795674678735932184}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1140530075893, "mono_after_ns": 1125531507198, "mono_before_ns": 1125530075893, "trial_id": "rf7-00145", "wall_after_ns": 1795674728568163746, "wall_before_ns": 1795674728566731412}
+{"dry_run": false, "event": "healed", "mono_ns": 1127204204541, "reason": "controller", "trial_id": "rf7-00145", "wall_ns": 1795674730240860381}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1176919210881, "mono_after_ns": 1161920661063, "mono_before_ns": 1161919210881, "trial_id": "rf7-00151", "wall_after_ns": 1795674764957317624, "wall_before_ns": 1795674764955866406}
+{"dry_run": false, "event": "healed", "mono_ns": 1163586297273, "reason": "controller", "trial_id": "rf7-00151", "wall_ns": 1795674766622953081}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1218945184562, "mono_after_ns": 1203946614671, "mono_before_ns": 1203945184562, "trial_id": "rf7-00158", "wall_after_ns": 1795674806983271440, "wall_before_ns": 1795674806981840199}
+{"dry_run": false, "event": "healed", "mono_ns": 1205916262645, "reason": "controller", "trial_id": "rf7-00158", "wall_ns": 1795674808952918490}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1271882740484, "mono_after_ns": 1256884292820, "mono_before_ns": 1256882740484, "trial_id": "rf7-00167", "wall_after_ns": 1795674859920949463, "wall_before_ns": 1795674859919395887}
+{"dry_run": false, "event": "healed", "mono_ns": 1258909228991, "reason": "controller", "trial_id": "rf7-00167", "wall_ns": 1795674861945884738}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1312715028333, "mono_after_ns": 1297716489708, "mono_before_ns": 1297715028333, "trial_id": "rf7-00174", "wall_after_ns": 1795674900753146345, "wall_before_ns": 1795674900751683653}
+{"dry_run": false, "event": "healed", "mono_ns": 1299374207493, "reason": "controller", "trial_id": "rf7-00174", "wall_ns": 1795674902410863419}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1334608532161, "mono_after_ns": 1319609939000, "mono_before_ns": 1319608532161, "trial_id": "rf7-00178", "wall_after_ns": 1795674922646595582, "wall_before_ns": 1795674922645187364}
+{"dry_run": false, "event": "healed", "mono_ns": 1321596234804, "reason": "controller", "trial_id": "rf7-00178", "wall_ns": 1795674924632890693}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1381467754176, "mono_after_ns": 1366469190043, "mono_before_ns": 1366467754176, "trial_id": "rf7-00186", "wall_after_ns": 1795674969505846561, "wall_before_ns": 1795674969504409638}
+{"dry_run": false, "event": "healed", "mono_ns": 1368173249361, "reason": "controller", "trial_id": "rf7-00186", "wall_ns": 1795674971209905202}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1437711994400, "mono_after_ns": 1422713432699, "mono_before_ns": 1422711994400, "trial_id": "rf7-00195", "wall_after_ns": 1795675025750089287, "wall_before_ns": 1795675025748650045}
+{"dry_run": false, "event": "healed", "mono_ns": 1424364250036, "reason": "controller", "trial_id": "rf7-00195", "wall_ns": 1795675027400906007}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1476651029107, "mono_after_ns": 1461652480305, "mono_before_ns": 1461651029107, "trial_id": "rf7-00202", "wall_after_ns": 1795675064689136893, "wall_before_ns": 1795675064687684641}
+{"dry_run": false, "event": "healed", "mono_ns": 1463349223730, "reason": "controller", "trial_id": "rf7-00202", "wall_ns": 1795675066385879719}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1499365477455, "mono_after_ns": 1484366901028, "mono_before_ns": 1484365477455, "trial_id": "rf7-00206", "wall_after_ns": 1795675087403557657, "wall_before_ns": 1795675087402132860}
+{"dry_run": false, "event": "healed", "mono_ns": 1486335246397, "reason": "controller", "trial_id": "rf7-00206", "wall_ns": 1795675089371902265}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1542618025398, "mono_after_ns": 1527619484278, "mono_before_ns": 1527618025398, "trial_id": "rf7-00213", "wall_after_ns": 1795675130656140966, "wall_before_ns": 1795675130654680870}
+{"dry_run": false, "event": "healed", "mono_ns": 1529243258783, "reason": "controller", "trial_id": "rf7-00213", "wall_ns": 1795675132279914616}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1573025760779, "mono_after_ns": 1558027240249, "mono_before_ns": 1558025760779, "trial_id": "rf7-00218", "wall_after_ns": 1795675161063896717, "wall_before_ns": 1795675161062416173}
+{"dry_run": false, "event": "healed", "mono_ns": 1559825288148, "reason": "controller", "trial_id": "rf7-00218", "wall_ns": 1795675162861944043}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1610636501910, "mono_after_ns": 1595637965303, "mono_before_ns": 1595636501910, "trial_id": "rf7-00224", "wall_after_ns": 1795675198674621909, "wall_before_ns": 1795675198673157366}
+{"dry_run": false, "event": "healed", "mono_ns": 1597406244981, "reason": "controller", "trial_id": "rf7-00224", "wall_ns": 1795675200442900776}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1669561290277, "mono_after_ns": 1654562728832, "mono_before_ns": 1654561290277, "trial_id": "rf7-00234", "wall_after_ns": 1795675257599385347, "wall_before_ns": 1795675257597945428}
+{"dry_run": false, "event": "healed", "mono_ns": 1656248216658, "reason": "controller", "trial_id": "rf7-00234", "wall_ns": 1795675259284872532}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1727703549053, "mono_after_ns": 1712704970515, "mono_before_ns": 1712703549053, "trial_id": "rf7-00244", "wall_after_ns": 1795675315741627123, "wall_before_ns": 1795675315740204461}
+{"dry_run": false, "event": "healed", "mono_ns": 1714392247266, "reason": "controller", "trial_id": "rf7-00244", "wall_ns": 1795675317428903130}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1745238779923, "mono_after_ns": 1730240210437, "mono_before_ns": 1730238779923, "trial_id": "rf7-00247", "wall_after_ns": 1795675333276867006, "wall_before_ns": 1795675333275435360}
+{"dry_run": false, "event": "healed", "mono_ns": 1731964250060, "reason": "controller", "trial_id": "rf7-00247", "wall_ns": 1795675335000905997}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1773473477612, "mono_after_ns": 1758474927513, "mono_before_ns": 1758473477612, "trial_id": "rf7-00252", "wall_after_ns": 1795675361511583994, "wall_before_ns": 1795675361510132711}
+{"dry_run": false, "event": "healed", "mono_ns": 1760180225064, "reason": "controller", "trial_id": "rf7-00252", "wall_ns": 1795675363216880903}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1820052093531, "mono_after_ns": 1805053513897, "mono_before_ns": 1805052093531, "trial_id": "rf7-00260", "wall_after_ns": 1795675408090170352, "wall_before_ns": 1795675408088749293}
+{"dry_run": false, "event": "healed", "mono_ns": 1806737193166, "reason": "controller", "trial_id": "rf7-00260", "wall_ns": 1795675409773849100}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1866708579394, "mono_after_ns": 1851709974172, "mono_before_ns": 1851708579394, "trial_id": "rf7-00268", "wall_after_ns": 1795675454746630725, "wall_before_ns": 1795675454745234758}
+{"dry_run": false, "event": "healed", "mono_ns": 1853369218244, "reason": "controller", "trial_id": "rf7-00268", "wall_ns": 1795675456405874053}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1924780527959, "mono_after_ns": 1909781924948, "mono_before_ns": 1909780527959, "trial_id": "rf7-00278", "wall_after_ns": 1795675512818581428, "wall_before_ns": 1795675512817183459}
+{"dry_run": false, "event": "healed", "mono_ns": 1911749189068, "reason": "controller", "trial_id": "rf7-00278", "wall_ns": 1795675514785845039}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1968288934940, "mono_after_ns": 1953290373546, "mono_before_ns": 1953288934940, "trial_id": "rf7-00285", "wall_after_ns": 1795675556327030070, "wall_before_ns": 1795675556325590388}
+{"dry_run": false, "event": "healed", "mono_ns": 1954998259737, "reason": "controller", "trial_id": "rf7-00285", "wall_ns": 1795675558034915595}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 1985184401823, "mono_after_ns": 1970185816513, "mono_before_ns": 1970184401823, "trial_id": "rf7-00288", "wall_after_ns": 1795675573222473058, "wall_before_ns": 1795675573221057088}
+{"dry_run": false, "event": "healed", "mono_ns": 1971920213739, "reason": "controller", "trial_id": "rf7-00288", "wall_ns": 1795675574956869772}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2027599950033, "mono_after_ns": 2012601474339, "mono_before_ns": 2012599950033, "trial_id": "rf7-00295", "wall_after_ns": 1795675615638131058, "wall_before_ns": 1795675615636605573}
+{"dry_run": false, "event": "healed", "mono_ns": 2014894281511, "reason": "controller", "trial_id": "rf7-00295", "wall_ns": 1795675617930937218}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2084838772484, "mono_after_ns": 2069840178989, "mono_before_ns": 2069838772484, "trial_id": "rf7-00304", "wall_after_ns": 1795675672876835518, "wall_before_ns": 1795675672875427840}
+{"dry_run": false, "event": "healed", "mono_ns": 2071604266994, "reason": "controller", "trial_id": "rf7-00304", "wall_ns": 1795675674640922653}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2109422677584, "mono_after_ns": 2094424139969, "mono_before_ns": 2094422677584, "trial_id": "rf7-00308", "wall_after_ns": 1795675697460796527, "wall_before_ns": 1795675697459332994}
+{"dry_run": false, "event": "healed", "mono_ns": 2096424184671, "reason": "controller", "trial_id": "rf7-00308", "wall_ns": 1795675699460840627}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2150897573709, "mono_after_ns": 2135899022897, "mono_before_ns": 2135897573709, "trial_id": "rf7-00315", "wall_after_ns": 1795675738935679476, "wall_before_ns": 1795675738934229239}
+{"dry_run": false, "event": "healed", "mono_ns": 2137849196977, "reason": "controller", "trial_id": "rf7-00315", "wall_ns": 1795675740885852870}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2225615477877, "mono_after_ns": 2210616907673, "mono_before_ns": 2210615477877, "trial_id": "rf7-00328", "wall_after_ns": 1795675813653564248, "wall_before_ns": 1795675813652133062}
+{"dry_run": false, "event": "healed", "mono_ns": 2212597304813, "reason": "controller", "trial_id": "rf7-00328", "wall_ns": 1795675815633960579}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2255318516420, "mono_after_ns": 2240319953462, "mono_before_ns": 2240318516420, "trial_id": "rf7-00333", "wall_after_ns": 1795675843356609953, "wall_before_ns": 1795675843355171979}
+{"dry_run": false, "event": "healed", "mono_ns": 2242019223265, "reason": "controller", "trial_id": "rf7-00333", "wall_ns": 1795675845055879162}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2307872580844, "mono_after_ns": 2292874021994, "mono_before_ns": 2292872580844, "trial_id": "rf7-00342", "wall_after_ns": 1795675895910678510, "wall_before_ns": 1795675895909236402}
+{"dry_run": false, "event": "healed", "mono_ns": 2294848210210, "reason": "controller", "trial_id": "rf7-00342", "wall_ns": 1795675897884866136}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2325266258680, "mono_after_ns": 2310267720077, "mono_before_ns": 2310266258680, "trial_id": "rf7-00345", "wall_after_ns": 1795675913304376671, "wall_before_ns": 1795675913302914208}
+{"dry_run": false, "event": "healed", "mono_ns": 2312388255894, "reason": "controller", "trial_id": "rf7-00345", "wall_ns": 1795675915424911556}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2381290646180, "mono_after_ns": 2366292121285, "mono_before_ns": 2366290646180, "trial_id": "rf7-00354", "wall_after_ns": 1795675969328777792, "wall_before_ns": 1795675969327301834}
+{"dry_run": false, "event": "healed", "mono_ns": 2367961212622, "reason": "controller", "trial_id": "rf7-00354", "wall_ns": 1795675970997868453}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2399614442686, "mono_after_ns": 2384615906143, "mono_before_ns": 2384614442686, "trial_id": "rf7-00357", "wall_after_ns": 1795675987652562659, "wall_before_ns": 1795675987651098184}
+{"dry_run": false, "event": "healed", "mono_ns": 2387625274675, "reason": "controller", "trial_id": "rf7-00357", "wall_ns": 1795675990661930467}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2479352126714, "mono_after_ns": 2464353543599, "mono_before_ns": 2464352126714, "trial_id": "rf7-00370", "wall_after_ns": 1795676067390200289, "wall_before_ns": 1795676067388782005}
+{"dry_run": false, "event": "healed", "mono_ns": 2466316252863, "reason": "controller", "trial_id": "rf7-00370", "wall_ns": 1795676069352908632}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2519388583255, "mono_after_ns": 2504390023309, "mono_before_ns": 2504388583255, "trial_id": "rf7-00377", "wall_after_ns": 1795676107426680007, "wall_before_ns": 1795676107425238708}
+{"dry_run": false, "event": "healed", "mono_ns": 2507372216693, "reason": "controller", "trial_id": "rf7-00377", "wall_ns": 1795676110408872622}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2526541421692, "mono_after_ns": 2511542833781, "mono_before_ns": 2511541421692, "trial_id": "rf7-00378", "wall_after_ns": 1795676114579490354, "wall_before_ns": 1795676114578077194}
+{"dry_run": false, "event": "healed", "mono_ns": 2513220198955, "reason": "controller", "trial_id": "rf7-00378", "wall_ns": 1795676116256854773}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2582769338218, "mono_after_ns": 2567770735292, "mono_before_ns": 2567769338218, "trial_id": "rf7-00388", "wall_after_ns": 1795676170807391778, "wall_before_ns": 1795676170805993480}
+{"dry_run": false, "event": "healed", "mono_ns": 2569458225482, "reason": "controller", "trial_id": "rf7-00388", "wall_ns": 1795676172494881350}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2613054736084, "mono_after_ns": 2598056198043, "mono_before_ns": 2598054736084, "trial_id": "rf7-00393", "wall_after_ns": 1795676201092854640, "wall_before_ns": 1795676201091391560}
+{"dry_run": false, "event": "healed", "mono_ns": 2599746201128, "reason": "controller", "trial_id": "rf7-00393", "wall_ns": 1795676202782857156}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2659296614318, "mono_after_ns": 2644298021396, "mono_before_ns": 2644296614318, "trial_id": "rf7-00401", "wall_after_ns": 1795676247334677863, "wall_before_ns": 1795676247333269854}
+{"dry_run": false, "event": "healed", "mono_ns": 2645997189127, "reason": "controller", "trial_id": "rf7-00401", "wall_ns": 1795676249033845042}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2701733712167, "mono_after_ns": 2686735122950, "mono_before_ns": 2686733712167, "trial_id": "rf7-00408", "wall_after_ns": 1795676289771779511, "wall_before_ns": 1795676289770367628}
+{"dry_run": false, "event": "healed", "mono_ns": 2688404202511, "reason": "controller", "trial_id": "rf7-00408", "wall_ns": 1795676291440858468}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2766547932412, "mono_after_ns": 2751549442812, "mono_before_ns": 2751547932412, "trial_id": "rf7-00419", "wall_after_ns": 1795676354586099396, "wall_before_ns": 1795676354584587918}
+{"dry_run": false, "event": "healed", "mono_ns": 2753528223800, "reason": "controller", "trial_id": "rf7-00419", "wall_ns": 1795676356564879705}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2785654174689, "mono_after_ns": 2770655635575, "mono_before_ns": 2770654174689, "trial_id": "rf7-00422", "wall_after_ns": 1795676373692292126, "wall_before_ns": 1795676373690830152}
+{"dry_run": false, "event": "healed", "mono_ns": 2772311299705, "reason": "controller", "trial_id": "rf7-00422", "wall_ns": 1795676375347955419}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2830059186012, "mono_after_ns": 2815060632890, "mono_before_ns": 2815059186012, "trial_id": "rf7-00430", "wall_after_ns": 1795676418097289436, "wall_before_ns": 1795676418095841543}
+{"dry_run": false, "event": "healed", "mono_ns": 2816760233582, "reason": "controller", "trial_id": "rf7-00430", "wall_ns": 1795676419796889429}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2884763425175, "mono_after_ns": 2869764850433, "mono_before_ns": 2869763425175, "trial_id": "rf7-00439", "wall_after_ns": 1795676472801507337, "wall_before_ns": 1795676472800080634}
+{"dry_run": false, "event": "healed", "mono_ns": 2871744221512, "reason": "controller", "trial_id": "rf7-00439", "wall_ns": 1795676474780877293}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2933022559851, "mono_after_ns": 2918024018795, "mono_before_ns": 2918022559851, "trial_id": "rf7-00447", "wall_after_ns": 1795676521060675712, "wall_before_ns": 1795676521059215174}
+{"dry_run": false, "event": "healed", "mono_ns": 2919699243738, "reason": "controller", "trial_id": "rf7-00447", "wall_ns": 1795676522735899623}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2961137415799, "mono_after_ns": 2946138817280, "mono_before_ns": 2946137415799, "trial_id": "rf7-00452", "wall_after_ns": 1795676549175473713, "wall_before_ns": 1795676549174071331}
+{"dry_run": false, "event": "healed", "mono_ns": 2947798227220, "reason": "controller", "trial_id": "rf7-00452", "wall_ns": 1795676550834883128}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 2989815644608, "mono_after_ns": 2974817034633, "mono_before_ns": 2974815644608, "trial_id": "rf7-00457", "wall_after_ns": 1795676577853691088, "wall_before_ns": 1795676577852299967}
+{"dry_run": false, "event": "healed", "mono_ns": 2976468200666, "reason": "controller", "trial_id": "rf7-00457", "wall_ns": 1795676579504856556}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3034457470285, "mono_after_ns": 3019458854577, "mono_before_ns": 3019457470285, "trial_id": "rf7-00465", "wall_after_ns": 1795676622495511055, "wall_before_ns": 1795676622494125821}
+{"dry_run": false, "event": "healed", "mono_ns": 3021173237530, "reason": "controller", "trial_id": "rf7-00465", "wall_ns": 1795676624209893427}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3088767869275, "mono_after_ns": 3073769299719, "mono_before_ns": 3073767869275, "trial_id": "rf7-00474", "wall_after_ns": 1795676676805956194, "wall_before_ns": 1795676676804524640}
+{"dry_run": false, "event": "healed", "mono_ns": 3075802251422, "reason": "controller", "trial_id": "rf7-00474", "wall_ns": 1795676678838907264}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3125144347841, "mono_after_ns": 3110145767478, "mono_before_ns": 3110144347841, "trial_id": "rf7-00480", "wall_after_ns": 1795676713182423970, "wall_before_ns": 1795676713181003301}
+{"dry_run": false, "event": "healed", "mono_ns": 3112153221379, "reason": "controller", "trial_id": "rf7-00480", "wall_ns": 1795676715189877270}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3154223596415, "mono_after_ns": 3139225100371, "mono_before_ns": 3139223596415, "trial_id": "rf7-00485", "wall_after_ns": 1795676742261757345, "wall_before_ns": 1795676742260251957}
+{"dry_run": false, "event": "healed", "mono_ns": 3140879299434, "reason": "controller", "trial_id": "rf7-00485", "wall_ns": 1795676743915955238}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3210691497138, "mono_after_ns": 3195692930262, "mono_before_ns": 3195691497138, "trial_id": "rf7-00495", "wall_after_ns": 1795676798729586739, "wall_before_ns": 1795676798728152605}
+{"dry_run": false, "event": "healed", "mono_ns": 3197402240402, "reason": "controller", "trial_id": "rf7-00495", "wall_ns": 1795676800438896209}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3241131955552, "mono_after_ns": 3226133404825, "mono_before_ns": 3226131955552, "trial_id": "rf7-00500", "wall_after_ns": 1795676829170061468, "wall_before_ns": 1795676829168611094}
+{"dry_run": false, "event": "healed", "mono_ns": 3227830233871, "reason": "controller", "trial_id": "rf7-00500", "wall_ns": 1795676830866889524}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3282488676014, "mono_after_ns": 3267490101683, "mono_before_ns": 3267488676014, "trial_id": "rf7-00507", "wall_after_ns": 1795676870526758235, "wall_before_ns": 1795676870525331440}
+{"dry_run": false, "event": "healed", "mono_ns": 3269477238524, "reason": "controller", "trial_id": "rf7-00507", "wall_ns": 1795676872513894438}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3334381950740, "mono_after_ns": 3319383389374, "mono_before_ns": 3319381950740, "trial_id": "rf7-00516", "wall_after_ns": 1795676922420046020, "wall_before_ns": 1795676922418605926}
+{"dry_run": false, "event": "healed", "mono_ns": 3321071236233, "reason": "controller", "trial_id": "rf7-00516", "wall_ns": 1795676924107891929}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3376530342462, "mono_after_ns": 3361531765281, "mono_before_ns": 3361530342462, "trial_id": "rf7-00523", "wall_after_ns": 1795676964568421791, "wall_before_ns": 1795676964566998012}
+{"dry_run": false, "event": "healed", "mono_ns": 3363524205609, "reason": "controller", "trial_id": "rf7-00523", "wall_ns": 1795676966560861479}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3406740746081, "mono_after_ns": 3391742206094, "mono_before_ns": 3391740746081, "trial_id": "rf7-00528", "wall_after_ns": 1795676994778862705, "wall_before_ns": 1795676994777401169}
+{"dry_run": false, "event": "healed", "mono_ns": 3393503192616, "reason": "controller", "trial_id": "rf7-00528", "wall_ns": 1795676996539848574}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3440668473900, "mono_after_ns": 3425669872687, "mono_before_ns": 3425668473900, "trial_id": "rf7-00534", "wall_after_ns": 1795677028706529228, "wall_before_ns": 1795677028705129253}
+{"dry_run": false, "event": "healed", "mono_ns": 3427745256759, "reason": "controller", "trial_id": "rf7-00534", "wall_ns": 1795677030781912627}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3483159883743, "mono_after_ns": 3468161307127, "mono_before_ns": 3468159883743, "trial_id": "rf7-00541", "wall_after_ns": 1795677071197963649, "wall_before_ns": 1795677071196539258}
+{"dry_run": false, "event": "healed", "mono_ns": 3469809225427, "reason": "controller", "trial_id": "rf7-00541", "wall_ns": 1795677072845881202}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3512484309489, "mono_after_ns": 3497485753942, "mono_before_ns": 3497484309489, "trial_id": "rf7-00546", "wall_after_ns": 1795677100522410517, "wall_before_ns": 1795677100520965042}
+{"dry_run": false, "event": "healed", "mono_ns": 3499271203884, "reason": "controller", "trial_id": "rf7-00546", "wall_ns": 1795677102307859752}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3581227996963, "mono_after_ns": 3566229410921, "mono_before_ns": 3566227996963, "trial_id": "rf7-00558", "wall_after_ns": 1795677169266067492, "wall_before_ns": 1795677169264652490}
+{"dry_run": false, "event": "healed", "mono_ns": 3567884208702, "reason": "controller", "trial_id": "rf7-00558", "wall_ns": 1795677170920864587}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3599131578505, "mono_after_ns": 3584133041321, "mono_before_ns": 3584131578505, "trial_id": "rf7-00561", "wall_after_ns": 1795677187169697938, "wall_before_ns": 1795677187168234016}
+{"dry_run": false, "event": "healed", "mono_ns": 3585833208341, "reason": "controller", "trial_id": "rf7-00561", "wall_ns": 1795677188869864132}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3662670097863, "mono_after_ns": 3647671647037, "mono_before_ns": 3647670097863, "trial_id": "rf7-00572", "wall_after_ns": 1795677250708303494, "wall_before_ns": 1795677250706753282}
+{"dry_run": false, "event": "healed", "mono_ns": 3649611302862, "reason": "controller", "trial_id": "rf7-00572", "wall_ns": 1795677252647958661}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3711225963171, "mono_after_ns": 3696227466814, "mono_before_ns": 3696225963171, "trial_id": "rf7-00580", "wall_after_ns": 1795677299264123408, "wall_before_ns": 1795677299262618686}
+{"dry_run": false, "event": "healed", "mono_ns": 3697990317068, "reason": "controller", "trial_id": "rf7-00580", "wall_ns": 1795677301026972806}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3736137420193, "mono_after_ns": 3721138839819, "mono_before_ns": 3721137420193, "trial_id": "rf7-00584", "wall_after_ns": 1795677324175496285, "wall_before_ns": 1795677324174075720}
+{"dry_run": false, "event": "healed", "mono_ns": 3723150201151, "reason": "controller", "trial_id": "rf7-00584", "wall_ns": 1795677326186857072}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3764838259044, "mono_after_ns": 3749839679066, "mono_before_ns": 3749838259044, "trial_id": "rf7-00589", "wall_after_ns": 1795677352876335591, "wall_before_ns": 1795677352874914460}
+{"dry_run": false, "event": "healed", "mono_ns": 3751471187762, "reason": "controller", "trial_id": "rf7-00589", "wall_ns": 1795677354507843730}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3822904079113, "mono_after_ns": 3807905526807, "mono_before_ns": 3807904079113, "trial_id": "rf7-00599", "wall_after_ns": 1795677410942183372, "wall_before_ns": 1795677410940733917}
+{"dry_run": false, "event": "healed", "mono_ns": 3809988183988, "reason": "controller", "trial_id": "rf7-00599", "wall_ns": 1795677413024839902}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3858573378917, "mono_after_ns": 3843574809114, "mono_before_ns": 3843573378917, "trial_id": "rf7-00605", "wall_after_ns": 1795677446611465723, "wall_before_ns": 1795677446610034047}
+{"dry_run": false, "event": "healed", "mono_ns": 3845580196350, "reason": "controller", "trial_id": "rf7-00605", "wall_ns": 1795677448616852381}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3912674276015, "mono_after_ns": 3897675764484, "mono_before_ns": 3897674276015, "trial_id": "rf7-00614", "wall_after_ns": 1795677500712421087, "wall_before_ns": 1795677500710931536}
+{"dry_run": false, "event": "healed", "mono_ns": 3899345209541, "reason": "controller", "trial_id": "rf7-00614", "wall_ns": 1795677502381864933}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3923504620819, "mono_after_ns": 3908506135780, "mono_before_ns": 3908504620819, "trial_id": "rf7-00616", "wall_after_ns": 1795677511542792340, "wall_before_ns": 1795677511541276259}
+{"dry_run": false, "event": "healed", "mono_ns": 3910168221953, "reason": "controller", "trial_id": "rf7-00616", "wall_ns": 1795677513204877794}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 3966919447544, "mono_after_ns": 3951920885727, "mono_before_ns": 3951919447544, "trial_id": "rf7-00623", "wall_after_ns": 1795677554957542407, "wall_before_ns": 1795677554956102861}
+{"dry_run": false, "event": "healed", "mono_ns": 3953614230469, "reason": "controller", "trial_id": "rf7-00623", "wall_ns": 1795677556650886290}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4036170297869, "mono_after_ns": 4021171740866, "mono_before_ns": 4021170297869, "trial_id": "rf7-00635", "wall_after_ns": 1795677624208397398, "wall_before_ns": 1795677624206953163}
+{"dry_run": false, "event": "healed", "mono_ns": 4022843179773, "reason": "controller", "trial_id": "rf7-00635", "wall_ns": 1795677625879835757}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4047255700224, "mono_after_ns": 4032257172492, "mono_before_ns": 4032255700224, "trial_id": "rf7-00637", "wall_after_ns": 1795677635293829027, "wall_before_ns": 1795677635292355742}
+{"dry_run": false, "event": "healed", "mono_ns": 4034014224490, "reason": "controller", "trial_id": "rf7-00637", "wall_ns": 1795677637050880329}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4124115737618, "mono_after_ns": 4109117140732, "mono_before_ns": 4109115737618, "trial_id": "rf7-00650", "wall_after_ns": 1795677712153797329, "wall_before_ns": 1795677712152393177}
+{"dry_run": false, "event": "healed", "mono_ns": 4110740271404, "reason": "controller", "trial_id": "rf7-00650", "wall_ns": 1795677713776927273}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4158114102912, "mono_after_ns": 4143115550806, "mono_before_ns": 4143114102912, "trial_id": "rf7-00656", "wall_after_ns": 1795677746152207283, "wall_before_ns": 1795677746150758133}
+{"dry_run": false, "event": "healed", "mono_ns": 4145222180540, "reason": "controller", "trial_id": "rf7-00656", "wall_ns": 1795677748258836464}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4188370481351, "mono_after_ns": 4173371869390, "mono_before_ns": 4173370481351, "trial_id": "rf7-00661", "wall_after_ns": 1795677776408525856, "wall_before_ns": 1795677776407136815}
+{"dry_run": false, "event": "healed", "mono_ns": 4175315210350, "reason": "controller", "trial_id": "rf7-00661", "wall_ns": 1795677778351866280}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4225448260619, "mono_after_ns": 4210449676735, "mono_before_ns": 4210448260619, "trial_id": "rf7-00667", "wall_after_ns": 1795677813486333242, "wall_before_ns": 1795677813484916128}
+{"dry_run": false, "event": "healed", "mono_ns": 4212181193809, "reason": "controller", "trial_id": "rf7-00667", "wall_ns": 1795677815217849817}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4261532103753, "mono_after_ns": 4246533525882, "mono_before_ns": 4246532103753, "trial_id": "rf7-00673", "wall_after_ns": 1795677849570182702, "wall_before_ns": 1795677849568759201}
+{"dry_run": false, "event": "healed", "mono_ns": 4248152254316, "reason": "controller", "trial_id": "rf7-00673", "wall_ns": 1795677851188910191}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4318103762945, "mono_after_ns": 4303105187948, "mono_before_ns": 4303103762945, "trial_id": "rf7-00683", "wall_after_ns": 1795677906141844412, "wall_before_ns": 1795677906140418443}
+{"dry_run": false, "event": "healed", "mono_ns": 4305064181557, "reason": "controller", "trial_id": "rf7-00683", "wall_ns": 1795677908100837514}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4366098102819, "mono_after_ns": 4351099551903, "mono_before_ns": 4351098102819, "trial_id": "rf7-00691", "wall_after_ns": 1795677954136208366, "wall_before_ns": 1795677954134758127}
+{"dry_run": false, "event": "healed", "mono_ns": 4352765249604, "reason": "controller", "trial_id": "rf7-00691", "wall_ns": 1795677955801905396}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4383348126035, "mono_after_ns": 4368349578205, "mono_before_ns": 4368348126035, "trial_id": "rf7-00694", "wall_after_ns": 1795677971386234738, "wall_before_ns": 1795677971384781494}
+{"dry_run": false, "event": "healed", "mono_ns": 4370056235990, "reason": "controller", "trial_id": "rf7-00694", "wall_ns": 1795677973092891684}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4419764051911, "mono_after_ns": 4404765495157, "mono_before_ns": 4404764051911, "trial_id": "rf7-00700", "wall_after_ns": 1795678007802151703, "wall_before_ns": 1795678007800707352}
+{"dry_run": false, "event": "healed", "mono_ns": 4407720202547, "reason": "controller", "trial_id": "rf7-00700", "wall_ns": 1795678010756858460}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4485532065889, "mono_after_ns": 4470533472550, "mono_before_ns": 4470532065889, "trial_id": "rf7-00711", "wall_after_ns": 1795678073570129096, "wall_before_ns": 1795678073568721400}
+{"dry_run": false, "event": "healed", "mono_ns": 4472553257239, "reason": "controller", "trial_id": "rf7-00711", "wall_ns": 1795678075589912915}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4508031506746, "mono_after_ns": 4493032920965, "mono_before_ns": 4493031506746, "trial_id": "rf7-00715", "wall_after_ns": 1795678096069577472, "wall_before_ns": 1795678096068162351}
+{"dry_run": false, "event": "healed", "mono_ns": 4495024247352, "reason": "controller", "trial_id": "rf7-00715", "wall_ns": 1795678098060903238}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4555765595801, "mono_after_ns": 4540767031910, "mono_before_ns": 4540765595801, "trial_id": "rf7-00723", "wall_after_ns": 1795678143803688538, "wall_before_ns": 1795678143802251285}
+{"dry_run": false, "event": "healed", "mono_ns": 4542773206469, "reason": "controller", "trial_id": "rf7-00723", "wall_ns": 1795678145809862074}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4595409299119, "mono_after_ns": 4580410746256, "mono_before_ns": 4580409299119, "trial_id": "rf7-00730", "wall_after_ns": 1795678183447402889, "wall_before_ns": 1795678183445954542}
+{"dry_run": false, "event": "healed", "mono_ns": 4582160195567, "reason": "controller", "trial_id": "rf7-00730", "wall_ns": 1795678185196851502}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4661764045460, "mono_after_ns": 4646765483248, "mono_before_ns": 4646764045460, "trial_id": "rf7-00741", "wall_after_ns": 1795678249802139773, "wall_before_ns": 1795678249800700959}
+{"dry_run": false, "event": "healed", "mono_ns": 4648435191723, "reason": "controller", "trial_id": "rf7-00741", "wall_ns": 1795678251471847631}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4678657683888, "mono_after_ns": 4663659114299, "mono_before_ns": 4663657683888, "trial_id": "rf7-00744", "wall_after_ns": 1795678266695770873, "wall_before_ns": 1795678266694339367}
+{"dry_run": false, "event": "healed", "mono_ns": 4665653233322, "reason": "controller", "trial_id": "rf7-00744", "wall_ns": 1795678268689889163}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4727053279611, "mono_after_ns": 4712054675898, "mono_before_ns": 4712053279611, "trial_id": "rf7-00752", "wall_after_ns": 1795678315091332368, "wall_before_ns": 1795678315089935165}
+{"dry_run": false, "event": "healed", "mono_ns": 4713756217849, "reason": "controller", "trial_id": "rf7-00752", "wall_ns": 1795678316792873737}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4765986594111, "mono_after_ns": 4750987983374, "mono_before_ns": 4750986594111, "trial_id": "rf7-00759", "wall_after_ns": 1795678354024639915, "wall_before_ns": 1795678354023249588}
+{"dry_run": false, "event": "healed", "mono_ns": 4752800264284, "reason": "controller", "trial_id": "rf7-00759", "wall_ns": 1795678355836919986}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4821495775516, "mono_after_ns": 4806497201703, "mono_before_ns": 4806495775516, "trial_id": "rf7-00768", "wall_after_ns": 1795678409533858218, "wall_before_ns": 1795678409532430938}
+{"dry_run": false, "event": "healed", "mono_ns": 4808191244489, "reason": "controller", "trial_id": "rf7-00768", "wall_ns": 1795678411227900267}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4856145647558, "mono_after_ns": 4841147063386, "mono_before_ns": 4841145647558, "trial_id": "rf7-00774", "wall_after_ns": 1795678444183719963, "wall_before_ns": 1795678444182303056}
+{"dry_run": false, "event": "healed", "mono_ns": 4842834241638, "reason": "controller", "trial_id": "rf7-00774", "wall_ns": 1795678445870897362}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4910078597559, "mono_after_ns": 4895079986892, "mono_before_ns": 4895078597559, "trial_id": "rf7-00783", "wall_after_ns": 1795678498116643401, "wall_before_ns": 1795678498115253046}
+{"dry_run": false, "event": "healed", "mono_ns": 4896715250592, "reason": "controller", "trial_id": "rf7-00783", "wall_ns": 1795678499751906504}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4927550286568, "mono_after_ns": 4912551733534, "mono_before_ns": 4912550286568, "trial_id": "rf7-00786", "wall_after_ns": 1795678515588390073, "wall_before_ns": 1795678515586941591}
+{"dry_run": false, "event": "healed", "mono_ns": 4914612254615, "reason": "controller", "trial_id": "rf7-00786", "wall_ns": 1795678517648910496}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 4993423551551, "mono_after_ns": 4978424991334, "mono_before_ns": 4978423551551, "trial_id": "rf7-00797", "wall_after_ns": 1795678581461647915, "wall_before_ns": 1795678581460207037}
+{"dry_run": false, "event": "healed", "mono_ns": 4980064196898, "reason": "controller", "trial_id": "rf7-00797", "wall_ns": 1795678583100852888}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5018365469428, "mono_after_ns": 5003366894675, "mono_before_ns": 5003365469428, "trial_id": "rf7-00801", "wall_after_ns": 1795678606403551207, "wall_before_ns": 1795678606402124257}
+{"dry_run": false, "event": "healed", "mono_ns": 5005395186341, "reason": "controller", "trial_id": "rf7-00801", "wall_ns": 1795678608431842296}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5059739077861, "mono_after_ns": 5044740515967, "mono_before_ns": 5044739077861, "trial_id": "rf7-00808", "wall_after_ns": 1795678647777172459, "wall_before_ns": 1795678647775733084}
+{"dry_run": false, "event": "healed", "mono_ns": 5046432209802, "reason": "controller", "trial_id": "rf7-00808", "wall_ns": 1795678649468865752}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5115792081939, "mono_after_ns": 5100793507583, "mono_before_ns": 5100792081939, "trial_id": "rf7-00818", "wall_after_ns": 1795678703830164070, "wall_before_ns": 1795678703828737531}
+{"dry_run": false, "event": "healed", "mono_ns": 5102481193787, "reason": "controller", "trial_id": "rf7-00818", "wall_ns": 1795678705517849779}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5157342191018, "mono_after_ns": 5142343592826, "mono_before_ns": 5142342191018, "trial_id": "rf7-00825", "wall_after_ns": 1795678745380249335, "wall_before_ns": 1795678745378846437}
+{"dry_run": false, "event": "healed", "mono_ns": 5144394223238, "reason": "controller", "trial_id": "rf7-00825", "wall_ns": 1795678747430878995}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5176935455323, "mono_after_ns": 5161936942329, "mono_before_ns": 5161935455323, "trial_id": "rf7-00828", "wall_after_ns": 1795678764973598900, "wall_before_ns": 1795678764972110586}
+{"dry_run": false, "event": "healed", "mono_ns": 5164012248807, "reason": "controller", "trial_id": "rf7-00828", "wall_ns": 1795678767048904637}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5235171685256, "mono_after_ns": 5220173112490, "mono_before_ns": 5220171685256, "trial_id": "rf7-00838", "wall_after_ns": 1795678823209769066, "wall_before_ns": 1795678823208340775}
+{"dry_run": false, "event": "healed", "mono_ns": 5221849257254, "reason": "controller", "trial_id": "rf7-00838", "wall_ns": 1795678824885913073}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5263077478146, "mono_after_ns": 5248078924422, "mono_before_ns": 5248077478146, "trial_id": "rf7-00843", "wall_after_ns": 1795678851115580895, "wall_before_ns": 1795678851114133646}
+{"dry_run": false, "event": "healed", "mono_ns": 5249723192898, "reason": "controller", "trial_id": "rf7-00843", "wall_ns": 1795678852759848844}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5303765221927, "mono_after_ns": 5288766634774, "mono_before_ns": 5288765221927, "trial_id": "rf7-00850", "wall_after_ns": 1795678891803291223, "wall_before_ns": 1795678891801877365}
+{"dry_run": false, "event": "healed", "mono_ns": 5290399208146, "reason": "controller", "trial_id": "rf7-00850", "wall_ns": 1795678893435864058}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5345625247548, "mono_after_ns": 5330626666323, "mono_before_ns": 5330625247548, "trial_id": "rf7-00857", "wall_after_ns": 1795678933663322859, "wall_before_ns": 1795678933661902994}
+{"dry_run": false, "event": "healed", "mono_ns": 5332270189570, "reason": "controller", "trial_id": "rf7-00857", "wall_ns": 1795678935306845445}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5390597886557, "mono_after_ns": 5375599356010, "mono_before_ns": 5375597886557, "trial_id": "rf7-00865", "wall_after_ns": 1795678978636012638, "wall_before_ns": 1795678978634541763}
+{"dry_run": false, "event": "healed", "mono_ns": 5377611236482, "reason": "controller", "trial_id": "rf7-00865", "wall_ns": 1795678980647892478}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5419006450280, "mono_after_ns": 5404007858771, "mono_before_ns": 5404006450280, "trial_id": "rf7-00870", "wall_after_ns": 1795679007044515333, "wall_before_ns": 1795679007043105589}
+{"dry_run": false, "event": "healed", "mono_ns": 5406013194364, "reason": "controller", "trial_id": "rf7-00870", "wall_ns": 1795679009049850110}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5475075959616, "mono_after_ns": 5460077389631, "mono_before_ns": 5460075959616, "trial_id": "rf7-00879", "wall_after_ns": 1795679063114046037, "wall_before_ns": 1795679063112615415}
+{"dry_run": false, "event": "healed", "mono_ns": 5462093214183, "reason": "controller", "trial_id": "rf7-00879", "wall_ns": 1795679065129870105}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5509865152963, "mono_after_ns": 5494866556646, "mono_before_ns": 5494865152963, "trial_id": "rf7-00885", "wall_after_ns": 1795679097903213153, "wall_before_ns": 1795679097901808489}
+{"dry_run": false, "event": "healed", "mono_ns": 5496557199108, "reason": "controller", "trial_id": "rf7-00885", "wall_ns": 1795679099593855025}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5568814869912, "mono_after_ns": 5553816381678, "mono_before_ns": 5553814869912, "trial_id": "rf7-00895", "wall_after_ns": 1795679156853038190, "wall_before_ns": 1795679156851525442}
+{"dry_run": false, "event": "healed", "mono_ns": 5555457296721, "reason": "controller", "trial_id": "rf7-00895", "wall_ns": 1795679158493952449}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5599782556352, "mono_after_ns": 5584783962051, "mono_before_ns": 5584782556352, "trial_id": "rf7-00900", "wall_after_ns": 1795679187820618670, "wall_before_ns": 1795679187819211793}
+{"dry_run": false, "event": "healed", "mono_ns": 5586797207572, "reason": "controller", "trial_id": "rf7-00900", "wall_ns": 1795679189833863364}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5642113614793, "mono_after_ns": 5627115067719, "mono_before_ns": 5627113614793, "trial_id": "rf7-00907", "wall_after_ns": 1795679230151724310, "wall_before_ns": 1795679230150270285}
+{"dry_run": false, "event": "healed", "mono_ns": 5628867238187, "reason": "controller", "trial_id": "rf7-00907", "wall_ns": 1795679231903893615}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5666703339213, "mono_after_ns": 5651704779540, "mono_before_ns": 5651703339213, "trial_id": "rf7-00911", "wall_after_ns": 1795679254741436090, "wall_before_ns": 1795679254739994106}
+{"dry_run": false, "event": "healed", "mono_ns": 5653868244268, "reason": "controller", "trial_id": "rf7-00911", "wall_ns": 1795679256904900135}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5703296978878, "mono_after_ns": 5688298473248, "mono_before_ns": 5688296978878, "trial_id": "rf7-00917", "wall_after_ns": 1795679291335129927, "wall_before_ns": 1795679291333634366}
+{"dry_run": false, "event": "healed", "mono_ns": 5690320250911, "reason": "controller", "trial_id": "rf7-00917", "wall_ns": 1795679293356906754}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5775014041977, "mono_after_ns": 5760015439708, "mono_before_ns": 5760014041977, "trial_id": "rf7-00929", "wall_after_ns": 1795679363052096249, "wall_before_ns": 1795679363050697486}
+{"dry_run": false, "event": "healed", "mono_ns": 5761672234929, "reason": "controller", "trial_id": "rf7-00929", "wall_ns": 1795679364708890726}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5793338861263, "mono_after_ns": 5778340334888, "mono_before_ns": 5778338861263, "trial_id": "rf7-00932", "wall_after_ns": 1795679381376991389, "wall_before_ns": 1795679381375516378}
+{"dry_run": false, "event": "healed", "mono_ns": 5779977227098, "reason": "controller", "trial_id": "rf7-00932", "wall_ns": 1795679383013882916}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5849148704783, "mono_after_ns": 5834150133831, "mono_before_ns": 5834148704783, "trial_id": "rf7-00941", "wall_after_ns": 1795679437186790311, "wall_before_ns": 1795679437185359610}
+{"dry_run": false, "event": "healed", "mono_ns": 5835904227257, "reason": "controller", "trial_id": "rf7-00941", "wall_ns": 1795679438940883157}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5897722920088, "mono_after_ns": 5882724391378, "mono_before_ns": 5882722920088, "trial_id": "rf7-00949", "wall_after_ns": 1795679485761047920, "wall_before_ns": 1795679485759575625}
+{"dry_run": false, "event": "healed", "mono_ns": 5884658211804, "reason": "controller", "trial_id": "rf7-00949", "wall_ns": 1795679487694867767}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5941924028689, "mono_after_ns": 5926925450973, "mono_before_ns": 5926924028689, "trial_id": "rf7-00956", "wall_after_ns": 1795679529962107455, "wall_before_ns": 1795679529960683783}
+{"dry_run": false, "event": "healed", "mono_ns": 5928918244711, "reason": "controller", "trial_id": "rf7-00956", "wall_ns": 1795679531954900443}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 5960037792174, "mono_after_ns": 5945039249885, "mono_before_ns": 5945037792174, "trial_id": "rf7-00959", "wall_after_ns": 1795679548075906435, "wall_before_ns": 1795679548074447612}
+{"dry_run": false, "event": "healed", "mono_ns": 5946712220841, "reason": "controller", "trial_id": "rf7-00959", "wall_ns": 1795679549748876701}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6001737017554, "mono_after_ns": 5986738452215, "mono_before_ns": 5986737017554, "trial_id": "rf7-00966", "wall_after_ns": 1795679589775108759, "wall_before_ns": 1795679589773672955}
+{"dry_run": false, "event": "healed", "mono_ns": 5988736260528, "reason": "controller", "trial_id": "rf7-00966", "wall_ns": 1795679591772915996}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6065957704677, "mono_after_ns": 6050959211624, "mono_before_ns": 6050957704677, "trial_id": "rf7-00977", "wall_after_ns": 1795679653995868278, "wall_before_ns": 1795679653994359856}
+{"dry_run": false, "event": "healed", "mono_ns": 6052622265841, "reason": "controller", "trial_id": "rf7-00977", "wall_ns": 1795679655658921615}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6083959519438, "mono_after_ns": 6068960977704, "mono_before_ns": 6068959519438, "trial_id": "rf7-00980", "wall_after_ns": 1795679671997634272, "wall_before_ns": 1795679671996174907}
+{"dry_run": false, "event": "healed", "mono_ns": 6070699233974, "reason": "controller", "trial_id": "rf7-00980", "wall_ns": 1795679673735889850}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6144338258946, "mono_after_ns": 6129339805190, "mono_before_ns": 6129338258946, "trial_id": "rf7-00990", "wall_after_ns": 1795679732376461759, "wall_before_ns": 1795679732374914294}
+{"dry_run": false, "event": "healed", "mono_ns": 6131036256392, "reason": "controller", "trial_id": "rf7-00990", "wall_ns": 1795679734072912146}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6191083483605, "mono_after_ns": 6176084902942, "mono_before_ns": 6176083483605, "trial_id": "rf7-00998", "wall_after_ns": 1795679779121559625, "wall_before_ns": 1795679779120139043}
+{"dry_run": false, "event": "healed", "mono_ns": 6178112256927, "reason": "controller", "trial_id": "rf7-00998", "wall_ns": 1795679781148912808}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6215609624291, "mono_after_ns": 6200611061125, "mono_before_ns": 6200609624291, "trial_id": "rf7-01002", "wall_after_ns": 1795679803647717562, "wall_before_ns": 1795679803646279558}
+{"dry_run": false, "event": "healed", "mono_ns": 6202616183081, "reason": "controller", "trial_id": "rf7-01002", "wall_ns": 1795679805652839015}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6257812587226, "mono_after_ns": 6242814042784, "mono_before_ns": 6242812587226, "trial_id": "rf7-01009", "wall_after_ns": 1795679845850699324, "wall_before_ns": 1795679845849242672}
+{"dry_run": false, "event": "healed", "mono_ns": 6244479262140, "reason": "controller", "trial_id": "rf7-01009", "wall_ns": 1795679847515917893}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6306506775055, "mono_after_ns": 6291508183343, "mono_before_ns": 6291506775055, "trial_id": "rf7-01017", "wall_after_ns": 1795679894544839817, "wall_before_ns": 1795679894543430580}
+{"dry_run": false, "event": "healed", "mono_ns": 6293195208478, "reason": "controller", "trial_id": "rf7-01017", "wall_ns": 1795679896231864347}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6366670846193, "mono_after_ns": 6351672270189, "mono_before_ns": 6351670846193, "trial_id": "rf7-01027", "wall_after_ns": 1795679954708926723, "wall_before_ns": 1795679954707501671}
+{"dry_run": false, "event": "healed", "mono_ns": 6353350262856, "reason": "controller", "trial_id": "rf7-01027", "wall_ns": 1795679956386918715}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6395099121137, "mono_after_ns": 6380100565120, "mono_before_ns": 6380099121137, "trial_id": "rf7-01032", "wall_after_ns": 1795679983137221673, "wall_before_ns": 1795679983135776030}
+{"dry_run": false, "event": "healed", "mono_ns": 6381923203412, "reason": "controller", "trial_id": "rf7-01032", "wall_ns": 1795679984959859335}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6418469516432, "mono_after_ns": 6403470951237, "mono_before_ns": 6403469516432, "trial_id": "rf7-01036", "wall_after_ns": 1795680006507607812, "wall_before_ns": 1795680006506171951}
+{"dry_run": false, "event": "healed", "mono_ns": 6405098225316, "reason": "controller", "trial_id": "rf7-01036", "wall_ns": 1795680008134881137}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6486267882801, "mono_after_ns": 6471269420600, "mono_before_ns": 6471267882801, "trial_id": "rf7-01047", "wall_after_ns": 1795680074306077318, "wall_before_ns": 1795680074304538184}
+{"dry_run": false, "event": "healed", "mono_ns": 6472935212892, "reason": "controller", "trial_id": "rf7-01047", "wall_ns": 1795680075971868433}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6508250264396, "mono_after_ns": 6493251658132, "mono_before_ns": 6493250264396, "trial_id": "rf7-01051", "wall_after_ns": 1795680096288314736, "wall_before_ns": 1795680096286919855}
+{"dry_run": false, "event": "healed", "mono_ns": 6494944191609, "reason": "controller", "trial_id": "rf7-01051", "wall_ns": 1795680097980847568}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6555108117565, "mono_after_ns": 6540109511639, "mono_before_ns": 6540108117565, "trial_id": "rf7-01059", "wall_after_ns": 1795680143146168223, "wall_before_ns": 1795680143144772596}
+{"dry_run": false, "event": "healed", "mono_ns": 6541816237012, "reason": "controller", "trial_id": "rf7-01059", "wall_ns": 1795680144852892977}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6619524712802, "mono_after_ns": 6604526105357, "mono_before_ns": 6604524712802, "trial_id": "rf7-01070", "wall_after_ns": 1795680207562761909, "wall_before_ns": 1795680207561368257}
+{"dry_run": false, "event": "healed", "mono_ns": 6606526223057, "reason": "controller", "trial_id": "rf7-01070", "wall_ns": 1795680209562878498}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6661612806816, "mono_after_ns": 6646614255088, "mono_before_ns": 6646612806816, "trial_id": "rf7-01077", "wall_after_ns": 1795680249650911598, "wall_before_ns": 1795680249649462248}
+{"dry_run": false, "event": "healed", "mono_ns": 6648262224763, "reason": "controller", "trial_id": "rf7-01077", "wall_ns": 1795680251298880789}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6667510323621, "mono_after_ns": 6652511725316, "mono_before_ns": 6652510323621, "trial_id": "rf7-01078", "wall_after_ns": 1795680255548381845, "wall_before_ns": 1795680255546979089}
+{"dry_run": false, "event": "healed", "mono_ns": 6654227220797, "reason": "controller", "trial_id": "rf7-01078", "wall_ns": 1795680257263876687}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6740209684446, "mono_after_ns": 6725211122687, "mono_before_ns": 6725209684446, "trial_id": "rf7-01090", "wall_after_ns": 1795680328247779293, "wall_before_ns": 1795680328246339761}
+{"dry_run": false, "event": "healed", "mono_ns": 6727055235952, "reason": "controller", "trial_id": "rf7-01090", "wall_ns": 1795680330091891855}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6786515421617, "mono_after_ns": 6771516850661, "mono_before_ns": 6771515421617, "trial_id": "rf7-01098", "wall_after_ns": 1795680374553507182, "wall_before_ns": 1795680374552077173}
+{"dry_run": false, "event": "healed", "mono_ns": 6773189285032, "reason": "controller", "trial_id": "rf7-01098", "wall_ns": 1795680376225940711}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6798071478133, "mono_after_ns": 6783072977787, "mono_before_ns": 6783071478133, "trial_id": "rf7-01100", "wall_after_ns": 1795680386109634267, "wall_before_ns": 1795680386108133409}
+{"dry_run": false, "event": "healed", "mono_ns": 6784764226014, "reason": "controller", "trial_id": "rf7-01100", "wall_ns": 1795680387800881899}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6869400091790, "mono_after_ns": 6854401513780, "mono_before_ns": 6854400091790, "trial_id": "rf7-01112", "wall_after_ns": 1795680457438170223, "wall_before_ns": 1795680457436747040}
+{"dry_run": false, "event": "healed", "mono_ns": 6856129250334, "reason": "controller", "trial_id": "rf7-01112", "wall_ns": 1795680459165906184}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6899343397679, "mono_after_ns": 6884344830474, "mono_before_ns": 6884343397679, "trial_id": "rf7-01117", "wall_after_ns": 1795680487381487086, "wall_before_ns": 1795680487380053055}
+{"dry_run": false, "event": "healed", "mono_ns": 6886012204009, "reason": "controller", "trial_id": "rf7-01117", "wall_ns": 1795680489048859891}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6947031058784, "mono_after_ns": 6932032516167, "mono_before_ns": 6932031058784, "trial_id": "rf7-01125", "wall_after_ns": 1795680535069172727, "wall_before_ns": 1795680535067714152}
+{"dry_run": false, "event": "healed", "mono_ns": 6933707260211, "reason": "controller", "trial_id": "rf7-01125", "wall_ns": 1795680536743916023}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 6958356595621, "mono_after_ns": 6943358036301, "mono_before_ns": 6943356595621, "trial_id": "rf7-01127", "wall_after_ns": 1795680546394692931, "wall_before_ns": 1795680546393251073}
+{"dry_run": false, "event": "healed", "mono_ns": 6945020176160, "reason": "controller", "trial_id": "rf7-01127", "wall_ns": 1795680548056832162}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7028332424088, "mono_after_ns": 7013333838070, "mono_before_ns": 7013332424088, "trial_id": "rf7-01139", "wall_after_ns": 1795680616370494678, "wall_before_ns": 1795680616369079565}
+{"dry_run": false, "event": "healed", "mono_ns": 7015010250174, "reason": "controller", "trial_id": "rf7-01139", "wall_ns": 1795680618046906069}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7065798848334, "mono_after_ns": 7050800271867, "mono_before_ns": 7050798848334, "trial_id": "rf7-01145", "wall_after_ns": 1795680653836928414, "wall_before_ns": 1795680653835503495}
+{"dry_run": false, "event": "healed", "mono_ns": 7052566202314, "reason": "controller", "trial_id": "rf7-01145", "wall_ns": 1795680655602858183}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7107973899028, "mono_after_ns": 7092975343951, "mono_before_ns": 7092973899028, "trial_id": "rf7-01152", "wall_after_ns": 1795680696012000460, "wall_before_ns": 1795680696010553898}
+{"dry_run": false, "event": "healed", "mono_ns": 7094956233751, "reason": "controller", "trial_id": "rf7-01152", "wall_ns": 1795680697992889451}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7149070868493, "mono_after_ns": 7134072356894, "mono_before_ns": 7134070868493, "trial_id": "rf7-01159", "wall_after_ns": 1795680737109013420, "wall_before_ns": 1795680737107523471}
+{"dry_run": false, "event": "healed", "mono_ns": 7135771236061, "reason": "controller", "trial_id": "rf7-01159", "wall_ns": 1795680738807891929}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7178859087109, "mono_after_ns": 7163860532493, "mono_before_ns": 7163859087109, "trial_id": "rf7-01164", "wall_after_ns": 1795680766897188951, "wall_before_ns": 1795680766895742517}
+{"dry_run": false, "event": "healed", "mono_ns": 7165539246394, "reason": "controller", "trial_id": "rf7-01164", "wall_ns": 1795680768575902128}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7207015517862, "mono_after_ns": 7192016924742, "mono_before_ns": 7192015517862, "trial_id": "rf7-01169", "wall_after_ns": 1795680795053581317, "wall_before_ns": 1795680795052173466}
+{"dry_run": false, "event": "healed", "mono_ns": 7194026272098, "reason": "controller", "trial_id": "rf7-01169", "wall_ns": 1795680797062927795}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7254119959680, "mono_after_ns": 7239121406369, "mono_before_ns": 7239119959680, "trial_id": "rf7-01177", "wall_after_ns": 1795680842158062914, "wall_before_ns": 1795680842156615168}
+{"dry_run": false, "event": "healed", "mono_ns": 7240887278067, "reason": "controller", "trial_id": "rf7-01177", "wall_ns": 1795680843923933783}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7315079916735, "mono_after_ns": 7300081373939, "mono_before_ns": 7300079916735, "trial_id": "rf7-01187", "wall_after_ns": 1795680903118030478, "wall_before_ns": 1795680903116571763}
+{"dry_run": false, "event": "healed", "mono_ns": 7301727215577, "reason": "controller", "trial_id": "rf7-01187", "wall_ns": 1795680904763871569}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7350743670673, "mono_after_ns": 7335745185651, "mono_before_ns": 7335743670673, "trial_id": "rf7-01193", "wall_after_ns": 1795680938781842276, "wall_before_ns": 1795680938780326121}
+{"dry_run": false, "event": "healed", "mono_ns": 7337380257368, "reason": "controller", "trial_id": "rf7-01193", "wall_ns": 1795680940416913254}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7411745238872, "mono_after_ns": 7396746616041, "mono_before_ns": 7396745238872, "trial_id": "rf7-01203", "wall_after_ns": 1795680999783272920, "wall_before_ns": 1795680999781894171}
+{"dry_run": false, "event": "healed", "mono_ns": 7399100188924, "reason": "controller", "trial_id": "rf7-01203", "wall_ns": 1795681002136844934}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7444935098219, "mono_after_ns": 7429936508854, "mono_before_ns": 7429935098219, "trial_id": "rf7-01208", "wall_after_ns": 1795681032973165440, "wall_before_ns": 1795681032971753879}
+{"dry_run": false, "event": "healed", "mono_ns": 7431605231212, "reason": "controller", "trial_id": "rf7-01208", "wall_ns": 1795681034641887028}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7497908847069, "mono_after_ns": 7482910278962, "mono_before_ns": 7482908847069, "trial_id": "rf7-01217", "wall_after_ns": 1795681085946935549, "wall_before_ns": 1795681085945502604}
+{"dry_run": false, "event": "healed", "mono_ns": 7484686230732, "reason": "controller", "trial_id": "rf7-01217", "wall_ns": 1795681087722886503}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7516822393661, "mono_after_ns": 7501823807846, "mono_before_ns": 7501822393661, "trial_id": "rf7-01220", "wall_after_ns": 1795681104860464314, "wall_before_ns": 1795681104859049201}
+{"dry_run": false, "event": "healed", "mono_ns": 7503510191342, "reason": "controller", "trial_id": "rf7-01220", "wall_ns": 1795681106546847168}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7546062751689, "mono_after_ns": 7531064290107, "mono_before_ns": 7531062751689, "trial_id": "rf7-01225", "wall_after_ns": 1795681134100946699, "wall_before_ns": 1795681134099407163}
+{"dry_run": false, "event": "healed", "mono_ns": 7532708212300, "reason": "controller", "trial_id": "rf7-01225", "wall_ns": 1795681135744868170}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7592900635552, "mono_after_ns": 7577902113382, "mono_before_ns": 7577900635552, "trial_id": "rf7-01233", "wall_after_ns": 1795681180938769831, "wall_before_ns": 1795681180937291073}
+{"dry_run": false, "event": "healed", "mono_ns": 7579559264165, "reason": "controller", "trial_id": "rf7-01233", "wall_ns": 1795681182595919959}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7654970931321, "mono_after_ns": 7639972409503, "mono_before_ns": 7639970931321, "trial_id": "rf7-01243", "wall_after_ns": 1795681243009066067, "wall_before_ns": 1795681243007586976}
+{"dry_run": false, "event": "healed", "mono_ns": 7641636269597, "reason": "controller", "trial_id": "rf7-01243", "wall_ns": 1795681244672925409}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7701629774062, "mono_after_ns": 7686631213494, "mono_before_ns": 7686629774062, "trial_id": "rf7-01251", "wall_after_ns": 1795681289667870122, "wall_before_ns": 1795681289666429569}
+{"dry_run": false, "event": "healed", "mono_ns": 7688634272257, "reason": "controller", "trial_id": "rf7-01251", "wall_ns": 1795681291670928105}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7748860182219, "mono_after_ns": 7733861583694, "mono_before_ns": 7733860182219, "trial_id": "rf7-01259", "wall_after_ns": 1795681336898240161, "wall_before_ns": 1795681336896837748}
+{"dry_run": false, "event": "healed", "mono_ns": 7735538227045, "reason": "controller", "trial_id": "rf7-01259", "wall_ns": 1795681338574882906}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7772729824775, "mono_after_ns": 7757731250017, "mono_before_ns": 7757729824775, "trial_id": "rf7-01263", "wall_after_ns": 1795681360767906502, "wall_before_ns": 1795681360766480359}
+{"dry_run": false, "event": "healed", "mono_ns": 7759726212646, "reason": "controller", "trial_id": "rf7-01263", "wall_ns": 1795681362762868525}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7812451571746, "mono_after_ns": 7797453018201, "mono_before_ns": 7797451571746, "trial_id": "rf7-01270", "wall_after_ns": 1795681400489674810, "wall_before_ns": 1795681400488227247}
+{"dry_run": false, "event": "healed", "mono_ns": 7799753196247, "reason": "controller", "trial_id": "rf7-01270", "wall_ns": 1795681402789852256}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7860818859346, "mono_after_ns": 7845820307980, "mono_before_ns": 7845818859346, "trial_id": "rf7-01278", "wall_after_ns": 1795681448856964582, "wall_before_ns": 1795681448855514929}
+{"dry_run": false, "event": "healed", "mono_ns": 7847894253974, "reason": "controller", "trial_id": "rf7-01278", "wall_ns": 1795681450930909580}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7896706853282, "mono_after_ns": 7881708300098, "mono_before_ns": 7881706853282, "trial_id": "rf7-01284", "wall_after_ns": 1795681484744956648, "wall_before_ns": 1795681484743508788}
+{"dry_run": false, "event": "healed", "mono_ns": 7883723199388, "reason": "controller", "trial_id": "rf7-01284", "wall_ns": 1795681486759855289}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7937009748631, "mono_after_ns": 7922011213167, "mono_before_ns": 7922009748631, "trial_id": "rf7-01291", "wall_after_ns": 1795681525047869725, "wall_before_ns": 1795681525046404201}
+{"dry_run": false, "event": "healed", "mono_ns": 7923730255262, "reason": "controller", "trial_id": "rf7-01291", "wall_ns": 1795681526766910965}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 7966455167853, "mono_after_ns": 7951456651696, "mono_before_ns": 7951455167853, "trial_id": "rf7-01296", "wall_after_ns": 1795681554493308220, "wall_before_ns": 1795681554491823285}
+{"dry_run": false, "event": "healed", "mono_ns": 7953140217285, "reason": "controller", "trial_id": "rf7-01296", "wall_ns": 1795681556176873144}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8030454768166, "mono_after_ns": 8015456262993, "mono_before_ns": 8015454768166, "trial_id": "rf7-01307", "wall_after_ns": 1795681618492919528, "wall_before_ns": 1795681618491423729}
+{"dry_run": false, "event": "healed", "mono_ns": 8017110216331, "reason": "controller", "trial_id": "rf7-01307", "wall_ns": 1795681620146872176}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8076269234712, "mono_after_ns": 8061270687849, "mono_before_ns": 8061269234712, "trial_id": "rf7-01315", "wall_after_ns": 1795681664307344377, "wall_before_ns": 1795681664305890262}
+{"dry_run": false, "event": "healed", "mono_ns": 8063370189077, "reason": "controller", "trial_id": "rf7-01315", "wall_ns": 1795681666406844920}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8101638280124, "mono_after_ns": 8086639718464, "mono_before_ns": 8086638280124, "trial_id": "rf7-01319", "wall_after_ns": 1795681689676375106, "wall_before_ns": 1795681689674935146}
+{"dry_run": false, "event": "healed", "mono_ns": 8088739247925, "reason": "controller", "trial_id": "rf7-01319", "wall_ns": 1795681691775903866}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8163098775247, "mono_after_ns": 8148100242339, "mono_before_ns": 8148098775247, "trial_id": "rf7-01329", "wall_after_ns": 1795681751136898908, "wall_before_ns": 1795681751135430723}
+{"dry_run": false, "event": "healed", "mono_ns": 8150224222657, "reason": "controller", "trial_id": "rf7-01329", "wall_ns": 1795681753260878522}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8198896367536, "mono_after_ns": 8183897767354, "mono_before_ns": 8183896367536, "trial_id": "rf7-01335", "wall_after_ns": 1795681786934423922, "wall_before_ns": 1795681786933022987}
+{"dry_run": false, "event": "healed", "mono_ns": 8185564198160, "reason": "controller", "trial_id": "rf7-01335", "wall_ns": 1795681788600854066}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8229524457147, "mono_after_ns": 8214525891946, "mono_before_ns": 8214524457147, "trial_id": "rf7-01340", "wall_after_ns": 1795681817562548399, "wall_before_ns": 1795681817561112424}
+{"dry_run": false, "event": "healed", "mono_ns": 8216216206001, "reason": "controller", "trial_id": "rf7-01340", "wall_ns": 1795681819252861647}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8290480614667, "mono_after_ns": 8275482019053, "mono_before_ns": 8275480614667, "trial_id": "rf7-01350", "wall_after_ns": 1795681878518675709, "wall_before_ns": 1795681878517270183}
+{"dry_run": false, "event": "healed", "mono_ns": 8277163217405, "reason": "controller", "trial_id": "rf7-01350", "wall_ns": 1795681880199873313}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8315021926956, "mono_after_ns": 8300023357415, "mono_before_ns": 8300021926956, "trial_id": "rf7-01354", "wall_after_ns": 1795681903060013952, "wall_before_ns": 1795681903058582445}
+{"dry_run": false, "event": "healed", "mono_ns": 8301686294760, "reason": "controller", "trial_id": "rf7-01354", "wall_ns": 1795681904722950421}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8336501259256, "mono_after_ns": 8321502685760, "mono_before_ns": 8321501259256, "trial_id": "rf7-01358", "wall_after_ns": 1795681924539342382, "wall_before_ns": 1795681924537914823}
+{"dry_run": false, "event": "healed", "mono_ns": 8323196286884, "reason": "controller", "trial_id": "rf7-01358", "wall_ns": 1795681926232942285}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8388813866723, "mono_after_ns": 8373815300912, "mono_before_ns": 8373813866723, "trial_id": "rf7-01367", "wall_after_ns": 1795681976851957511, "wall_before_ns": 1795681976850522105}
+{"dry_run": false, "event": "healed", "mono_ns": 8375457236201, "reason": "controller", "trial_id": "rf7-01367", "wall_ns": 1795681978493891634}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8443537353362, "mono_after_ns": 8428538802378, "mono_before_ns": 8428537353362, "trial_id": "rf7-01376", "wall_after_ns": 1795682031575458969, "wall_before_ns": 1795682031574008365}
+{"dry_run": false, "event": "healed", "mono_ns": 8430543219939, "reason": "controller", "trial_id": "rf7-01376", "wall_ns": 1795682033579875804}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8462503368462, "mono_after_ns": 8447504823322, "mono_before_ns": 8447503368462, "trial_id": "rf7-01379", "wall_after_ns": 1795682050541479850, "wall_before_ns": 1795682050540023970}
+{"dry_run": false, "event": "healed", "mono_ns": 8449136235590, "reason": "controller", "trial_id": "rf7-01379", "wall_ns": 1795682052172891506}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8516896153683, "mono_after_ns": 8501897582824, "mono_before_ns": 8501896153683, "trial_id": "rf7-01388", "wall_after_ns": 1795682104934239401, "wall_before_ns": 1795682104932809004}
+{"dry_run": false, "event": "healed", "mono_ns": 8503613191882, "reason": "controller", "trial_id": "rf7-01388", "wall_ns": 1795682106649847495}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8580574965773, "mono_after_ns": 8565576391103, "mono_before_ns": 8565574965773, "trial_id": "rf7-01399", "wall_after_ns": 1795682168613047707, "wall_before_ns": 1795682168611621401}
+{"dry_run": false, "event": "healed", "mono_ns": 8567607220674, "reason": "controller", "trial_id": "rf7-01399", "wall_ns": 1795682170643876561}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8609155370157, "mono_after_ns": 8594156796875, "mono_before_ns": 8594155370157, "trial_id": "rf7-01404", "wall_after_ns": 1795682197193453496, "wall_before_ns": 1795682197192025332}
+{"dry_run": false, "event": "healed", "mono_ns": 8595838190800, "reason": "controller", "trial_id": "rf7-01404", "wall_ns": 1795682198874846764}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8631251069734, "mono_after_ns": 8616252507788, "mono_before_ns": 8616251069734, "trial_id": "rf7-01408", "wall_after_ns": 1795682219289164249, "wall_before_ns": 1795682219287724968}
+{"dry_run": false, "event": "healed", "mono_ns": 8617959221203, "reason": "controller", "trial_id": "rf7-01408", "wall_ns": 1795682220995877082}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8666047409289, "mono_after_ns": 8651048825669, "mono_before_ns": 8651047409289, "trial_id": "rf7-01414", "wall_after_ns": 1795682254085482340, "wall_before_ns": 1795682254084064517}
+{"dry_run": false, "event": "healed", "mono_ns": 8652708221997, "reason": "controller", "trial_id": "rf7-01414", "wall_ns": 1795682255744877932}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8739647100157, "mono_after_ns": 8724648521892, "mono_before_ns": 8724647100157, "trial_id": "rf7-01427", "wall_after_ns": 1795682327685178387, "wall_before_ns": 1795682327683755623}
+{"dry_run": false, "event": "healed", "mono_ns": 8726647218212, "reason": "controller", "trial_id": "rf7-01427", "wall_ns": 1795682329683874016}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8763283687869, "mono_after_ns": 8748285141515, "mono_before_ns": 8748283687869, "trial_id": "rf7-01431", "wall_after_ns": 1795682351321798096, "wall_before_ns": 1795682351320343341}
+{"dry_run": false, "event": "healed", "mono_ns": 8749933282235, "reason": "controller", "trial_id": "rf7-01431", "wall_ns": 1795682352969937984}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8786527700478, "mono_after_ns": 8771529152670, "mono_before_ns": 8771527700478, "trial_id": "rf7-01435", "wall_after_ns": 1795682374565809175, "wall_before_ns": 1795682374564355975}
+{"dry_run": false, "event": "healed", "mono_ns": 8773503290690, "reason": "controller", "trial_id": "rf7-01435", "wall_ns": 1795682376539946585}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8862965394463, "mono_after_ns": 8847966805888, "mono_before_ns": 8847965394463, "trial_id": "rf7-01448", "wall_after_ns": 1795682451003462425, "wall_before_ns": 1795682451002049847}
+{"dry_run": false, "event": "healed", "mono_ns": 8849637273233, "reason": "controller", "trial_id": "rf7-01448", "wall_ns": 1795682452673928456}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8907100258411, "mono_after_ns": 8892101667995, "mono_before_ns": 8892100258411, "trial_id": "rf7-01455", "wall_after_ns": 1795682495138324532, "wall_before_ns": 1795682495136913832}
+{"dry_run": false, "event": "healed", "mono_ns": 8894104204723, "reason": "controller", "trial_id": "rf7-01455", "wall_ns": 1795682497140860684}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8931236611867, "mono_after_ns": 8916238096728, "mono_before_ns": 8916236611867, "trial_id": "rf7-01459", "wall_after_ns": 1795682519274753264, "wall_before_ns": 1795682519273266717}
+{"dry_run": false, "event": "healed", "mono_ns": 8917908226737, "reason": "controller", "trial_id": "rf7-01459", "wall_ns": 1795682520944882650}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 8985938575508, "mono_after_ns": 8970939986975, "mono_before_ns": 8970938575508, "trial_id": "rf7-01468", "wall_after_ns": 1795682573976643510, "wall_before_ns": 1795682573975231162}
+{"dry_run": false, "event": "healed", "mono_ns": 8972909237632, "reason": "controller", "trial_id": "rf7-01468", "wall_ns": 1795682575945893500}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9031387559930, "mono_after_ns": 9016388961647, "mono_before_ns": 9016387559930, "trial_id": "rf7-01476", "wall_after_ns": 1795682619425618175, "wall_before_ns": 1795682619424215350}
+{"dry_run": false, "event": "healed", "mono_ns": 9018056232449, "reason": "controller", "trial_id": "rf7-01476", "wall_ns": 1795682621092888346}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9067863107668, "mono_after_ns": 9052864577590, "mono_before_ns": 9052863107668, "trial_id": "rf7-01482", "wall_after_ns": 1795682655901234040, "wall_before_ns": 1795682655899762794}
+{"dry_run": false, "event": "healed", "mono_ns": 9054894266118, "reason": "controller", "trial_id": "rf7-01482", "wall_ns": 1795682657930921862}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9079202224430, "mono_after_ns": 9064203659295, "mono_before_ns": 9064202224430, "trial_id": "rf7-01484", "wall_after_ns": 1795682667240315776, "wall_before_ns": 1795682667238879976}
+{"dry_run": false, "event": "healed", "mono_ns": 9066237238451, "reason": "controller", "trial_id": "rf7-01484", "wall_ns": 1795682669273894316}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9139051172414, "mono_after_ns": 9124052622695, "mono_before_ns": 9124051172414, "trial_id": "rf7-01494", "wall_after_ns": 1795682727089279265, "wall_before_ns": 1795682727087827696}
+{"dry_run": false, "event": "healed", "mono_ns": 9125727236396, "reason": "controller", "trial_id": "rf7-01494", "wall_ns": 1795682728763892151}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9169665283282, "mono_after_ns": 9154666771978, "mono_before_ns": 9154665283282, "trial_id": "rf7-01499", "wall_after_ns": 1795682757703428515, "wall_before_ns": 1795682757701938812}
+{"dry_run": false, "event": "healed", "mono_ns": 9156333255796, "reason": "controller", "trial_id": "rf7-01499", "wall_ns": 1795682759369911697}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9232821051409, "mono_after_ns": 9217822489727, "mono_before_ns": 9217821051409, "trial_id": "rf7-01510", "wall_after_ns": 1795682820859146178, "wall_before_ns": 1795682820857706946}
+{"dry_run": false, "event": "healed", "mono_ns": 9219475263004, "reason": "controller", "trial_id": "rf7-01510", "wall_ns": 1795682822511918880}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9267136348128, "mono_after_ns": 9252137786346, "mono_before_ns": 9252136348128, "trial_id": "rf7-01516", "wall_after_ns": 1795682855174443144, "wall_before_ns": 1795682855173003539}
+{"dry_run": false, "event": "healed", "mono_ns": 9255094289504, "reason": "controller", "trial_id": "rf7-01516", "wall_ns": 1795682858130944821}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9321767188469, "mono_after_ns": 9306768618105, "mono_before_ns": 9306767188469, "trial_id": "rf7-01525", "wall_after_ns": 1795682909805274590, "wall_before_ns": 1795682909803843361}
+{"dry_run": false, "event": "healed", "mono_ns": 9308460227843, "reason": "controller", "trial_id": "rf7-01525", "wall_ns": 1795682911496883757}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9327380651361, "mono_after_ns": 9312382084836, "mono_before_ns": 9312380651361, "trial_id": "rf7-01526", "wall_after_ns": 1795682915418741366, "wall_before_ns": 1795682915417306849}
+{"dry_run": false, "event": "healed", "mono_ns": 9314062224130, "reason": "controller", "trial_id": "rf7-01526", "wall_ns": 1795682917098880011}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9398029656494, "mono_after_ns": 9383031073993, "mono_before_ns": 9383029656494, "trial_id": "rf7-01538", "wall_after_ns": 1795682986067730611, "wall_before_ns": 1795682986066311609}
+{"dry_run": false, "event": "healed", "mono_ns": 9385019204021, "reason": "controller", "trial_id": "rf7-01538", "wall_ns": 1795682988055859861}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9416674443758, "mono_after_ns": 9401675861536, "mono_before_ns": 9401674443758, "trial_id": "rf7-01541", "wall_after_ns": 1795683004712518072, "wall_before_ns": 1795683004711099297}
+{"dry_run": false, "event": "healed", "mono_ns": 9403752216409, "reason": "controller", "trial_id": "rf7-01541", "wall_ns": 1795683006788872215}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9454552546465, "mono_after_ns": 9439553980597, "mono_before_ns": 9439552546465, "trial_id": "rf7-01547", "wall_after_ns": 1795683042590637144, "wall_before_ns": 1795683042589201793}
+{"dry_run": false, "event": "healed", "mono_ns": 9441203209664, "reason": "controller", "trial_id": "rf7-01547", "wall_ns": 1795683044239865578}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9503248537622, "mono_after_ns": 9488249952225, "mono_before_ns": 9488248537622, "trial_id": "rf7-01555", "wall_after_ns": 1795683091286608737, "wall_before_ns": 1795683091285193130}
+{"dry_run": false, "event": "healed", "mono_ns": 9490324218811, "reason": "controller", "trial_id": "rf7-01555", "wall_ns": 1795683093360874692}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9554674143453, "mono_after_ns": 9539675566775, "mono_before_ns": 9539674143453, "trial_id": "rf7-01564", "wall_after_ns": 1795683142712223235, "wall_before_ns": 1795683142710798812}
+{"dry_run": false, "event": "healed", "mono_ns": 9541352233907, "reason": "controller", "trial_id": "rf7-01564", "wall_ns": 1795683144388889803}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9583504881386, "mono_after_ns": 9568506332997, "mono_before_ns": 9568504881386, "trial_id": "rf7-01569", "wall_after_ns": 1795683171542989605, "wall_before_ns": 1795683171541536814}
+{"dry_run": false, "event": "healed", "mono_ns": 9570157252574, "reason": "controller", "trial_id": "rf7-01569", "wall_ns": 1795683173193908316}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9637793888429, "mono_after_ns": 9622795361440, "mono_before_ns": 9622793888429, "trial_id": "rf7-01578", "wall_after_ns": 1795683225832018077, "wall_before_ns": 1795683225830543928}
+{"dry_run": false, "event": "healed", "mono_ns": 9624634217324, "reason": "controller", "trial_id": "rf7-01578", "wall_ns": 1795683227670873124}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9685892649756, "mono_after_ns": 9670894081597, "mono_before_ns": 9670892649756, "trial_id": "rf7-01586", "wall_after_ns": 1795683273930738232, "wall_before_ns": 1795683273929305225}
+{"dry_run": false, "event": "healed", "mono_ns": 9672676279147, "reason": "controller", "trial_id": "rf7-01586", "wall_ns": 1795683275712934707}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9709650487171, "mono_after_ns": 9694651896471, "mono_before_ns": 9694650487171, "trial_id": "rf7-01590", "wall_after_ns": 1795683297688553068, "wall_before_ns": 1795683297687142280}
+{"dry_run": false, "event": "healed", "mono_ns": 9696336221712, "reason": "controller", "trial_id": "rf7-01590", "wall_ns": 1795683299372877522}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9775629456845, "mono_after_ns": 9760630882824, "mono_before_ns": 9760629456845, "trial_id": "rf7-01601", "wall_after_ns": 1795683363667539305, "wall_before_ns": 1795683363666112390}
+{"dry_run": false, "event": "healed", "mono_ns": 9762313194497, "reason": "controller", "trial_id": "rf7-01601", "wall_ns": 1795683365349850512}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9787099062799, "mono_after_ns": 9772100493671, "mono_before_ns": 9772099062799, "trial_id": "rf7-01603", "wall_after_ns": 1795683375137150238, "wall_before_ns": 1795683375135718121}
+{"dry_run": false, "event": "healed", "mono_ns": 9774087211937, "reason": "controller", "trial_id": "rf7-01603", "wall_ns": 1795683377123867895}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9848917800999, "mono_after_ns": 9833919221901, "mono_before_ns": 9833917800999, "trial_id": "rf7-01613", "wall_after_ns": 1795683436955878454, "wall_before_ns": 1795683436954456656}
+{"dry_run": false, "event": "healed", "mono_ns": 9835586206171, "reason": "controller", "trial_id": "rf7-01613", "wall_ns": 1795683438622862069}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9889826502387, "mono_after_ns": 9874827919381, "mono_before_ns": 9874826502387, "trial_id": "rf7-01620", "wall_after_ns": 1795683477864575872, "wall_before_ns": 1795683477863157920}
+{"dry_run": false, "event": "healed", "mono_ns": 9876580193751, "reason": "controller", "trial_id": "rf7-01620", "wall_ns": 1795683479616849642}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9948345328815, "mono_after_ns": 9933346733532, "mono_before_ns": 9933345328815, "trial_id": "rf7-01630", "wall_after_ns": 1795683536383390056, "wall_before_ns": 1795683536381984340}
+{"dry_run": false, "event": "healed", "mono_ns": 9935019201572, "reason": "controller", "trial_id": "rf7-01630", "wall_ns": 1795683538055857516}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 9992344174763, "mono_after_ns": 9977345629788, "mono_before_ns": 9977344174763, "trial_id": "rf7-01637", "wall_after_ns": 1795683580382286326, "wall_before_ns": 1795683580380830305}
+{"dry_run": false, "event": "healed", "mono_ns": 9979029242915, "reason": "controller", "trial_id": "rf7-01637", "wall_ns": 1795683582065898599}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10016099240438, "mono_after_ns": 10001100691827, "mono_before_ns": 10001099240438, "trial_id": "rf7-01641", "wall_after_ns": 1795683604137348445, "wall_before_ns": 1795683604135895992}
+{"dry_run": false, "event": "healed", "mono_ns": 10003199216717, "reason": "controller", "trial_id": "rf7-01641", "wall_ns": 1795683606235872622}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10048340097168, "mono_after_ns": 10033341513398, "mono_before_ns": 10033340097168, "trial_id": "rf7-01646", "wall_after_ns": 1795683636378169839, "wall_before_ns": 1795683636376752743}
+{"dry_run": false, "event": "healed", "mono_ns": 10034988235096, "reason": "controller", "trial_id": "rf7-01646", "wall_ns": 1795683638024890592}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10111366455883, "mono_after_ns": 10096367877653, "mono_before_ns": 10096366455883, "trial_id": "rf7-01657", "wall_after_ns": 1795683699404534176, "wall_before_ns": 1795683699403111071}
+{"dry_run": false, "event": "healed", "mono_ns": 10098346212177, "reason": "controller", "trial_id": "rf7-01657", "wall_ns": 1795683701382867678}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10159789399905, "mono_after_ns": 10144790826822, "mono_before_ns": 10144789399905, "trial_id": "rf7-01665", "wall_after_ns": 1795683747827483333, "wall_before_ns": 1795683747826055334}
+{"dry_run": false, "event": "healed", "mono_ns": 10146458233034, "reason": "controller", "trial_id": "rf7-01665", "wall_ns": 1795683749494889018}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10172023314039, "mono_after_ns": 10157024698711, "mono_before_ns": 10157023314039, "trial_id": "rf7-01667", "wall_after_ns": 1795683760061355244, "wall_before_ns": 1795683760059969224}
+{"dry_run": false, "event": "healed", "mono_ns": 10159024224819, "reason": "controller", "trial_id": "rf7-01667", "wall_ns": 1795683762060880706}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10208420651260, "mono_after_ns": 10193422062238, "mono_before_ns": 10193420651260, "trial_id": "rf7-01673", "wall_after_ns": 1795683796458718823, "wall_before_ns": 1795683796457306694}
+{"dry_run": false, "event": "healed", "mono_ns": 10195414192995, "reason": "controller", "trial_id": "rf7-01673", "wall_ns": 1795683798450848905}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10270401436511, "mono_after_ns": 10255402823458, "mono_before_ns": 10255401436511, "trial_id": "rf7-01683", "wall_after_ns": 1795683858439480007, "wall_before_ns": 1795683858438091962}
+{"dry_run": false, "event": "healed", "mono_ns": 10257148233980, "reason": "controller", "trial_id": "rf7-01683", "wall_ns": 1795683860184889814}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10293542095954, "mono_after_ns": 10278543512945, "mono_before_ns": 10278542095954, "trial_id": "rf7-01687", "wall_after_ns": 1795683881580169476, "wall_before_ns": 1795683881578751728}
+{"dry_run": false, "event": "healed", "mono_ns": 10280575204411, "reason": "controller", "trial_id": "rf7-01687", "wall_ns": 1795683883611860298}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10370709604747, "mono_after_ns": 10355711052922, "mono_before_ns": 10355709604747, "trial_id": "rf7-01700", "wall_after_ns": 1795683958747709479, "wall_before_ns": 1795683958746260102}
+{"dry_run": false, "event": "healed", "mono_ns": 10357636243632, "reason": "controller", "trial_id": "rf7-01700", "wall_ns": 1795683960672899420}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10383643661829, "mono_after_ns": 10368645073053, "mono_before_ns": 10368643661829, "trial_id": "rf7-01702", "wall_after_ns": 1795683971681729565, "wall_before_ns": 1795683971680317290}
+{"dry_run": false, "event": "healed", "mono_ns": 10371304264896, "reason": "controller", "trial_id": "rf7-01702", "wall_ns": 1795683974340920743}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10428051779405, "mono_after_ns": 10413053224314, "mono_before_ns": 10413051779405, "trial_id": "rf7-01709", "wall_after_ns": 1795684016089880905, "wall_before_ns": 1795684016088434758}
+{"dry_run": false, "event": "healed", "mono_ns": 10415051250171, "reason": "controller", "trial_id": "rf7-01709", "wall_ns": 1795684018087906013}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10493489928701, "mono_after_ns": 10478491400014, "mono_before_ns": 10478489928701, "trial_id": "rf7-01720", "wall_after_ns": 1795684081528056698, "wall_before_ns": 1795684081526584180}
+{"dry_run": false, "event": "healed", "mono_ns": 10480184286930, "reason": "controller", "trial_id": "rf7-01720", "wall_ns": 1795684083220942616}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10523009405812, "mono_after_ns": 10508010926517, "mono_before_ns": 10508009405812, "trial_id": "rf7-01725", "wall_after_ns": 1795684111047583140, "wall_before_ns": 1795684111046060986}
+{"dry_run": false, "event": "healed", "mono_ns": 10509748274701, "reason": "controller", "trial_id": "rf7-01725", "wall_ns": 1795684112784930446}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10577737124083, "mono_after_ns": 10562738526501, "mono_before_ns": 10562737124083, "trial_id": "rf7-01734", "wall_after_ns": 1795684165775182944, "wall_before_ns": 1795684165773779446}
+{"dry_run": false, "event": "healed", "mono_ns": 10564496275604, "reason": "controller", "trial_id": "rf7-01734", "wall_ns": 1795684167532931338}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10607288044035, "mono_after_ns": 10592289500074, "mono_before_ns": 10592288044035, "trial_id": "rf7-01739", "wall_after_ns": 1795684195326156614, "wall_before_ns": 1795684195324699486}
+{"dry_run": false, "event": "healed", "mono_ns": 10593938352383, "reason": "controller", "trial_id": "rf7-01739", "wall_ns": 1795684196975008147}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10662422469428, "mono_after_ns": 10647423936555, "mono_before_ns": 10647422469428, "trial_id": "rf7-01748", "wall_after_ns": 1795684250460593219, "wall_before_ns": 1795684250459124725}
+{"dry_run": false, "event": "healed", "mono_ns": 10649375285213, "reason": "controller", "trial_id": "rf7-01748", "wall_ns": 1795684252411940973}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10686709667478, "mono_after_ns": 10671711122629, "mono_before_ns": 10671709667478, "trial_id": "rf7-01752", "wall_after_ns": 1795684274747779228, "wall_before_ns": 1795684274746322833}
+{"dry_run": false, "event": "healed", "mono_ns": 10673798249655, "reason": "controller", "trial_id": "rf7-01752", "wall_ns": 1795684276834905508}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10742787716426, "mono_after_ns": 10727789160316, "mono_before_ns": 10727787716426, "trial_id": "rf7-01761", "wall_after_ns": 1795684330825816770, "wall_before_ns": 1795684330824371869}
+{"dry_run": false, "event": "healed", "mono_ns": 10729461273421, "reason": "controller", "trial_id": "rf7-01761", "wall_ns": 1795684332497929045}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10771080683557, "mono_after_ns": 10756082165296, "mono_before_ns": 10756080683557, "trial_id": "rf7-01766", "wall_after_ns": 1795684359118821931, "wall_before_ns": 1795684359117339099}
+{"dry_run": false, "event": "healed", "mono_ns": 10757824280672, "reason": "controller", "trial_id": "rf7-01766", "wall_ns": 1795684360860936368}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10818565159592, "mono_after_ns": 10803566621020, "mono_before_ns": 10803565159592, "trial_id": "rf7-01774", "wall_after_ns": 1795684406603277595, "wall_before_ns": 1795684406601814869}
+{"dry_run": false, "event": "healed", "mono_ns": 10805223203685, "reason": "controller", "trial_id": "rf7-01774", "wall_ns": 1795684408259859550}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10842188686402, "mono_after_ns": 10827190114041, "mono_before_ns": 10827188686402, "trial_id": "rf7-01778", "wall_after_ns": 1795684430226770525, "wall_before_ns": 1795684430225341808}
+{"dry_run": false, "event": "healed", "mono_ns": 10829142265959, "reason": "controller", "trial_id": "rf7-01778", "wall_ns": 1795684432178921665}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10891455469670, "mono_after_ns": 10876456902852, "mono_before_ns": 10876455469670, "trial_id": "rf7-01786", "wall_after_ns": 1795684479493559381, "wall_before_ns": 1795684479492124909}
+{"dry_run": false, "event": "healed", "mono_ns": 10878109219088, "reason": "controller", "trial_id": "rf7-01786", "wall_ns": 1795684481145874955}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10932944770326, "mono_after_ns": 10917946207446, "mono_before_ns": 10917944770326, "trial_id": "rf7-01793", "wall_after_ns": 1795684520982864018, "wall_before_ns": 1795684520981425659}
+{"dry_run": false, "event": "healed", "mono_ns": 10919931216498, "reason": "controller", "trial_id": "rf7-01793", "wall_ns": 1795684522967872320}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 10981406499020, "mono_after_ns": 10966407915654, "mono_before_ns": 10966406499020, "trial_id": "rf7-01801", "wall_after_ns": 1795684569444572207, "wall_before_ns": 1795684569443154490}
+{"dry_run": false, "event": "healed", "mono_ns": 10968091278540, "reason": "controller", "trial_id": "rf7-01801", "wall_ns": 1795684571127934306}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11041669533369, "mono_after_ns": 11026670942843, "mono_before_ns": 11026669533369, "trial_id": "rf7-01811", "wall_after_ns": 1795684629707599299, "wall_before_ns": 1795684629706188637}
+{"dry_run": false, "event": "healed", "mono_ns": 11028686184116, "reason": "controller", "trial_id": "rf7-01811", "wall_ns": 1795684631722839974}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11072697953025, "mono_after_ns": 11057699390311, "mono_before_ns": 11057697953025, "trial_id": "rf7-01816", "wall_after_ns": 1795684660736046779, "wall_before_ns": 1795684660734608523}
+{"dry_run": false, "event": "healed", "mono_ns": 11059623211298, "reason": "controller", "trial_id": "rf7-01816", "wall_ns": 1795684662659866846}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11096088819649, "mono_after_ns": 11081090241232, "mono_before_ns": 11081088819649, "trial_id": "rf7-01820", "wall_after_ns": 1795684684126897673, "wall_before_ns": 1795684684125474833}
+{"dry_run": false, "event": "healed", "mono_ns": 11082777235737, "reason": "controller", "trial_id": "rf7-01820", "wall_ns": 1795684685813891658}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11136411143164, "mono_after_ns": 11121412569872, "mono_before_ns": 11121411143164, "trial_id": "rf7-01827", "wall_after_ns": 1795684724449226420, "wall_before_ns": 1795684724447798286}
+{"dry_run": false, "event": "healed", "mono_ns": 11123107207425, "reason": "controller", "trial_id": "rf7-01827", "wall_ns": 1795684726143863275}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11183078900976, "mono_after_ns": 11168080385970, "mono_before_ns": 11168078900976, "trial_id": "rf7-01835", "wall_after_ns": 1795684771117042602, "wall_before_ns": 1795684771115556708}
+{"dry_run": false, "event": "healed", "mono_ns": 11169756296579, "reason": "controller", "trial_id": "rf7-01835", "wall_ns": 1795684772792952306}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11229463257406, "mono_after_ns": 11214464698485, "mono_before_ns": 11214463257406, "trial_id": "rf7-01843", "wall_after_ns": 1795684817501355015, "wall_before_ns": 1795684817499912923}
+{"dry_run": false, "event": "healed", "mono_ns": 11216174258576, "reason": "controller", "trial_id": "rf7-01843", "wall_ns": 1795684819210914372}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11269925418912, "mono_after_ns": 11254926809450, "mono_before_ns": 11254925418912, "trial_id": "rf7-01850", "wall_after_ns": 1795684857963465913, "wall_before_ns": 1795684857962074410}
+{"dry_run": false, "event": "healed", "mono_ns": 11256943285755, "reason": "controller", "trial_id": "rf7-01850", "wall_ns": 1795684859979941587}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11311528994095, "mono_after_ns": 11296530420224, "mono_before_ns": 11296528994095, "trial_id": "rf7-01857", "wall_after_ns": 1795684899567076841, "wall_before_ns": 1795684899565649536}
+{"dry_run": false, "event": "healed", "mono_ns": 11298203237757, "reason": "controller", "trial_id": "rf7-01857", "wall_ns": 1795684901239893325}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11350496561517, "mono_after_ns": 11335497995167, "mono_before_ns": 11335496561517, "trial_id": "rf7-01864", "wall_after_ns": 1795684938534651731, "wall_before_ns": 1795684938533216978}
+{"dry_run": false, "event": "healed", "mono_ns": 11337159194733, "reason": "controller", "trial_id": "rf7-01864", "wall_ns": 1795684940195850585}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11393886281938, "mono_after_ns": 11378887752373, "mono_before_ns": 11378886281938, "trial_id": "rf7-01871", "wall_after_ns": 1795684981924408945, "wall_before_ns": 1795684981922937355}
+{"dry_run": false, "event": "healed", "mono_ns": 11380530255185, "reason": "controller", "trial_id": "rf7-01871", "wall_ns": 1795684983566910991}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11423515404560, "mono_after_ns": 11408516867920, "mono_before_ns": 11408515404560, "trial_id": "rf7-01876", "wall_after_ns": 1795685011553524362, "wall_before_ns": 1795685011552060004}
+{"dry_run": false, "event": "healed", "mono_ns": 11410857199795, "reason": "controller", "trial_id": "rf7-01876", "wall_ns": 1795685013893855676}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11502233444017, "mono_after_ns": 11487234854007, "mono_before_ns": 11487233444017, "trial_id": "rf7-01889", "wall_after_ns": 1795685090271510487, "wall_before_ns": 1795685090270099412}
+{"dry_run": false, "event": "healed", "mono_ns": 11489881205094, "reason": "controller", "trial_id": "rf7-01889", "wall_ns": 1795685092917860893}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11514659388966, "mono_after_ns": 11499660810642, "mono_before_ns": 11499659388966, "trial_id": "rf7-01891", "wall_after_ns": 1795685102697467162, "wall_before_ns": 1795685102696044471}
+{"dry_run": false, "event": "healed", "mono_ns": 11501841194405, "reason": "controller", "trial_id": "rf7-01891", "wall_ns": 1795685104877850294}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11574593514812, "mono_after_ns": 11559594950926, "mono_before_ns": 11559593514812, "trial_id": "rf7-01901", "wall_after_ns": 1795685162631607520, "wall_before_ns": 1795685162630169990}
+{"dry_run": false, "event": "healed", "mono_ns": 11561292309019, "reason": "controller", "trial_id": "rf7-01901", "wall_ns": 1795685164328964844}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11622755366640, "mono_after_ns": 11607756791177, "mono_before_ns": 11607755366640, "trial_id": "rf7-01909", "wall_after_ns": 1795685210793447657, "wall_before_ns": 1795685210792022077}
+{"dry_run": false, "event": "healed", "mono_ns": 11609881264763, "reason": "controller", "trial_id": "rf7-01909", "wall_ns": 1795685212917920497}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11665678877878, "mono_after_ns": 11650680352482, "mono_before_ns": 11650678877878, "trial_id": "rf7-01916", "wall_after_ns": 1795685253717009069, "wall_before_ns": 1795685253715533366}
+{"dry_run": false, "event": "healed", "mono_ns": 11652337255350, "reason": "controller", "trial_id": "rf7-01916", "wall_ns": 1795685255373911259}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11689732339121, "mono_after_ns": 11674733749416, "mono_before_ns": 11674732339121, "trial_id": "rf7-01920", "wall_after_ns": 1795685277770405924, "wall_before_ns": 1795685277768994646}
+{"dry_run": false, "event": "healed", "mono_ns": 11676382219210, "reason": "controller", "trial_id": "rf7-01920", "wall_ns": 1795685279418875101}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11736663729735, "mono_after_ns": 11721665145472, "mono_before_ns": 11721663729735, "trial_id": "rf7-01928", "wall_after_ns": 1795685324701802031, "wall_before_ns": 1795685324700385271}
+{"dry_run": false, "event": "healed", "mono_ns": 11723459269198, "reason": "controller", "trial_id": "rf7-01928", "wall_ns": 1795685326495924942}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11771610249896, "mono_after_ns": 11756611683566, "mono_before_ns": 11756610249896, "trial_id": "rf7-01934", "wall_after_ns": 1795685359648340188, "wall_before_ns": 1795685359646905024}
+{"dry_run": false, "event": "healed", "mono_ns": 11758573261107, "reason": "controller", "trial_id": "rf7-01934", "wall_ns": 1795685361609916614}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11819239460934, "mono_after_ns": 11804240896829, "mono_before_ns": 11804239460934, "trial_id": "rf7-01942", "wall_after_ns": 1795685407277553337, "wall_before_ns": 1795685407276116402}
+{"dry_run": false, "event": "healed", "mono_ns": 11806408223692, "reason": "controller", "trial_id": "rf7-01942", "wall_ns": 1795685409444879560}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11843589262115, "mono_after_ns": 11828590679310, "mono_before_ns": 11828589262115, "trial_id": "rf7-01946", "wall_after_ns": 1795685431627335825, "wall_before_ns": 1795685431625917759}
+{"dry_run": false, "event": "healed", "mono_ns": 11830591200000, "reason": "controller", "trial_id": "rf7-01946", "wall_ns": 1795685433627855867}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11885859988986, "mono_after_ns": 11870861413888, "mono_before_ns": 11870859988986, "trial_id": "rf7-01953", "wall_after_ns": 1795685473898070499, "wall_before_ns": 1795685473896644554}
+{"dry_run": false, "event": "healed", "mono_ns": 11872552240677, "reason": "controller", "trial_id": "rf7-01953", "wall_ns": 1795685475588896546}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11953397273797, "mono_after_ns": 11938398730397, "mono_before_ns": 11938397273797, "trial_id": "rf7-01964", "wall_after_ns": 1795685541435386977, "wall_before_ns": 1795685541433929300}
+{"dry_run": false, "event": "healed", "mono_ns": 11940088215692, "reason": "controller", "trial_id": "rf7-01964", "wall_ns": 1795685543124871443}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 11995272630708, "mono_after_ns": 11980274069891, "mono_before_ns": 11980272630708, "trial_id": "rf7-01971", "wall_after_ns": 1795685583310726555, "wall_before_ns": 1795685583309286165}
+{"dry_run": false, "event": "healed", "mono_ns": 11982279282213, "reason": "controller", "trial_id": "rf7-01971", "wall_ns": 1795685585315938003}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12037068600155, "mono_after_ns": 12022070060525, "mono_before_ns": 12022068600155, "trial_id": "rf7-01978", "wall_after_ns": 1795685625106717087, "wall_before_ns": 1795685625105255603}
+{"dry_run": false, "event": "healed", "mono_ns": 12023752239416, "reason": "controller", "trial_id": "rf7-01978", "wall_ns": 1795685626788895236}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12082011804934, "mono_after_ns": 12067013314050, "mono_before_ns": 12067011804934, "trial_id": "rf7-01986", "wall_after_ns": 1795685670049970712, "wall_before_ns": 1795685670048460451}
+{"dry_run": false, "event": "healed", "mono_ns": 12068796284410, "reason": "controller", "trial_id": "rf7-01986", "wall_ns": 1795685671832940285}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12111674050905, "mono_after_ns": 12096675506003, "mono_before_ns": 12096674050905, "trial_id": "rf7-01991", "wall_after_ns": 1795685699712162481, "wall_before_ns": 1795685699710705820}
+{"dry_run": false, "event": "healed", "mono_ns": 12098712255120, "reason": "controller", "trial_id": "rf7-01991", "wall_ns": 1795685701748910891}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12164344058441, "mono_after_ns": 12149345520305, "mono_before_ns": 12149344058441, "trial_id": "rf7-02000", "wall_after_ns": 1795685752382176926, "wall_before_ns": 1795685752380713829}
+{"dry_run": false, "event": "healed", "mono_ns": 12151356197873, "reason": "controller", "trial_id": "rf7-02000", "wall_ns": 1795685754392853781}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12194962277627, "mono_after_ns": 12179963721895, "mono_before_ns": 12179962277627, "trial_id": "rf7-02005", "wall_after_ns": 1795685783000378368, "wall_before_ns": 1795685782998933084}
+{"dry_run": false, "event": "healed", "mono_ns": 12181973202853, "reason": "controller", "trial_id": "rf7-02005", "wall_ns": 1795685785009858731}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12241983305607, "mono_after_ns": 12226984702497, "mono_before_ns": 12226983305607, "trial_id": "rf7-02013", "wall_after_ns": 1795685830021359125, "wall_before_ns": 1795685830019961294}
+{"dry_run": false, "event": "healed", "mono_ns": 12228764192449, "reason": "controller", "trial_id": "rf7-02013", "wall_ns": 1795685831800848372}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12295415624772, "mono_after_ns": 12280416993174, "mono_before_ns": 12280415624772, "trial_id": "rf7-02022", "wall_after_ns": 1795685883453649809, "wall_before_ns": 1795685883452280227}
+{"dry_run": false, "event": "healed", "mono_ns": 12282098237697, "reason": "controller", "trial_id": "rf7-02022", "wall_ns": 1795685885134893044}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12330877443524, "mono_after_ns": 12315878855663, "mono_before_ns": 12315877443524, "trial_id": "rf7-02028", "wall_after_ns": 1795685918915512217, "wall_before_ns": 1795685918914099062}
+{"dry_run": false, "event": "healed", "mono_ns": 12317573213884, "reason": "controller", "trial_id": "rf7-02028", "wall_ns": 1795685920609869772}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12343966435264, "mono_after_ns": 12328967864019, "mono_before_ns": 12328966435264, "trial_id": "rf7-02030", "wall_after_ns": 1795685932004520541, "wall_before_ns": 1795685932003090555}
+{"dry_run": false, "event": "healed", "mono_ns": 12330639211590, "reason": "controller", "trial_id": "rf7-02030", "wall_ns": 1795685933675867536}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12391649387106, "mono_after_ns": 12376650804250, "mono_before_ns": 12376649387106, "trial_id": "rf7-02038", "wall_after_ns": 1795685979687460772, "wall_before_ns": 1795685979686042676}
+{"dry_run": false, "event": "healed", "mono_ns": 12378321267287, "reason": "controller", "trial_id": "rf7-02038", "wall_ns": 1795685981357923101}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12427449415991, "mono_after_ns": 12412450870164, "mono_before_ns": 12412449415991, "trial_id": "rf7-02044", "wall_after_ns": 1795686015487526793, "wall_before_ns": 1795686015486071473}
+{"dry_run": false, "event": "healed", "mono_ns": 12414450248875, "reason": "controller", "trial_id": "rf7-02044", "wall_ns": 1795686017486904768}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12498078129609, "mono_after_ns": 12483079543986, "mono_before_ns": 12483078129609, "trial_id": "rf7-02056", "wall_after_ns": 1795686086116200599, "wall_before_ns": 1795686086114785028}
+{"dry_run": false, "event": "healed", "mono_ns": 12485093237006, "reason": "controller", "trial_id": "rf7-02056", "wall_ns": 1795686088129892430}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12527573472412, "mono_after_ns": 12512574889574, "mono_before_ns": 12512573472412, "trial_id": "rf7-02061", "wall_after_ns": 1795686115611546131, "wall_before_ns": 1795686115610127485}
+{"dry_run": false, "event": "healed", "mono_ns": 12514292196178, "reason": "controller", "trial_id": "rf7-02061", "wall_ns": 1795686117328852154}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12556204217923, "mono_after_ns": 12541205643297, "mono_before_ns": 12541204217923, "trial_id": "rf7-02066", "wall_after_ns": 1795686144242299874, "wall_before_ns": 1795686144240873214}
+{"dry_run": false, "event": "healed", "mono_ns": 12543214220879, "reason": "controller", "trial_id": "rf7-02066", "wall_ns": 1795686146250876590}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12592740115008, "mono_after_ns": 12577741531757, "mono_before_ns": 12577740115008, "trial_id": "rf7-02072", "wall_after_ns": 1795686180778188215, "wall_before_ns": 1795686180776770624}
+{"dry_run": false, "event": "healed", "mono_ns": 12579447204594, "reason": "controller", "trial_id": "rf7-02072", "wall_ns": 1795686182483860338}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12639509630132, "mono_after_ns": 12624511034033, "mono_before_ns": 12624509630132, "trial_id": "rf7-02080", "wall_after_ns": 1795686227547690574, "wall_before_ns": 1795686227546285712}
+{"dry_run": false, "event": "healed", "mono_ns": 12626224203989, "reason": "controller", "trial_id": "rf7-02080", "wall_ns": 1795686229260859897}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12673687976377, "mono_after_ns": 12658689366775, "mono_before_ns": 12658687976377, "trial_id": "rf7-02086", "wall_after_ns": 1795686261726023428, "wall_before_ns": 1795686261724631727}
+{"dry_run": false, "event": "healed", "mono_ns": 12660447224250, "reason": "controller", "trial_id": "rf7-02086", "wall_ns": 1795686263483879950}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12750603249770, "mono_after_ns": 12735604676153, "mono_before_ns": 12735603249770, "trial_id": "rf7-02099", "wall_after_ns": 1795686338641332676, "wall_before_ns": 1795686338639904901}
+{"dry_run": false, "event": "healed", "mono_ns": 12737616209281, "reason": "controller", "trial_id": "rf7-02099", "wall_ns": 1795686340652864947}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12773582983001, "mono_after_ns": 12758584427347, "mono_before_ns": 12758582983001, "trial_id": "rf7-02103", "wall_after_ns": 1795686361621083877, "wall_before_ns": 1795686361619638410}
+{"dry_run": false, "event": "healed", "mono_ns": 12760361247048, "reason": "controller", "trial_id": "rf7-02103", "wall_ns": 1795686363397902603}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12827608566445, "mono_after_ns": 12812610058949, "mono_before_ns": 12812608566445, "trial_id": "rf7-02112", "wall_after_ns": 1795686415646715436, "wall_before_ns": 1795686415645221793}
+{"dry_run": false, "event": "healed", "mono_ns": 12814474253392, "reason": "controller", "trial_id": "rf7-02112", "wall_ns": 1795686417510908965}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12857093176848, "mono_after_ns": 12842094637803, "mono_before_ns": 12842093176848, "trial_id": "rf7-02117", "wall_after_ns": 1795686445131294415, "wall_before_ns": 1795686445129832293}
+{"dry_run": false, "event": "healed", "mono_ns": 12843764237462, "reason": "controller", "trial_id": "rf7-02117", "wall_ns": 1795686446800893346}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12886203524617, "mono_after_ns": 12871204925366, "mono_before_ns": 12871203524617, "trial_id": "rf7-02122", "wall_after_ns": 1795686474241581921, "wall_before_ns": 1795686474240180164}
+{"dry_run": false, "event": "healed", "mono_ns": 12873622206087, "reason": "controller", "trial_id": "rf7-02122", "wall_ns": 1795686476658862020}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12934694248640, "mono_after_ns": 12919695678264, "mono_before_ns": 12919694248640, "trial_id": "rf7-02130", "wall_after_ns": 1795686522732334776, "wall_before_ns": 1795686522730904091}
+{"dry_run": false, "event": "healed", "mono_ns": 12921705182180, "reason": "controller", "trial_id": "rf7-02130", "wall_ns": 1795686524741838071}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 12965112214772, "mono_after_ns": 12950113654836, "mono_before_ns": 12950112214772, "trial_id": "rf7-02135", "wall_after_ns": 1795686553150311382, "wall_before_ns": 1795686553148869862}
+{"dry_run": false, "event": "healed", "mono_ns": 12951783188707, "reason": "controller", "trial_id": "rf7-02135", "wall_ns": 1795686554819844685}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13004736133167, "mono_after_ns": 12989737554550, "mono_before_ns": 12989736133167, "trial_id": "rf7-02142", "wall_after_ns": 1795686592774211073, "wall_before_ns": 1795686592772788724}
+{"dry_run": false, "event": "healed", "mono_ns": 12991392231501, "reason": "controller", "trial_id": "rf7-02142", "wall_ns": 1795686594428887417}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13081217333684, "mono_after_ns": 13066218802992, "mono_before_ns": 13066217333684, "trial_id": "rf7-02155", "wall_after_ns": 1795686669255460066, "wall_before_ns": 1795686669253988746}
+{"dry_run": false, "event": "healed", "mono_ns": 13067881211052, "reason": "controller", "trial_id": "rf7-02155", "wall_ns": 1795686670917866942}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13106447624109, "mono_after_ns": 13091449113173, "mono_before_ns": 13091447624109, "trial_id": "rf7-02159", "wall_after_ns": 1795686694485769734, "wall_before_ns": 1795686694484279504}
+{"dry_run": false, "event": "healed", "mono_ns": 13093133261741, "reason": "controller", "trial_id": "rf7-02159", "wall_ns": 1795686696169917316}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13157911967115, "mono_after_ns": 13142913424118, "mono_before_ns": 13142911967115, "trial_id": "rf7-02168", "wall_after_ns": 1795686745950080972, "wall_before_ns": 1795686745948622483}
+{"dry_run": false, "event": "healed", "mono_ns": 13144911275884, "reason": "controller", "trial_id": "rf7-02168", "wall_ns": 1795686747947931650}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13180794581827, "mono_after_ns": 13165796085429, "mono_before_ns": 13165794581827, "trial_id": "rf7-02172", "wall_after_ns": 1795686768832741932, "wall_before_ns": 1795686768831237377}
+{"dry_run": false, "event": "healed", "mono_ns": 13167800262544, "reason": "controller", "trial_id": "rf7-02172", "wall_ns": 1795686770836918339}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13245067293272, "mono_after_ns": 13230068688571, "mono_before_ns": 13230067293272, "trial_id": "rf7-02183", "wall_after_ns": 1795686833105345123, "wall_before_ns": 1795686833103948659}
+{"dry_run": false, "event": "healed", "mono_ns": 13232054232576, "reason": "controller", "trial_id": "rf7-02183", "wall_ns": 1795686835090888484}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13262471671662, "mono_after_ns": 13247473158223, "mono_before_ns": 13247471671662, "trial_id": "rf7-02186", "wall_after_ns": 1795686850509814768, "wall_before_ns": 1795686850508327119}
+{"dry_run": false, "event": "healed", "mono_ns": 13249548212443, "reason": "controller", "trial_id": "rf7-02186", "wall_ns": 1795686852584868272}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13292213077985, "mono_after_ns": 13277214493298, "mono_before_ns": 13277213077985, "trial_id": "rf7-02191", "wall_after_ns": 1795686880251149813, "wall_before_ns": 1795686880249733386}
+{"dry_run": false, "event": "healed", "mono_ns": 13278859208543, "reason": "controller", "trial_id": "rf7-02191", "wall_ns": 1795686881895864420}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13337663343316, "mono_after_ns": 13322664743701, "mono_before_ns": 13322663343316, "trial_id": "rf7-02199", "wall_after_ns": 1795686925701400163, "wall_before_ns": 1795686925699998831}
+{"dry_run": false, "event": "healed", "mono_ns": 13324637193913, "reason": "controller", "trial_id": "rf7-02199", "wall_ns": 1795686927673849804}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13399414313528, "mono_after_ns": 13384415746683, "mono_before_ns": 13384414313528, "trial_id": "rf7-02209", "wall_after_ns": 1795686987452403290, "wall_before_ns": 1795686987450968922}
+{"dry_run": false, "event": "healed", "mono_ns": 13386428190004, "reason": "controller", "trial_id": "rf7-02209", "wall_ns": 1795686989464845952}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13429667676451, "mono_after_ns": 13414669149130, "mono_before_ns": 13414667676451, "trial_id": "rf7-02214", "wall_after_ns": 1795687017705805644, "wall_before_ns": 1795687017704331733}
+{"dry_run": false, "event": "healed", "mono_ns": 13416300221819, "reason": "controller", "trial_id": "rf7-02214", "wall_ns": 1795687019336877678}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13463991799356, "mono_after_ns": 13448993252770, "mono_before_ns": 13448991799356, "trial_id": "rf7-02220", "wall_after_ns": 1795687052029909257, "wall_before_ns": 1795687052028454799}
+{"dry_run": false, "event": "healed", "mono_ns": 13450989199597, "reason": "controller", "trial_id": "rf7-02220", "wall_ns": 1795687054025855442}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13536409865410, "mono_after_ns": 13521411320454, "mono_before_ns": 13521409865410, "trial_id": "rf7-02232", "wall_after_ns": 1795687124447977069, "wall_before_ns": 1795687124446520942}
+{"dry_run": false, "event": "healed", "mono_ns": 13523112235114, "reason": "controller", "trial_id": "rf7-02232", "wall_ns": 1795687126148890878}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13559933179140, "mono_after_ns": 13544934691598, "mono_before_ns": 13544933179140, "trial_id": "rf7-02236", "wall_after_ns": 1795687147971348127, "wall_before_ns": 1795687147969834408}
+{"dry_run": false, "event": "healed", "mono_ns": 13546630254770, "reason": "controller", "trial_id": "rf7-02236", "wall_ns": 1795687149666910575}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13583310459489, "mono_after_ns": 13568311891234, "mono_before_ns": 13568310459489, "trial_id": "rf7-02240", "wall_after_ns": 1795687171348547823, "wall_before_ns": 1795687171347114894}
+{"dry_run": false, "event": "healed", "mono_ns": 13569994293890, "reason": "controller", "trial_id": "rf7-02240", "wall_ns": 1795687173030949713}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13652402323742, "mono_after_ns": 13637403781590, "mono_before_ns": 13637402323742, "trial_id": "rf7-02252", "wall_after_ns": 1795687240440438117, "wall_before_ns": 1795687240438979226}
+{"dry_run": false, "event": "healed", "mono_ns": 13639442279166, "reason": "controller", "trial_id": "rf7-02252", "wall_ns": 1795687242478934854}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13663974173160, "mono_after_ns": 13648975657675, "mono_before_ns": 13648974173160, "trial_id": "rf7-02254", "wall_after_ns": 1795687252012314228, "wall_before_ns": 1795687252010828312}
+{"dry_run": false, "event": "healed", "mono_ns": 13650674255780, "reason": "controller", "trial_id": "rf7-02254", "wall_ns": 1795687253710911505}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13709307698674, "mono_after_ns": 13694309211201, "mono_before_ns": 13694307698674, "trial_id": "rf7-02262", "wall_after_ns": 1795687297345867744, "wall_before_ns": 1795687297344354030}
+{"dry_run": false, "event": "healed", "mono_ns": 13695967224665, "reason": "controller", "trial_id": "rf7-02262", "wall_ns": 1795687299003880524}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13771003546158, "mono_after_ns": 13756004917003, "mono_before_ns": 13756003546158, "trial_id": "rf7-02272", "wall_after_ns": 1795687359041573573, "wall_before_ns": 1795687359040201315}
+{"dry_run": false, "event": "healed", "mono_ns": 13757699202000, "reason": "controller", "trial_id": "rf7-02272", "wall_ns": 1795687360735857901}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13794577467137, "mono_after_ns": 13779578845740, "mono_before_ns": 13779577467137, "trial_id": "rf7-02276", "wall_after_ns": 1795687382615502383, "wall_before_ns": 1795687382614122302}
+{"dry_run": false, "event": "healed", "mono_ns": 13781266214241, "reason": "controller", "trial_id": "rf7-02276", "wall_ns": 1795687384302870187}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13846173416203, "mono_after_ns": 13831174849720, "mono_before_ns": 13831173416203, "trial_id": "rf7-02285", "wall_after_ns": 1795687434211506229, "wall_before_ns": 1795687434210071648}
+{"dry_run": false, "event": "healed", "mono_ns": 13832841202606, "reason": "controller", "trial_id": "rf7-02285", "wall_ns": 1795687435877858523}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13882316408054, "mono_after_ns": 13867317804627, "mono_before_ns": 13867316408054, "trial_id": "rf7-02291", "wall_after_ns": 1795687470354461204, "wall_before_ns": 1795687470353063303}
+{"dry_run": false, "event": "healed", "mono_ns": 13869368224210, "reason": "controller", "trial_id": "rf7-02291", "wall_ns": 1795687472404880071}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13933741940380, "mono_after_ns": 13918743390312, "mono_before_ns": 13918741940380, "trial_id": "rf7-02299", "wall_after_ns": 1795687521780046865, "wall_before_ns": 1795687521778595868}
+{"dry_run": false, "event": "healed", "mono_ns": 13920457194752, "reason": "controller", "trial_id": "rf7-02299", "wall_ns": 1795687523493850742}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 13967789981051, "mono_after_ns": 13952791470344, "mono_before_ns": 13952789981051, "trial_id": "rf7-02305", "wall_after_ns": 1795687555828126904, "wall_before_ns": 1795687555826636474}
+{"dry_run": false, "event": "healed", "mono_ns": 13954492250086, "reason": "controller", "trial_id": "rf7-02305", "wall_ns": 1795687557528905911}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14013897618661, "mono_after_ns": 13998899086179, "mono_before_ns": 13998897618661, "trial_id": "rf7-02313", "wall_after_ns": 1795687601935742671, "wall_before_ns": 1795687601934274181}
+{"dry_run": false, "event": "healed", "mono_ns": 14000897247026, "reason": "controller", "trial_id": "rf7-02313", "wall_ns": 1795687603933902925}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14060586863396, "mono_after_ns": 14045588332922, "mono_before_ns": 14045586863396, "trial_id": "rf7-02321", "wall_after_ns": 1795687648624989505, "wall_before_ns": 1795687648623518608}
+{"dry_run": false, "event": "healed", "mono_ns": 14047273254879, "reason": "controller", "trial_id": "rf7-02321", "wall_ns": 1795687650309910693}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14107160562052, "mono_after_ns": 14092161963838, "mono_before_ns": 14092160562052, "trial_id": "rf7-02329", "wall_after_ns": 1795687695198620370, "wall_before_ns": 1795687695197217469}
+{"dry_run": false, "event": "healed", "mono_ns": 14093837240321, "reason": "controller", "trial_id": "rf7-02329", "wall_ns": 1795687696873896174}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14118541709000, "mono_after_ns": 14103543145307, "mono_before_ns": 14103541709000, "trial_id": "rf7-02331", "wall_after_ns": 1795687706579801849, "wall_before_ns": 1795687706578364177}
+{"dry_run": false, "event": "healed", "mono_ns": 14105629248405, "reason": "controller", "trial_id": "rf7-02331", "wall_ns": 1795687708665904055}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14182718862583, "mono_after_ns": 14167720309648, "mono_before_ns": 14167718862583, "trial_id": "rf7-02342", "wall_after_ns": 1795687770756966195, "wall_before_ns": 1795687770755517998}
+{"dry_run": false, "event": "healed", "mono_ns": 14169367263625, "reason": "controller", "trial_id": "rf7-02342", "wall_ns": 1795687772403919418}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14200363917765, "mono_after_ns": 14185365312268, "mono_before_ns": 14185363917765, "trial_id": "rf7-02345", "wall_after_ns": 1795687788401968827, "wall_before_ns": 1795687788400573409}
+{"dry_run": false, "event": "healed", "mono_ns": 14187043192667, "reason": "controller", "trial_id": "rf7-02345", "wall_ns": 1795687790079848640}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14243185224293, "mono_after_ns": 14228186618931, "mono_before_ns": 14228185224293, "trial_id": "rf7-02352", "wall_after_ns": 1795687831223275410, "wall_before_ns": 1795687831221879657}
+{"dry_run": false, "event": "healed", "mono_ns": 14230182232892, "reason": "controller", "trial_id": "rf7-02352", "wall_ns": 1795687833218888763}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14286282333592, "mono_after_ns": 14271283780794, "mono_before_ns": 14271282333592, "trial_id": "rf7-02359", "wall_after_ns": 1795687874320437326, "wall_before_ns": 1795687874318989120}
+{"dry_run": false, "event": "healed", "mono_ns": 14272980215811, "reason": "controller", "trial_id": "rf7-02359", "wall_ns": 1795687876016871724}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14337594775237, "mono_after_ns": 14322596226516, "mono_before_ns": 14322594775237, "trial_id": "rf7-02368", "wall_after_ns": 1795687925632883044, "wall_before_ns": 1795687925631430600}
+{"dry_run": false, "event": "healed", "mono_ns": 14324573198504, "reason": "controller", "trial_id": "rf7-02368", "wall_ns": 1795687927609854379}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14400806070677, "mono_after_ns": 14385807558379, "mono_before_ns": 14385806070677, "trial_id": "rf7-02379", "wall_after_ns": 1795687988844214943, "wall_before_ns": 1795687988842726215}
+{"dry_run": false, "event": "healed", "mono_ns": 14387477304885, "reason": "controller", "trial_id": "rf7-02379", "wall_ns": 1795687990513960508}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14429033534589, "mono_after_ns": 14414034983758, "mono_before_ns": 14414033534589, "trial_id": "rf7-02384", "wall_after_ns": 1795688017071640412, "wall_before_ns": 1795688017070189893}
+{"dry_run": false, "event": "healed", "mono_ns": 14416071200044, "reason": "controller", "trial_id": "rf7-02384", "wall_ns": 1795688019107855876}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14471493339411, "mono_after_ns": 14456494787860, "mono_before_ns": 14456493339411, "trial_id": "rf7-02391", "wall_after_ns": 1795688059531444343, "wall_before_ns": 1795688059529994896}
+{"dry_run": false, "event": "healed", "mono_ns": 14458099233416, "reason": "controller", "trial_id": "rf7-02391", "wall_ns": 1795688061135889170}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14505578261800, "mono_after_ns": 14490579661245, "mono_before_ns": 14490578261800, "trial_id": "rf7-02397", "wall_after_ns": 1795688093616317873, "wall_before_ns": 1795688093614917300}
+{"dry_run": false, "event": "healed", "mono_ns": 14492251192949, "reason": "controller", "trial_id": "rf7-02397", "wall_ns": 1795688095287848916}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14547732437825, "mono_after_ns": 14532733819093, "mono_before_ns": 14532732437825, "trial_id": "rf7-02404", "wall_after_ns": 1795688135770475607, "wall_before_ns": 1795688135769093112}
+{"dry_run": false, "event": "healed", "mono_ns": 14534410231570, "reason": "controller", "trial_id": "rf7-02404", "wall_ns": 1795688137446887479}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14595597680842, "mono_after_ns": 14580599105404, "mono_before_ns": 14580597680842, "trial_id": "rf7-02412", "wall_after_ns": 1795688183635761891, "wall_before_ns": 1795688183634336362}
+{"dry_run": false, "event": "healed", "mono_ns": 14582285200185, "reason": "controller", "trial_id": "rf7-02412", "wall_ns": 1795688185321856079}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14647267169085, "mono_after_ns": 14632268601871, "mono_before_ns": 14632267169085, "trial_id": "rf7-02421", "wall_after_ns": 1795688235305258429, "wall_before_ns": 1795688235303824442}
+{"dry_run": false, "event": "healed", "mono_ns": 14633920208919, "reason": "controller", "trial_id": "rf7-02421", "wall_ns": 1795688236956864826}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14678451813331, "mono_after_ns": 14663453261138, "mono_before_ns": 14663451813331, "trial_id": "rf7-02426", "wall_after_ns": 1795688266489917735, "wall_before_ns": 1795688266488468784}
+{"dry_run": false, "event": "healed", "mono_ns": 14665451196576, "reason": "controller", "trial_id": "rf7-02426", "wall_ns": 1795688268487852541}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14697527877879, "mono_after_ns": 14682529344684, "mono_before_ns": 14682527877879, "trial_id": "rf7-02429", "wall_after_ns": 1795688285566001142, "wall_before_ns": 1795688285564533266}
+{"dry_run": false, "event": "healed", "mono_ns": 14684174222205, "reason": "controller", "trial_id": "rf7-02429", "wall_ns": 1795688287210878100}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14755447674367, "mono_after_ns": 14740449104013, "mono_before_ns": 14740447674367, "trial_id": "rf7-02439", "wall_after_ns": 1795688343485760564, "wall_before_ns": 1795688343484329207}
+{"dry_run": false, "event": "healed", "mono_ns": 14742134207619, "reason": "controller", "trial_id": "rf7-02439", "wall_ns": 1795688345170863444}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14779382864834, "mono_after_ns": 14764384332177, "mono_before_ns": 14764382864834, "trial_id": "rf7-02443", "wall_after_ns": 1795688367420988716, "wall_before_ns": 1795688367419520269}
+{"dry_run": false, "event": "healed", "mono_ns": 14766050262703, "reason": "controller", "trial_id": "rf7-02443", "wall_ns": 1795688369086918468}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14825419309374, "mono_after_ns": 14810420754604, "mono_before_ns": 14810419309374, "trial_id": "rf7-02451", "wall_after_ns": 1795688413457411150, "wall_before_ns": 1795688413455964498}
+{"dry_run": false, "event": "healed", "mono_ns": 14812445238700, "reason": "controller", "trial_id": "rf7-02451", "wall_ns": 1795688415481894469}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14871756862731, "mono_after_ns": 14856758330938, "mono_before_ns": 14856756862731, "trial_id": "rf7-02459", "wall_after_ns": 1795688459794987528, "wall_before_ns": 1795688459793518190}
+{"dry_run": false, "event": "healed", "mono_ns": 14858467229065, "reason": "controller", "trial_id": "rf7-02459", "wall_ns": 1795688461503884913}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14938606975756, "mono_after_ns": 14923608457106, "mono_before_ns": 14923606975756, "trial_id": "rf7-02470", "wall_after_ns": 1795688526645113613, "wall_before_ns": 1795688526643631055}
+{"dry_run": false, "event": "healed", "mono_ns": 14925391295847, "reason": "controller", "trial_id": "rf7-02470", "wall_ns": 1795688528427951694}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 14957172672832, "mono_after_ns": 14942174137338, "mono_before_ns": 14942172672832, "trial_id": "rf7-02473", "wall_after_ns": 1795688545210793968, "wall_before_ns": 1795688545209328280}
+{"dry_run": false, "event": "healed", "mono_ns": 14943855244923, "reason": "controller", "trial_id": "rf7-02473", "wall_ns": 1795688546891900484}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15023400293456, "mono_after_ns": 15008401758363, "mono_before_ns": 15008400293456, "trial_id": "rf7-02484", "wall_after_ns": 1795688611438414908, "wall_before_ns": 1795688611436948836}
+{"dry_run": false, "event": "healed", "mono_ns": 15010099230590, "reason": "controller", "trial_id": "rf7-02484", "wall_ns": 1795688613135886463}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15052653375691, "mono_after_ns": 15037654784587, "mono_before_ns": 15037653375691, "trial_id": "rf7-02489", "wall_after_ns": 1795688640691441164, "wall_before_ns": 1795688640690031220}
+{"dry_run": false, "event": "healed", "mono_ns": 15039439256973, "reason": "controller", "trial_id": "rf7-02489", "wall_ns": 1795688642475912790}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15073225434501, "mono_after_ns": 15058226884313, "mono_before_ns": 15058225434501, "trial_id": "rf7-02492", "wall_after_ns": 1795688661263540959, "wall_before_ns": 1795688661262089827}
+{"dry_run": false, "event": "healed", "mono_ns": 15060246255166, "reason": "controller", "trial_id": "rf7-02492", "wall_ns": 1795688663282911063}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15126973794665, "mono_after_ns": 15111975255292, "mono_before_ns": 15111973794665, "trial_id": "rf7-02501", "wall_after_ns": 1795688715011911876, "wall_before_ns": 1795688715010450082}
+{"dry_run": false, "event": "healed", "mono_ns": 15113988248177, "reason": "controller", "trial_id": "rf7-02501", "wall_ns": 1795688717024903907}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15162831400211, "mono_after_ns": 15147832806329, "mono_before_ns": 15147831400211, "trial_id": "rf7-02507", "wall_after_ns": 1795688750869462774, "wall_before_ns": 1795688750868055866}
+{"dry_run": false, "event": "healed", "mono_ns": 15149871196379, "reason": "controller", "trial_id": "rf7-02507", "wall_ns": 1795688752907852365}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15210991344560, "mono_after_ns": 15195992780323, "mono_before_ns": 15195991344560, "trial_id": "rf7-02515", "wall_after_ns": 1795688799029436780, "wall_before_ns": 1795688799028000080}
+{"dry_run": false, "event": "healed", "mono_ns": 15197816250028, "reason": "controller", "trial_id": "rf7-02515", "wall_ns": 1795688800852905820}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15257564362500, "mono_after_ns": 15242565799307, "mono_before_ns": 15242564362500, "trial_id": "rf7-02523", "wall_after_ns": 1795688845602455835, "wall_before_ns": 1795688845601017301}
+{"dry_run": false, "event": "healed", "mono_ns": 15244378218138, "reason": "controller", "trial_id": "rf7-02523", "wall_ns": 1795688847414873857}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15304855817053, "mono_after_ns": 15289857267615, "mono_before_ns": 15289855817053, "trial_id": "rf7-02531", "wall_after_ns": 1795688892893924297, "wall_before_ns": 1795688892892472504}
+{"dry_run": false, "event": "healed", "mono_ns": 15291595226546, "reason": "controller", "trial_id": "rf7-02531", "wall_ns": 1795688894631882356}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15344344446594, "mono_after_ns": 15329345900059, "mono_before_ns": 15329344446594, "trial_id": "rf7-02538", "wall_after_ns": 1795688932382556629, "wall_before_ns": 1795688932381102019}
+{"dry_run": false, "event": "healed", "mono_ns": 15331318225054, "reason": "controller", "trial_id": "rf7-02538", "wall_ns": 1795688934354880880}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15368919031059, "mono_after_ns": 15353920455291, "mono_before_ns": 15353919031059, "trial_id": "rf7-02542", "wall_after_ns": 1795688956957111847, "wall_before_ns": 1795688956955686632}
+{"dry_run": false, "event": "healed", "mono_ns": 15355914208375, "reason": "controller", "trial_id": "rf7-02542", "wall_ns": 1795688958950864337}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15423700272109, "mono_after_ns": 15408701738739, "mono_before_ns": 15408700272109, "trial_id": "rf7-02551", "wall_after_ns": 1795689011738395332, "wall_before_ns": 1795689011736927147}
+{"dry_run": false, "event": "healed", "mono_ns": 15410354205212, "reason": "controller", "trial_id": "rf7-02551", "wall_ns": 1795689013390861192}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15477377043215, "mono_after_ns": 15462378466043, "mono_before_ns": 15462377043215, "trial_id": "rf7-02560", "wall_after_ns": 1795689065415122577, "wall_before_ns": 1795689065413698716}
+{"dry_run": false, "event": "healed", "mono_ns": 15464464209136, "reason": "controller", "trial_id": "rf7-02560", "wall_ns": 1795689067500865060}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15525572365873, "mono_after_ns": 15510573779412, "mono_before_ns": 15510572365873, "trial_id": "rf7-02568", "wall_after_ns": 1795689113610435929, "wall_before_ns": 1795689113609021321}
+{"dry_run": false, "event": "healed", "mono_ns": 15512267191977, "reason": "controller", "trial_id": "rf7-02568", "wall_ns": 1795689115303847920}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15565626275516, "mono_after_ns": 15550627717761, "mono_before_ns": 15550626275516, "trial_id": "rf7-02575", "wall_after_ns": 1795689153664374227, "wall_before_ns": 1795689153662930786}
+{"dry_run": false, "event": "healed", "mono_ns": 15552631254671, "reason": "controller", "trial_id": "rf7-02575", "wall_ns": 1795689155667910484}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15572015848469, "mono_after_ns": 15557017340524, "mono_before_ns": 15557015848469, "trial_id": "rf7-02576", "wall_after_ns": 1795689160053997055, "wall_before_ns": 1795689160052504105}
+{"dry_run": false, "event": "healed", "mono_ns": 15558695271843, "reason": "controller", "trial_id": "rf7-02576", "wall_ns": 1795689161731927659}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15651552853946, "mono_after_ns": 15636554299899, "mono_before_ns": 15636552853946, "trial_id": "rf7-02589", "wall_after_ns": 1795689239590956548, "wall_before_ns": 1795689239589509411}
+{"dry_run": false, "event": "healed", "mono_ns": 15638248250416, "reason": "controller", "trial_id": "rf7-02589", "wall_ns": 1795689241284906227}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15680440449523, "mono_after_ns": 15665441869878, "mono_before_ns": 15665440449523, "trial_id": "rf7-02594", "wall_after_ns": 1795689268478526329, "wall_before_ns": 1795689268477104975}
+{"dry_run": false, "event": "healed", "mono_ns": 15667404270966, "reason": "controller", "trial_id": "rf7-02594", "wall_ns": 1795689270440926750}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15709193739678, "mono_after_ns": 15694195158049, "mono_before_ns": 15694193739678, "trial_id": "rf7-02599", "wall_after_ns": 1795689297231814639, "wall_before_ns": 1795689297230394923}
+{"dry_run": false, "event": "healed", "mono_ns": 15695886195838, "reason": "controller", "trial_id": "rf7-02599", "wall_ns": 1795689298922851706}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15763874179317, "mono_after_ns": 15748875599151, "mono_before_ns": 15748874179317, "trial_id": "rf7-02608", "wall_after_ns": 1795689351912255797, "wall_before_ns": 1795689351910834819}
+{"dry_run": false, "event": "healed", "mono_ns": 15750872185876, "reason": "controller", "trial_id": "rf7-02608", "wall_ns": 1795689353908841848}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15793621679873, "mono_after_ns": 15778623141592, "mono_before_ns": 15778621679873, "trial_id": "rf7-02613", "wall_after_ns": 1795689381659798430, "wall_before_ns": 1795689381658334993}
+{"dry_run": false, "event": "healed", "mono_ns": 15780281255685, "reason": "controller", "trial_id": "rf7-02613", "wall_ns": 1795689383317911481}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15834184984297, "mono_after_ns": 15819186553876, "mono_before_ns": 15819184984297, "trial_id": "rf7-02620", "wall_after_ns": 1795689422223210632, "wall_before_ns": 1795689422221639985}
+{"dry_run": false, "event": "healed", "mono_ns": 15820873294156, "reason": "controller", "trial_id": "rf7-02620", "wall_ns": 1795689423909949940}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15883144136213, "mono_after_ns": 15868145606515, "mono_before_ns": 15868144136213, "trial_id": "rf7-02628", "wall_after_ns": 1795689471182263053, "wall_before_ns": 1795689471180791079}
+{"dry_run": false, "event": "healed", "mono_ns": 15869870242551, "reason": "controller", "trial_id": "rf7-02628", "wall_ns": 1795689472906898265}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15912358602192, "mono_after_ns": 15897360087703, "mono_before_ns": 15897358602192, "trial_id": "rf7-02633", "wall_after_ns": 1795689500396744231, "wall_before_ns": 1795689500395257111}
+{"dry_run": false, "event": "healed", "mono_ns": 15899080216613, "reason": "controller", "trial_id": "rf7-02633", "wall_ns": 1795689502116872493}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 15984092257271, "mono_after_ns": 15969093681726, "mono_before_ns": 15969092257271, "trial_id": "rf7-02645", "wall_after_ns": 1795689572130338286, "wall_before_ns": 1795689572128912877}
+{"dry_run": false, "event": "healed", "mono_ns": 15970754282225, "reason": "controller", "trial_id": "rf7-02645", "wall_ns": 1795689573790937930}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16018365891836, "mono_after_ns": 16003367346017, "mono_before_ns": 16003365891836, "trial_id": "rf7-02651", "wall_after_ns": 1795689606404002549, "wall_before_ns": 1795689606402547420}
+{"dry_run": false, "event": "healed", "mono_ns": 16005053263703, "reason": "controller", "trial_id": "rf7-02651", "wall_ns": 1795689608089919474}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16053333218655, "mono_after_ns": 16038334700045, "mono_before_ns": 16038333218655, "trial_id": "rf7-02657", "wall_after_ns": 1795689641371356628, "wall_before_ns": 1795689641369874246}
+{"dry_run": false, "event": "healed", "mono_ns": 16040087288877, "reason": "controller", "trial_id": "rf7-02657", "wall_ns": 1795689643123944569}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16072139759131, "mono_after_ns": 16057141231803, "mono_before_ns": 16057139759131, "trial_id": "rf7-02660", "wall_after_ns": 1795689660177888443, "wall_before_ns": 1795689660176414622}
+{"dry_run": false, "event": "healed", "mono_ns": 16059187254312, "reason": "controller", "trial_id": "rf7-02660", "wall_ns": 1795689662223910110}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16131474865138, "mono_after_ns": 16116476340682, "mono_before_ns": 16116474865138, "trial_id": "rf7-02670", "wall_after_ns": 1795689719512997254, "wall_before_ns": 1795689719511520796}
+{"dry_run": false, "event": "healed", "mono_ns": 16118235213577, "reason": "controller", "trial_id": "rf7-02670", "wall_ns": 1795689721271869423}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16178250734318, "mono_after_ns": 16163252197968, "mono_before_ns": 16163250734318, "trial_id": "rf7-02678", "wall_after_ns": 1795689766288854525, "wall_before_ns": 1795689766287389810}
+{"dry_run": false, "event": "healed", "mono_ns": 16164914218453, "reason": "controller", "trial_id": "rf7-02678", "wall_ns": 1795689767950874352}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16202895790653, "mono_after_ns": 16187897253867, "mono_before_ns": 16187895790653, "trial_id": "rf7-02682", "wall_after_ns": 1795689790933910438, "wall_before_ns": 1795689790932445946}
+{"dry_run": false, "event": "healed", "mono_ns": 16189579211823, "reason": "controller", "trial_id": "rf7-02682", "wall_ns": 1795689792615867562}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16274274071760, "mono_after_ns": 16259275450988, "mono_before_ns": 16259274071760, "trial_id": "rf7-02694", "wall_after_ns": 1795689862312107475, "wall_before_ns": 1795689862310727185}
+{"dry_run": false, "event": "healed", "mono_ns": 16261277205367, "reason": "controller", "trial_id": "rf7-02694", "wall_ns": 1795689864313861191}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16303934864463, "mono_after_ns": 16288936343181, "mono_before_ns": 16288934864463, "trial_id": "rf7-02699", "wall_after_ns": 1795689891972999822, "wall_before_ns": 1795689891971519961}
+{"dry_run": false, "event": "healed", "mono_ns": 16290598211304, "reason": "controller", "trial_id": "rf7-02699", "wall_ns": 1795689893634867128}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16321347018153, "mono_after_ns": 16306348462999, "mono_before_ns": 16306347018153, "trial_id": "rf7-02702", "wall_after_ns": 1795689909385119504, "wall_before_ns": 1795689909383673789}
+{"dry_run": false, "event": "healed", "mono_ns": 16308345210988, "reason": "controller", "trial_id": "rf7-02702", "wall_ns": 1795689911381866923}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16374337358976, "mono_after_ns": 16359338806538, "mono_before_ns": 16359337358976, "trial_id": "rf7-02711", "wall_after_ns": 1795689962375463070, "wall_before_ns": 1795689962374014624}
+{"dry_run": false, "event": "healed", "mono_ns": 16361342292765, "reason": "controller", "trial_id": "rf7-02711", "wall_ns": 1795689964378948520}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16429239193139, "mono_after_ns": 16414240716327, "mono_before_ns": 16414239193139, "trial_id": "rf7-02720", "wall_after_ns": 1795690017277372875, "wall_before_ns": 1795690017275848672}
+{"dry_run": false, "event": "healed", "mono_ns": 16416099261303, "reason": "controller", "trial_id": "rf7-02720", "wall_ns": 1795690019135916897}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16472655322990, "mono_after_ns": 16457656797413, "mono_before_ns": 16457655322990, "trial_id": "rf7-02727", "wall_after_ns": 1795690060693453968, "wall_before_ns": 1795690060691978370}
+{"dry_run": false, "event": "healed", "mono_ns": 16459430256963, "reason": "controller", "trial_id": "rf7-02727", "wall_ns": 1795690062466912817}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16520098215907, "mono_after_ns": 16505099671670, "mono_before_ns": 16505098215907, "trial_id": "rf7-02735", "wall_after_ns": 1795690108136328349, "wall_before_ns": 1795690108134870984}
+{"dry_run": false, "event": "healed", "mono_ns": 16506794246156, "reason": "controller", "trial_id": "rf7-02735", "wall_ns": 1795690109830902050}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16543196180635, "mono_after_ns": 16528197669438, "mono_before_ns": 16528196180635, "trial_id": "rf7-02739", "wall_after_ns": 1795690131234325922, "wall_before_ns": 1795690131232836155}
+{"dry_run": false, "event": "healed", "mono_ns": 16530204271005, "reason": "controller", "trial_id": "rf7-02739", "wall_ns": 1795690133240926827}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16578044388726, "mono_after_ns": 16563045868711, "mono_before_ns": 16563044388726, "trial_id": "rf7-02745", "wall_after_ns": 1795690166082525148, "wall_before_ns": 1795690166081044244}
+{"dry_run": false, "event": "healed", "mono_ns": 16564996238747, "reason": "controller", "trial_id": "rf7-02745", "wall_ns": 1795690168032894572}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16618049934771, "mono_after_ns": 16603051480208, "mono_before_ns": 16603049934771, "trial_id": "rf7-02752", "wall_after_ns": 1795690206088136751, "wall_before_ns": 1795690206086590206}
+{"dry_run": false, "event": "healed", "mono_ns": 16604733256295, "reason": "controller", "trial_id": "rf7-02752", "wall_ns": 1795690207769912245}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16670641856197, "mono_after_ns": 16655643416535, "mono_before_ns": 16655641856197, "trial_id": "rf7-02761", "wall_after_ns": 1795690258680073189, "wall_before_ns": 1795690258678511630}
+{"dry_run": false, "event": "healed", "mono_ns": 16657653285384, "reason": "controller", "trial_id": "rf7-02761", "wall_ns": 1795690260689941015}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16728057634114, "mono_after_ns": 16713059092411, "mono_before_ns": 16713057634114, "trial_id": "rf7-02771", "wall_after_ns": 1795690316095748906, "wall_before_ns": 1795690316094289539}
+{"dry_run": false, "event": "healed", "mono_ns": 16715053273067, "reason": "controller", "trial_id": "rf7-02771", "wall_ns": 1795690318089929073}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16745747708730, "mono_after_ns": 16730749314721, "mono_before_ns": 16730747708730, "trial_id": "rf7-02774", "wall_after_ns": 1795690333785971727, "wall_before_ns": 1795690333784363876}
+{"dry_run": false, "event": "healed", "mono_ns": 16732401327229, "reason": "controller", "trial_id": "rf7-02774", "wall_ns": 1795690335437982856}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16775788692426, "mono_after_ns": 16760790204131, "mono_before_ns": 16760788692426, "trial_id": "rf7-02779", "wall_after_ns": 1795690363826860719, "wall_before_ns": 1795690363825347835}
+{"dry_run": false, "event": "healed", "mono_ns": 16762443302205, "reason": "controller", "trial_id": "rf7-02779", "wall_ns": 1795690365479957872}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16835988591732, "mono_after_ns": 16820990132141, "mono_before_ns": 16820988591732, "trial_id": "rf7-02789", "wall_after_ns": 1795690424026789103, "wall_before_ns": 1795690424025246874}
+{"dry_run": false, "event": "healed", "mono_ns": 16822620306841, "reason": "controller", "trial_id": "rf7-02789", "wall_ns": 1795690425656962600}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16870331165439, "mono_after_ns": 16855332622936, "mono_before_ns": 16855331165439, "trial_id": "rf7-02795", "wall_after_ns": 1795690458369279889, "wall_before_ns": 1795690458367820941}
+{"dry_run": false, "event": "healed", "mono_ns": 16857217296973, "reason": "controller", "trial_id": "rf7-02795", "wall_ns": 1795690460253952548}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16928512726279, "mono_after_ns": 16913514187519, "mono_before_ns": 16913512726279, "trial_id": "rf7-02805", "wall_after_ns": 1795690516550844175, "wall_before_ns": 1795690516549381581}
+{"dry_run": false, "event": "healed", "mono_ns": 16915235273031, "reason": "controller", "trial_id": "rf7-02805", "wall_ns": 1795690518271928596}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16951193275240, "mono_after_ns": 16936194792258, "mono_before_ns": 16936193275240, "trial_id": "rf7-02809", "wall_after_ns": 1795690539231448938, "wall_before_ns": 1795690539229930653}
+{"dry_run": false, "event": "healed", "mono_ns": 16938215270239, "reason": "controller", "trial_id": "rf7-02809", "wall_ns": 1795690541251926025}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 16986741987493, "mono_after_ns": 16971743453056, "mono_before_ns": 16971741987493, "trial_id": "rf7-02815", "wall_after_ns": 1795690574780109506, "wall_before_ns": 1795690574778642708}
+{"dry_run": false, "event": "healed", "mono_ns": 16973387296326, "reason": "controller", "trial_id": "rf7-02815", "wall_ns": 1795690576423952042}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17034266847181, "mono_after_ns": 17019268350215, "mono_before_ns": 17019266847181, "trial_id": "rf7-02823", "wall_after_ns": 1795690622305006843, "wall_before_ns": 1795690622303502640}
+{"dry_run": false, "event": "healed", "mono_ns": 17020976275799, "reason": "controller", "trial_id": "rf7-02823", "wall_ns": 1795690624012931538}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17076877345692, "mono_after_ns": 17061878829939, "mono_before_ns": 17061877345692, "trial_id": "rf7-02830", "wall_after_ns": 1795690664915486543, "wall_before_ns": 1795690664914000855}
+{"dry_run": false, "event": "healed", "mono_ns": 17063534283372, "reason": "controller", "trial_id": "rf7-02830", "wall_ns": 1795690666570939089}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17130990778869, "mono_after_ns": 17115992252149, "mono_before_ns": 17115990778869, "trial_id": "rf7-02839", "wall_after_ns": 1795690719028908655, "wall_before_ns": 1795690719027434058}
+{"dry_run": false, "event": "healed", "mono_ns": 17118123282725, "reason": "controller", "trial_id": "rf7-02839", "wall_ns": 1795690721159938585}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17178945743244, "mono_after_ns": 17163947241667, "mono_before_ns": 17163945743244, "trial_id": "rf7-02847", "wall_after_ns": 1795690766983898587, "wall_before_ns": 1795690766982398662}
+{"dry_run": false, "event": "healed", "mono_ns": 17165739257517, "reason": "controller", "trial_id": "rf7-02847", "wall_ns": 1795690768775913409}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17210053107721, "mono_after_ns": 17195054570537, "mono_before_ns": 17195053107721, "trial_id": "rf7-02852", "wall_after_ns": 1795690798091227161, "wall_before_ns": 1795690798089763162}
+{"dry_run": false, "event": "healed", "mono_ns": 17196746294014, "reason": "controller", "trial_id": "rf7-02852", "wall_ns": 1795690799782949778}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17251959057071, "mono_after_ns": 17236960544186, "mono_before_ns": 17236959057071, "trial_id": "rf7-02859", "wall_after_ns": 1795690839997200783, "wall_before_ns": 1795690839995712542}
+{"dry_run": false, "event": "healed", "mono_ns": 17238637268885, "reason": "controller", "trial_id": "rf7-02859", "wall_ns": 1795690841673924609}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17298761257681, "mono_after_ns": 17283762745254, "mono_before_ns": 17283761257681, "trial_id": "rf7-02867", "wall_after_ns": 1795690886799401797, "wall_before_ns": 1795690886797913080}
+{"dry_run": false, "event": "healed", "mono_ns": 17285475286132, "reason": "controller", "trial_id": "rf7-02867", "wall_ns": 1795690888511941748}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17329038867315, "mono_after_ns": 17314040308762, "mono_before_ns": 17314038867315, "trial_id": "rf7-02872", "wall_after_ns": 1795690917076965326, "wall_before_ns": 1795690917075522720}
+{"dry_run": false, "event": "healed", "mono_ns": 17316035267541, "reason": "controller", "trial_id": "rf7-02872", "wall_ns": 1795690919071923397}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17359203319197, "mono_after_ns": 17344204759970, "mono_before_ns": 17344203319197, "trial_id": "rf7-02877", "wall_after_ns": 1795690947241416479, "wall_before_ns": 1795690947239974617}
+{"dry_run": false, "event": "healed", "mono_ns": 17346188285416, "reason": "controller", "trial_id": "rf7-02877", "wall_ns": 1795690949224941369}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17423413458221, "mono_after_ns": 17408414871877, "mono_before_ns": 17408413458221, "trial_id": "rf7-02888", "wall_after_ns": 1795691011451528348, "wall_before_ns": 1795691011450113591}
+{"dry_run": false, "event": "healed", "mono_ns": 17410097228551, "reason": "controller", "trial_id": "rf7-02888", "wall_ns": 1795691013133884414}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17446305080124, "mono_after_ns": 17431306562746, "mono_before_ns": 17431305080124, "trial_id": "rf7-02892", "wall_after_ns": 1795691034343219390, "wall_before_ns": 1795691034341735644}
+{"dry_run": false, "event": "healed", "mono_ns": 17433378296559, "reason": "controller", "trial_id": "rf7-02892", "wall_ns": 1795691036414952339}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17495103599273, "mono_after_ns": 17480105073336, "mono_before_ns": 17480103599273, "trial_id": "rf7-02900", "wall_after_ns": 1795691083141729864, "wall_before_ns": 1795691083140254649}
+{"dry_run": false, "event": "healed", "mono_ns": 17483430279913, "reason": "controller", "trial_id": "rf7-02900", "wall_ns": 1795691086466935672}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17532140543718, "mono_after_ns": 17517142029019, "mono_before_ns": 17517140543718, "trial_id": "rf7-02906", "wall_after_ns": 1795691120178685577, "wall_before_ns": 1795691120177198915}
+{"dry_run": false, "event": "healed", "mono_ns": 17518822299938, "reason": "controller", "trial_id": "rf7-02906", "wall_ns": 1795691121858955712}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17573980283132, "mono_after_ns": 17558981737665, "mono_before_ns": 17558980283132, "trial_id": "rf7-02913", "wall_after_ns": 1795691162018394206, "wall_before_ns": 1795691162016938671}
+{"dry_run": false, "event": "healed", "mono_ns": 17560611293782, "reason": "controller", "trial_id": "rf7-02913", "wall_ns": 1795691163647949617}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17619411722387, "mono_after_ns": 17604413281365, "mono_before_ns": 17604411722387, "trial_id": "rf7-02921", "wall_after_ns": 1795691207449938231, "wall_before_ns": 1795691207448377710}
+{"dry_run": false, "event": "healed", "mono_ns": 17606423301627, "reason": "controller", "trial_id": "rf7-02921", "wall_ns": 1795691209459956844}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17650029751008, "mono_after_ns": 17635031209581, "mono_before_ns": 17635029751008, "trial_id": "rf7-02926", "wall_after_ns": 1795691238067866220, "wall_before_ns": 1795691238066406237}
+{"dry_run": false, "event": "healed", "mono_ns": 17636773350793, "reason": "controller", "trial_id": "rf7-02926", "wall_ns": 1795691239810006325}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17716592645184, "mono_after_ns": 17701594065593, "mono_before_ns": 17701592645184, "trial_id": "rf7-02937", "wall_after_ns": 1795691304630722079, "wall_before_ns": 1795691304629300064}
+{"dry_run": false, "event": "healed", "mono_ns": 17703319236363, "reason": "controller", "trial_id": "rf7-02937", "wall_ns": 1795691306355892022}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17734619518839, "mono_after_ns": 17719620941566, "mono_before_ns": 17719619518839, "trial_id": "rf7-02940", "wall_after_ns": 1795691322657598127, "wall_before_ns": 1795691322656174360}
+{"dry_run": false, "event": "healed", "mono_ns": 17721306245246, "reason": "controller", "trial_id": "rf7-02940", "wall_ns": 1795691324342901021}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17799322018967, "mono_after_ns": 17784323442839, "mono_before_ns": 17784322018967, "trial_id": "rf7-02951", "wall_after_ns": 1795691387360099330, "wall_before_ns": 1795691387358674437}
+{"dry_run": false, "event": "healed", "mono_ns": 17786329213152, "reason": "controller", "trial_id": "rf7-02951", "wall_ns": 1795691389365868696}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17823785037667, "mono_after_ns": 17808786513527, "mono_before_ns": 17808785037667, "trial_id": "rf7-02955", "wall_after_ns": 1795691411823169999, "wall_before_ns": 1795691411821693218}
+{"dry_run": false, "event": "healed", "mono_ns": 17810442183764, "reason": "controller", "trial_id": "rf7-02955", "wall_ns": 1795691413478839572}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17877371493042, "mono_after_ns": 17862372995817, "mono_before_ns": 17862371493042, "trial_id": "rf7-02964", "wall_after_ns": 1795691465409652410, "wall_before_ns": 1795691465408148527}
+{"dry_run": false, "event": "healed", "mono_ns": 17864000256015, "reason": "controller", "trial_id": "rf7-02964", "wall_ns": 1795691467036911595}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17912415026302, "mono_after_ns": 17897416527476, "mono_before_ns": 17897415026302, "trial_id": "rf7-02970", "wall_after_ns": 1795691500453184166, "wall_before_ns": 1795691500451681808}
+{"dry_run": false, "event": "healed", "mono_ns": 17899185290465, "reason": "controller", "trial_id": "rf7-02970", "wall_ns": 1795691502221946192}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 17966244814082, "mono_after_ns": 17951246262731, "mono_before_ns": 17951244814082, "trial_id": "rf7-02979", "wall_after_ns": 1795691554282919323, "wall_before_ns": 1795691554281468887}
+{"dry_run": false, "event": "healed", "mono_ns": 17952958283598, "reason": "controller", "trial_id": "rf7-02979", "wall_ns": 1795691555994939203}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 18014070186786, "mono_after_ns": 17999071668118, "mono_before_ns": 17999070186786, "trial_id": "rf7-02987", "wall_after_ns": 1795691602108324706, "wall_before_ns": 1795691602106842158}
+{"dry_run": false, "event": "healed", "mono_ns": 18000715263100, "reason": "controller", "trial_id": "rf7-02987", "wall_ns": 1795691603751918977}
+{"dry_run": false, "event": "isolated", "lease_deadline_mono_ns": 18055046602384, "mono_after_ns": 18040048147642, "mono_before_ns": 18040046602384, "trial_id": "rf7-02994", "wall_after_ns": 1795691643084804392, "wall_before_ns": 1795691643083257758}
+{"dry_run": false, "event": "healed", "mono_ns": 18041718327834, "reason": "controller", "trial_id": "rf7-02994", "wall_ns": 1795691644754983383}

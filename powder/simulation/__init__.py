@@ -21,6 +21,7 @@ from .node import NodeConfig, NodeState, SyncState
 from .network import NetworkConfig, NetworkState
 from .events import EventType, Event, EventQueue
 from .cluster import ClusterState
+from .election_times import ElectionTimesByRSMSize
 from .strategy import (
     ClusterStrategy,
     Action,
@@ -78,6 +79,7 @@ __all__ = [
     "LeaderlessUpToDateQuorumProtocol",
     "LeaderlessMajorityAvailableProtocol",
     "RaftLikeProtocol",
+    "ElectionTimesByRSMSize",
     # Simulator
     "Simulator",
     "SimulationResult",

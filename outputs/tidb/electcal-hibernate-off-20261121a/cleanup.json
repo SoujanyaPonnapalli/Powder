@@ -1,0 +1,33 @@
+{
+  "checked_at": "2026-11-21T01:35:31+00:00",
+  "outcomes": {
+    "electcal-hibernate-off-20261121a": {
+      "deleted": {
+        "instances": 4,
+        "peerings": 3,
+        "route_tables": 3,
+        "subnets": 9,
+        "igws": 3,
+        "security_groups": 3,
+        "vpcs": 3,
+        "key_pairs": 3
+      },
+      "errors": []
+    }
+  },
+  "remaining_enis_volumes": {
+    "us-east-1": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-east-2": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-west-2": {
+      "enis": [],
+      "volumes": []
+    }
+  },
+  "verified": true
+}

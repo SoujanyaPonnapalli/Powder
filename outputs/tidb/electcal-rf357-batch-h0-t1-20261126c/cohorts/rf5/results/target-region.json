@@ -1,0 +1,188 @@
+{
+  "region": {
+    "id": 6,
+    "start_key": "",
+    "end_key": "7200000000000000FB",
+    "epoch": {
+      "conf_ver": 9,
+      "version": 5
+    },
+    "peers": [
+      {
+        "role_name": "Voter",
+        "id": 7,
+        "store_id": 1
+      },
+      {
+        "role_name": "Voter",
+        "id": 14,
+        "store_id": 4
+      },
+      {
+        "role_name": "Voter",
+        "id": 19,
+        "store_id": 5
+      },
+      {
+        "role_name": "Voter",
+        "id": 26,
+        "store_id": 24
+      },
+      {
+        "role_name": "Voter",
+        "id": 31,
+        "store_id": 25
+      }
+    ],
+    "leader": {
+      "role_name": "Voter",
+      "id": 7,
+      "store_id": 1
+    },
+    "cpu_usage": 0,
+    "written_bytes": 0,
+    "read_bytes": 0,
+    "written_keys": 0,
+    "read_keys": 0,
+    "approximate_size": 1,
+    "approximate_keys": 0
+  },
+  "stores": {
+    "10.1.5.41:20160": {
+      "id": 5,
+      "address": "10.1.5.41:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-2"
+        },
+        {
+          "key": "host",
+          "value": "rf5-v3"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-2a"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.1.5.41:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673697,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673857984566519,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.1.16.129:20160": {
+      "id": 24,
+      "address": "10.1.16.129:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-2"
+        },
+        {
+          "key": "host",
+          "value": "rf5-v4"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-2b"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.1.16.129:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673745,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673855594727281,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.3.10.16:20160": {
+      "id": 25,
+      "address": "10.3.10.16:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-west-2"
+        },
+        {
+          "key": "host",
+          "value": "rf5-v5"
+        },
+        {
+          "key": "zone",
+          "value": "us-west-2a"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.3.10.16:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673754,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673854970864838,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.0.25.204:20160": {
+      "id": 1,
+      "address": "10.0.25.204:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-1"
+        },
+        {
+          "key": "host",
+          "value": "rf5-v1"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-1b"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.0.25.204:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673695,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673855353874588,
+      "node_state": 1,
+      "state_name": "Up"
+    },
+    "10.0.41.25:20160": {
+      "id": 4,
+      "address": "10.0.41.25:20160",
+      "labels": [
+        {
+          "key": "region",
+          "value": "us-east-1"
+        },
+        {
+          "key": "host",
+          "value": "rf5-v2"
+        },
+        {
+          "key": "zone",
+          "value": "us-east-1c"
+        }
+      ],
+      "version": "8.5.8",
+      "peer_address": "10.0.41.25:20160",
+      "status_address": "0.0.0.0:20180",
+      "git_hash": "a1fdd6a59bb9c8a282c15677e1894501a52425cf",
+      "start_timestamp": 1795673696,
+      "deploy_path": "/home/ubuntu/election/bin",
+      "last_heartbeat": 1795673856280520102,
+      "node_state": 1,
+      "state_name": "Up"
+    }
+  },
+  "bootstrap_regions": 5
+}
