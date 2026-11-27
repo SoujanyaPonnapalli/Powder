@@ -381,12 +381,12 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
     tail_note = "unbounded tail" if cutoff is None else f"conditioned below {cutoff:g} s"
     if measured:
         rtt = ", ".join(f"RF{k} {v * 1000:g} ms" for k, v in d["election_model"]["two_rtt_s"].items())
-        vote_note = f"elections: measured T=1 s laws, (x - 2RTT)·T + 2RTT; 2RTT {rtt}"
+        vote_note = f"measured T = 1 s laws scaled as (x - 2RTT)·T + 2RTT; 2RTT {rtt}"
     else:
         vote_note = f"vote round {vote_s * 1000:g} ms"
     fig.text(0.125, 0.08,
              f"Assumed residual stalls: Pareto, min {first_scenario['x_m'] * 1000:g} ms, "
-             f"alpha {first_scenario['alpha']:g}, {tail_note}; {vote_note}.\n"
+             f"alpha {first_scenario['alpha']:g}, {tail_note}" + (f".\nElections: {vote_note}.\n" if measured else f"; {vote_note}.\n") +
              "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
              "Independent packet-loss contribution is included in availability, not plotted.\n"
              "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."

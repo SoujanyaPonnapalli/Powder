@@ -1,0 +1,20 @@
+{
+  "handle": "raft-election-1x-v3-20261127-035541",
+  "checked_at": "2026-11-27T04:05:59+00:00",
+  "region": "us-west-2",
+  "instances": [
+    {
+      "id": "i-0a2244936e3c81763",
+      "state": "terminated",
+      "launch": "2026-11-27T03:55:59+00:00",
+      "reason": "User initiated (2026-11-27 04:03:56 GMT)"
+    }
+  ],
+  "volumes": 0,
+  "network_interfaces": 0,
+  "security_groups": 0,
+  "key_pairs": 0,
+  "verified": true,
+  "compute_estimate_usd": 0.19,
+  "note": "c7i.8xlarge quoted $1.428/h; launch 03:55:59, termination requested 04:03:56 UTC; estimate, not a bill."
+}

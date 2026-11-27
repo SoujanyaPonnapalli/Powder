@@ -472,3 +472,45 @@ quorum-specific delays, split votes or the time to first successful commit. The 
 the RTT-only proposal with actual TiKV leader-isolation trials: 1 s timeout, 3,000 samples each for RF3/RF5/RF7,
 in parallel across three Regions. The current experiment proposal is
 `docs/plans/figs-04-tikv-election-calibration.md`; no calibration VMs have launched.
+
+## v3 (2026-11-27): measured TiKV elections scaled to the timeout
+
+User request: rerun the what-if with the measured election laws, extrapolating each to timeout T as
+**x_T = (x − 2RTT)·T + 2RTT** for every measured T = 1 s duration x, with the same X axis. Run on a 32-vCPU VM.
+
+- **Election law per RSM:** the audited RF3/RF5/RF7 profile for that RSM's size (`data/election_profiles/`, 3,000
+  trials each; this deployment is RF5×20 and RF7×30), scaled as above, weights kept. At T = 1 s it is exactly the
+  measurement. **2RTT** (pre-vote + real-vote round) is the median winner pre-candidate → Leader interval over every
+  single-term election in attempt `electcal-rf357-batch-h0-t1-20261126b`'s TiKV logs: **RF3 95 ms, RF5 27 ms, RF7
+  28 ms** (n ≈ 2,600–2,850 each; asynchronous log times). RF5/RF7 quorums can stay in Virginia+Ohio; RF3's often need
+  Oregon.
+- **Stall/loss overlay:** detection U = T·(x − 2RTT) (empirical) replaces Uniform(T, 2T); the vote term is 2RTT
+  instead of a fixed 100 ms. The heartbeat-loss term uses the same empirical U with heartbeats every T/5.
+- **Unchanged from v2:** 14 timeouts 5 ms–60 s, saved 1x rho1 50%-budget deployment (50 RSMs, 10 placements),
+  500,000 runs per placement and timeout, 24 h horizon, 600 s replacement timeout, placement seeds, Pareto stalls
+  (50 ms, alpha 1.5, unbounded) at 1/day and 1/hour per leader, 0.1% independent heartbeat loss.
+- **Idealized region** is now T ≤ 2RTT = 28 ms (was T ≤ 100 ms).
+
+Run: `infra/cpu/election_timeout.sh` (source `c2cb87f`), c7i.8xlarge us-west-2, handle
+`raft-election-1x-v3-20261127-035541`; sweep 371 s; launched 03:55:59 UTC, terminated 04:03:56 UTC; all owned
+resources verified removed; about **$0.19** compute. Outputs: `outputs/figs/whatif/election_timeout-1x-measured-v3.{json,csv,png,svg}`.
+
+| T | Failure-only v2 → v3 | Low stalls v2 → v3 | High stalls v2 → v3 |
+|---:|---:|---:|---:|
+| 5 ms | 7.284 → 7.412 | 5.887 → 6.373 | 4.524 → 5.033 |
+| 100 ms | 7.111 → 7.237 | 5.862 → 5.953 | 4.506 → 4.595 |
+| 1 s | 6.497 → 6.621 | 5.733 → 5.761 | 4.432 → 4.443 |
+| 10 s | 5.564 → 5.688 | 5.357 → 5.430 | 4.369 → 4.378 |
+| 60 s | 4.793 → 4.916 | 4.749 → 4.859 | 4.243 → 4.275 |
+
+(nines; conditional MC intervals and every timeout in the JSON/CSV.)
+
+Reading: the measured elections are faster than Uniform(T, 2T) + 100 ms (RF5 mean 1.16·T + 0.027 s, RF7 1.11·T + 0.028 s,
+versus 1.5·T + 0.1 s), so failure-only availability rises by a nearly constant ~0.12 nines at every T. With stalls, the
+largest gain is at short timeouts, where nearly every stall triggers an election and its cost is now dominated by a 28 ms
+vote instead of 100 ms; v3 availability therefore keeps improving as T shrinks rather than flattening below ~200 ms as in
+v2. Spurious-election counts are essentially unchanged, because they depend on the detection time, not the vote.
+
+Limits: only T = 1 s is measured. The scaling assumes split-vote odds, heartbeat phase and tick granularity scale with T;
+at short T a real system's fixed 100 ms tick and RTT jitter would not shrink, so the T ≤ 2RTT region and the neighbouring
+points are an extrapolation, not a prediction. Stall rates and shape remain assumptions.
