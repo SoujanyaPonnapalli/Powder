@@ -3,6 +3,14 @@
     python scripts/figs/election_timeout.py [--runs 500000] [--horizon-h 24]
     python scripts/figs/render.py election
 
+Election model (default ``measured-scaled``): each RSM's measured TiKV election law at
+T = 1 s (data/election_profiles/, selected by RSM size) is extrapolated to timeout T as
+x_T = (x - 2RTT) * T + 2RTT for every measured duration x, keeping its weight. The scaled
+part T * (x - 2RTT) is the detection time to a campaign; 2RTT (pre-vote + real-vote round,
+measured per RF) is held fixed. At T = 1 s this is exactly the measurement. The scaling is an
+extrapolation, not a measurement at other timeouts. ``--election-model uniform`` reproduces the
+earlier Uniform(T, 2T) + one fixed vote round model (v2 results).
+
 The default sweep is 5 ms--60 s. Rust MC supplies failure-only protocol time
 availability for a fixed deployment. An independent analytic overlay adds
 leader-local stalls and an independent-heartbeat-loss approximation. BOTH stall
@@ -10,8 +18,9 @@ scenarios enter the main availability calculation; every unavailable second is
 counted, without applying a request deadline to just one source of downtime.
 
 Stall rates and duration shape are sensitivity ASSUMPTIONS, not measurements.
-For D ~ Pareto(x_m, alpha) and effective follower timeout U ~ Uniform(T, 2T),
-a stall blocks service for D if D <= U, otherwise U + vote_s. An already-started
+For D ~ Pareto(x_m, alpha) and detection time U (measured-scaled: the empirical
+T * (x - 2RTT); uniform model: Uniform(T, 2T)), a stall blocks service for D if
+D <= U, otherwise U + vote_s (2RTT, or the fixed vote round). An already-started
 election must finish even if the old leader resumes sooner. The default duration
 law is unbounded; --stall-max-s optionally conditions D below an explicit limit.
 The overlay represents additional non-crash processing/transport stalls, NOT
@@ -40,10 +49,55 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as K  # noqa: E402
 
 VOTE_S = 0.1
+ELECTION_MODELS = ("measured-scaled", "uniform")
+# 2RTT (pre-vote round + real-vote round, including vote persistence) per RSM size: median winner
+# pre-candidate -> Leader interval over every single-term election in attempt electcal-rf357-batch-h0-t1-20261126b
+# (n = 2,792 / 2,847 / 2,609; asynchronous TiKV log times, ms resolution). RF3 quorums often need Oregon;
+# RF5/RF7 can form an East-only quorum. Other sizes use the same nearest-size rule as the profiles.
+TWO_RTT_S = {3: 0.095, 5: 0.027, 7: 0.028}
 DEFAULT_TIMEOUTS_S = (0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60)
 DEFAULT_STALL_RATES_PER_H = (1 / 24, 1.0)
 DEFAULT_ROW = K.ROOT / "outputs/figs/deployments/rows/x1-rho1.json"
-DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
+DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json"
+LEGACY_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
+
+
+def measured_size(n: int) -> int:
+    from powder.faults.election_profiles import measured_election_times
+    return measured_election_times().size_for(n)
+
+
+def scaled_election_law(T: float, n: int):
+    """(durations, weights) of the measured law for an RSM of ``n`` voters, extrapolated to timeout T."""
+    from powder.faults.election_profiles import measured_election_times
+    if not math.isfinite(T) or T <= 0:
+        raise ValueError("require a positive finite timeout")
+    rf = measured_size(n)
+    law = measured_election_times().for_size(rf)
+    x = np.array([c.value for c in law.components], dtype=float)
+    two_rtt = TWO_RTT_S[rf]
+    if np.any(x < two_rtt):
+        raise ValueError("a measured election is shorter than 2RTT; the scaling would be negative")
+    return (x - two_rtt) * T + two_rtt, np.asarray(law.weights, dtype=float), two_rtt
+
+
+def scaled_protocol(T: float):
+    """Raft protocol whose per-RSM-size election law is the measured law scaled to timeout T."""
+    from powder.simulation import Constant, ElectionTimesByRSMSize, RaftLikeProtocol
+    from powder.simulation.distributions import Mixture
+    laws = {}
+    for rf in TWO_RTT_S:
+        values, weights, _ = scaled_election_law(T, rf)
+        laws[rf] = Mixture(weights=list(weights), components=[Constant(float(v)) for v in values])
+    return RaftLikeProtocol(election_time_dist=ElectionTimesByRSMSize(laws, fingerprint=f"scaled-T{T!r}"))
+
+
+def election_timing(model: str, T: float, n: int, vote_s: float = VOTE_S):
+    """(detection samples, weights or None, vote seconds) for the stall/loss overlay."""
+    if model == "uniform":
+        return None, None, vote_s
+    values, weights, two_rtt = scaled_election_law(T, n)
+    return values - two_rtt, weights, two_rtt
 
 
 def pareto_sf(x, x_m, alpha, max_s=None):
@@ -77,6 +131,21 @@ def _uniform_mean(values):
     return float(np.mean((values[:-1] + values[1:]) * 0.5))
 
 
+def _majority_missed(n: int, k: np.ndarray, p_loss: float) -> np.ndarray:
+    """P(a majority of all voters, among the n-1 followers, miss k consecutive heartbeats)."""
+    majority = n // 2 + 1
+    link = np.power(float(p_loss), np.asarray(k, dtype=float))
+    return sum(math.comb(n - 1, j) * link ** j * (1 - link) ** (n - 1 - j) for j in range(majority, n))
+
+
+def loss_elections_per_s_empirical(T: float, n: int, p_loss: float, detection: np.ndarray,
+                                   weights: np.ndarray) -> float:
+    """``loss_elections_per_s`` with an empirical detection time U: k = ceil(U / h), h = T/5."""
+    h = T / 5
+    k = np.maximum(1, np.ceil(detection / h - 1e-9))
+    return float(np.sum(weights * _majority_missed(n, k, p_loss))) / h
+
+
 def loss_elections_per_s(T: float, n: int, p_loss: float) -> float:
     """Rare independent-heartbeat-loss approximation, not a burst-loss model.
 
@@ -96,7 +165,7 @@ def loss_elections_per_s(T: float, n: int, p_loss: float) -> float:
 
 
 def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int = 2001,
-                  vote_s: float = VOTE_S) -> dict:
+                  vote_s: float = VOTE_S, detection=None, weights=None) -> dict:
     """Additional stall/loss downtime and elections for one otherwise healthy RSM.
 
     Poisson interval coverage gives A_overlay = exp(-rate * E[blocked]). Combining
@@ -114,12 +183,20 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
     if max_s is not None and (not math.isfinite(max_s) or max_s <= x_m):
         raise ValueError("stall max_s must be finite and greater than x_m")
 
-    u = np.linspace(T, 2 * T, grid)
-    exceedance = _uniform_mean(pareto_sf(u, x_m, alpha, max_s))
-    pre_vote_blocked = _uniform_mean(pareto_mean_min(u, x_m, alpha, max_s))
+    if detection is None:
+        u = np.linspace(T, 2 * T, grid)
+        exceedance = _uniform_mean(pareto_sf(u, x_m, alpha, max_s))
+        pre_vote_blocked = _uniform_mean(pareto_mean_min(u, x_m, alpha, max_s))
+        loss_rate_s = loss_elections_per_s(T, n, p_loss)
+    else:
+        u, w = np.asarray(detection, dtype=float), np.asarray(weights, dtype=float)
+        if u.shape != w.shape or not np.all(u > 0) or not math.isclose(float(w.sum()), 1.0, rel_tol=1e-9):
+            raise ValueError("empirical detection needs positive samples with weights summing to 1")
+        exceedance = float(np.sum(w * pareto_sf(u, x_m, alpha, max_s)))
+        pre_vote_blocked = float(np.sum(w * pareto_mean_min(u, x_m, alpha, max_s)))
+        loss_rate_s = loss_elections_per_s_empirical(T, n, p_loss, u, w)
     blocked = pre_vote_blocked + vote_s * exceedance
     rate_s = rate / 3600
-    loss_rate_s = loss_elections_per_s(T, n, p_loss)
     stall_load = rate_s * blocked
     loss_load = loss_rate_s * vote_s
     return {
@@ -149,7 +226,7 @@ def availability_summary(mean: float, se: float) -> dict:
 
 
 def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *, horizon_h: float,
-                      vote_s: float = VOTE_S, p_loss: float = 1e-3) -> dict:
+                      vote_s: float = VOTE_S, p_loss: float = 1e-3, election_model: str = "uniform") -> dict:
     """Weight repeated placements, applying each placement's overlay before averaging.
 
     Repeated placements share an MC estimate, so their SE coefficient is their
@@ -160,8 +237,10 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
     se = math.sqrt(sum((c * stats[(T, p)].se) ** 2 for p, c in counts.items())) / n_rsm
     elections = sum(c * stats[(T, p)].elections_mean for p, c in counts.items()) / n_rsm * 24 / horizon_h
     network = {}
+    timing = {p: election_timing(election_model, T, len(p), vote_s) for p in counts}
     for name, scenario in scenarios.items():
-        per = [(c, stats[(T, p)], network_model(T, len(p), scenario, p_loss=p_loss, vote_s=vote_s))
+        per = [(c, stats[(T, p)], network_model(T, len(p), scenario, p_loss=p_loss, vote_s=timing[p][2],
+                                                 detection=timing[p][0], weights=timing[p][1]))
                for p, c in counts.items()]
         diagnostics = {key: sum(c * model[key] for c, _, model in per) / n_rsm for key in per[0][2]}
         combined = sum(c * st.mean * model["uptime_factor"] for c, st, model in per) / n_rsm
@@ -171,7 +250,9 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
             "total_elections_per_rsm_day": elections + diagnostics["spurious_per_day"]
             + diagnostics["loss_spurious_per_day"],
         }
-    return {"timeout_s": T, "below_vote_round": T <= vote_s,
+    # Idealized region: the timeout is no longer than the vote rounds it must precede.
+    vote_max = max(t[2] for t in timing.values())
+    return {"timeout_s": T, "below_vote_round": T <= vote_max, "vote_round_s": vote_max,
             "failure_only": availability_summary(mean, se), "failure_elections_per_rsm_day": elections,
             "network": network}
 
@@ -211,13 +292,19 @@ def parse_args(argv=None):
     ap.add_argument("--stall-max-s", type=float, default=None,
                     help="optional conditional duration cutoff; default unbounded (no canonical 10 s cutoff)")
     ap.add_argument("--stall-alpha", type=float, default=1.5)
-    ap.add_argument("--vote-round-s", type=float, default=VOTE_S)
+    ap.add_argument("--election-model", choices=ELECTION_MODELS, default="measured-scaled",
+                    help="measured-scaled (default): measured T=1s law per RSM size, scaled to T; "
+                         "uniform: legacy Uniform(T,2T) + --vote-round-s")
+    ap.add_argument("--vote-round-s", type=float, default=VOTE_S, help="uniform model only")
     ap.add_argument("--packet-loss", type=float, default=1e-3, help="independent per-heartbeat loss assumption")
     ap.add_argument("--runs", type=int, default=500_000)
     ap.add_argument("--horizon-h", type=float, default=24.0)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
-    ap.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    ap.add_argument("--output", type=Path, default=None,
+                    help=f"default {DEFAULT_OUTPUT.name} (measured-scaled) or {LEGACY_OUTPUT.name} (uniform)")
     a = ap.parse_args(argv)
+    if a.output is None:
+        a.output = DEFAULT_OUTPUT if a.election_model == "measured-scaled" else LEGACY_OUTPUT
     if a.runs < 2 or a.threads < 1 or not math.isfinite(a.horizon_h) or a.horizon_h <= 0:
         ap.error("require runs >= 2, threads >= 1 and a positive finite horizon")
     if not all(math.isfinite(t) and t > 0 for t in a.timeouts_s) or len(set(a.timeouts_s)) != len(a.timeouts_s):
@@ -250,15 +337,18 @@ def main(argv=None) -> int:
     by = K.machines(scale, price)
     print(f"[1x] {len(dep)} RSMs, {len(counts)} unique placements, {len(a.timeouts_s)} timeouts; "
           f"extra stalls {a.stall_rates_per_h} per leader-hour (ASSUMED)", flush=True)
-    if min(a.timeouts_s) <= a.vote_round_s:
-        print(f"WARNING: T <= {a.vote_round_s:g}s is idealized: election retries/ordinary RTT delays are not modeled.",
-              flush=True)
+    vote_floor = max(TWO_RTT_S[measured_size(n)] for n in map(len, counts)) \
+        if a.election_model == "measured-scaled" else a.vote_round_s
+    if min(a.timeouts_s) <= vote_floor:
+        print(f"WARNING: T <= {vote_floor:g}s is idealized: the timeout is shorter than the vote rounds.", flush=True)
     jobs = [(T, p) for T in a.timeouts_s for p in counts]
+    protocols = {T: scaled_protocol(T) if a.election_model == "measured-scaled" else K.protocol(T, a.vote_round_s)
+                 for T in a.timeouts_s}
 
     def run(job):
         T, p = job
         return job, K.mc_stats([by[m].node_config for m in p], timeout_s=600, horizon_s=a.horizon_h * 3600,
-                               runs=a.runs, seed=K.placement_seed(p), proto=K.protocol(T, a.vote_round_s))
+                               runs=a.runs, seed=K.placement_seed(p), proto=protocols[T])
 
     stats = {}
     with ThreadPoolExecutor(a.threads) as pool:
@@ -266,29 +356,41 @@ def main(argv=None) -> int:
             stats[job] = st
             if i % len(counts) == 0:
                 print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
-    rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h,
-                              vote_s=a.vote_round_s, p_loss=a.packet_loss) for T in a.timeouts_s]
+    rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h, vote_s=a.vote_round_s,
+                              p_loss=a.packet_loss, election_model=a.election_model) for T in a.timeouts_s]
     for r in rows:
         values = []
         for name, model in r["network"].items():
             nines = "unbounded" if model["nines"] is None else f"{model['nines']:.3f}"
             values.append(f"{name} {nines} nines, {model['spurious_per_day']:.4g} stall elections/day")
         print(f"[1x] T={r['timeout_s']:g}s: {', '.join(values)}", flush=True)
-    out = {
-        "schema_version": 2, "timeouts_s": a.timeouts_s, "runs": a.runs, "horizon_h": a.horizon_h,
-        "scenario_id": K.SCENARIO, "catalogue": K.CATALOGUE,
-        "catalogue_sha256": hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
-        "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "vote_round_s": a.vote_round_s, "client_slo_s": 0.0, "packet_loss_probability": a.packet_loss,
-        "availability_metric": "protocol time availability; every unavailable second counted for failures and stalls",
-        "election_model": "effective timeout Uniform(T, 2T), then one successful vote round",
-        "stall_model": "D if D <= U, otherwise U + vote; Pareto (optionally conditioned on D < max_s)",
-        "arrival_model": "Poisson stall onsets; exponential inter-arrival times; rate per otherwise healthy leader",
-        "composition": "per-placement A_MC * exp(-stall_rate * E[blocked] - loss_election_rate * vote_round)",
-        "scenarios": scenarios,
-        "scenario_note": "stall rates, tail shape, vote RTT and packet loss are sensitivity assumptions, not measurements",
-        "ci_note": "95% normal MC intervals conditional on fixed overlay parameters; exclude stall-model uncertainty",
-        "limitations": [
+    measured = a.election_model == "measured-scaled"
+    if measured:
+        from powder.faults.election_profiles import MEASURED_PROFILES
+        election_model = {
+            "name": "measured-scaled",
+            "description": "x_T = (x - 2RTT) * T + 2RTT for each measured T=1s duration x of the RSM's size, weights kept",
+            "two_rtt_s": {str(k): v for k, v in TWO_RTT_S.items()},
+            "profiles": {str(rf): {"file": f"data/election_profiles/{name}", "profile_sha256": sha}
+                         for rf, (name, sha) in MEASURED_PROFILES.items()},
+            "rsm_size_to_profile": {str(n): measured_size(n) for n in sorted(set(map(len, counts)))},
+            "detection_for_stalls": "U = T * (x - 2RTT) (empirical); vote = 2RTT",
+        }
+        limitations = [
+            "the T-scaling is an extrapolation of one T = 1 s measurement: split-vote odds, tick granularity and "
+            "heartbeat phase are assumed to scale with T; only T = 1 s is measured",
+            "2RTT is a per-RF median from asynchronous TiKV log times, held fixed for every T",
+            "T <= 2RTT is idealized: the timeout is no longer than the vote rounds it precedes",
+            "measured laws: TiKV 8.5.8, hibernation off, Virginia/Ohio/Oregon, low load, peer-network blackhole faults",
+            "stationary independent residual stalls; no correlated host stalls or load-induced election feedback",
+            "independent heartbeat-loss rare-event approximation; not TCP or correlated burst loss",
+            "residual non-crash stalls only; exclude baseline restart/reboot, maintenance and regional-failure episodes",
+            "heartbeat interval T/5 co-varies with T; not a sweep of only one TiKV configuration option",
+            "protocol time availability is not request-success probability with retries and deadlines",
+        ]
+    else:
+        election_model = "effective timeout Uniform(T, 2T), then one successful vote round"
+        limitations = [
             "T <= vote round is idealized: split votes, retries and ordinary heartbeat RTT/jitter are not simulated",
             "effective single randomized timer, not the joint timers of all followers",
             "stationary independent residual stalls; no correlated host stalls or load-induced election feedback",
@@ -296,7 +398,23 @@ def main(argv=None) -> int:
             "residual non-crash stalls only; exclude baseline restart/reboot, maintenance and regional-failure episodes",
             "heartbeat interval T/5 co-varies with T; not a sweep of only one TiKV configuration option",
             "protocol time availability is not request-success probability with retries and deadlines",
-        ],
+        ]
+    out = {
+        "schema_version": 3 if measured else 2, "timeouts_s": a.timeouts_s, "runs": a.runs, "horizon_h": a.horizon_h,
+        "scenario_id": K.SCENARIO, "catalogue": K.CATALOGUE,
+        "catalogue_sha256": hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
+        "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "vote_round_s": vote_floor, "client_slo_s": 0.0, "packet_loss_probability": a.packet_loss,
+        "availability_metric": "protocol time availability; every unavailable second counted for failures and stalls",
+        "election_model": election_model,
+        "stall_model": "D if D <= U, otherwise U + vote; Pareto (optionally conditioned on D < max_s)",
+        "arrival_model": "Poisson stall onsets; exponential inter-arrival times; rate per otherwise healthy leader",
+        "composition": "per-placement A_MC * exp(-stall_rate * E[blocked] - loss_election_rate * vote)",
+        "scenarios": scenarios,
+        "scenario_note": ("stall rates, tail shape and packet loss are sensitivity assumptions, not measurements"
+                          + ("; election law measured at T = 1 s and scaled" if measured else "; vote RTT assumed")),
+        "ci_note": "95% normal MC intervals conditional on fixed overlay parameters; exclude stall-model uncertainty",
+        "limitations": limitations,
         "deployments": {"1x": {
             "row": str(a.row.relative_to(K.ROOT)) if a.row.is_relative_to(K.ROOT) else str(a.row),
             "row_sha256": hashlib.sha256(a.row.read_bytes()).hexdigest(),

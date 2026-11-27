@@ -120,8 +120,8 @@ def test_aggregate_weights_shared_mc_se_and_applies_rf_overlay_before_averaging(
     stats = {(T, p3): SimpleNamespace(mean=0.99, se=0.01, elections_mean=12),
              (T, p5): SimpleNamespace(mean=0.8, se=0.02, elections_mean=24)}
 
-    def overlay(timeout, n, scen, *, p_loss, vote_s):
-        assert (timeout, p_loss, vote_s) == (T, 0.2, 0.3)
+    def overlay(timeout, n, scen, *, p_loss, vote_s, detection=None, weights=None):
+        assert (timeout, p_loss, vote_s) == (T, 0.2, 0.3) and detection is None and weights is None
         return {"uptime_factor": {3: 0.8, 5: 0.5}[n], "spurious_per_day": n,
                 "loss_spurious_per_day": n / 10}
 
@@ -213,7 +213,8 @@ def test_main_json_csv_smoke_without_real_mc(monkeypatch, tmp_path):
 
     monkeypatch.setattr(E.K, "mc_stats", fake_mc)
     assert E.main(["--row", str(row_path), "--output", str(output), "--timeouts-s", "60", "0.005",
-                   "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1"]) == 0
+                   "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1",
+                   "--election-model", "uniform"]) == 0
     assert len(calls) == 4  # Two timeouts times two UNIQUE placements, not three RSMs.
     assert {kw["proto"] for _, kw in calls} == {(0.005, 0.1), (60, 0.1)}
     assert all(kw["runs"] == 2 and kw["horizon_s"] == 86400 for _, kw in calls)
@@ -261,3 +262,91 @@ def test_render_round_trip_with_null_nines_and_optional_cutoff(tmp_path, max_s):
     render.election(str(path))
     assert path.with_suffix(".png").stat().st_size > 1000
     assert path.with_suffix(".svg").stat().st_size > 1000
+
+
+# --- measured-scaled election model (v3) -------------------------------------------------------
+
+def measured_x(rf):
+    from powder.faults.election_profiles import measured_election_times
+    law = measured_election_times().for_size(rf)
+    return np.array([c.value for c in law.components]), np.array(law.weights)
+
+
+@pytest.mark.parametrize("rf", [3, 5, 7])
+def test_scaled_law_is_exact_at_one_second_and_affine_in_T(rf):
+    x, w = measured_x(rf)
+    r = E.TWO_RTT_S[rf]
+    v1, w1, rtt = E.scaled_election_law(1.0, rf)
+    assert rtt == r and np.array_equal(w1, w)
+    assert np.allclose(v1, x, rtol=0, atol=1e-15)          # T = 1 s reproduces the measurement
+    for T in (0.005, 0.1, 10, 60):
+        vT, _, _ = E.scaled_election_law(T, rf)
+        assert np.allclose(vT, (x - r) * T + r)
+        assert np.sum(w * vT) == pytest.approx((np.sum(w * x) - r) * T + r)
+        assert vT.min() > r                                 # never below the two vote rounds
+
+
+def test_scaled_law_selects_by_rsm_size():
+    assert np.array_equal(E.scaled_election_law(2.0, 4)[0], E.scaled_election_law(2.0, 3)[0])
+    assert np.array_equal(E.scaled_election_law(2.0, 9)[0], E.scaled_election_law(2.0, 7)[0])
+    proto = E.scaled_protocol(5.0)
+    for n, rf in ((3, 3), (5, 5), (7, 7)):
+        assert proto.election_time_dist_for(n).mean == pytest.approx(
+            (measured_x(rf)[0] @ measured_x(rf)[1] - E.TWO_RTT_S[rf]) * 5 + E.TWO_RTT_S[rf])
+    with pytest.raises(ValueError):
+        E.scaled_election_law(0.0, 5)
+
+
+def test_empirical_overlay_matches_uniform_overlay_for_uniform_samples():
+    """The empirical path reproduces the legacy integral when fed Uniform(T, 2T) samples."""
+    T, n = 1.0, 5
+    u = np.linspace(T, 2 * T, 200_001)
+    w = np.full(u.size, 1 / u.size)
+    legacy = E.network_model(T, n, scenario(1.0), p_loss=1e-3, vote_s=0.1)
+    empirical = E.network_model(T, n, scenario(1.0), p_loss=1e-3, vote_s=0.1, detection=u, weights=w)
+    for key in ("timeout_exceedance_probability", "mean_blocked_s_per_stall", "stall_unavailability"):
+        assert empirical[key] == pytest.approx(legacy[key], rel=1e-4)
+    assert empirical["loss_spurious_per_day"] == pytest.approx(legacy["loss_spurious_per_day"], rel=1e-3)
+
+
+def test_measured_overlay_uses_scaled_detection_and_two_rtt_vote():
+    T, n = 10.0, 5
+    U, w, vote = E.election_timing("measured-scaled", T, n)
+    x, _ = measured_x(5)
+    assert vote == E.TWO_RTT_S[5] and np.allclose(U, T * (x - vote))
+    model = E.network_model(T, n, scenario(1.0), p_loss=0.0, vote_s=vote, detection=U, weights=w)
+    sf = E.pareto_sf(U, 0.05, 1.5)
+    assert model["timeout_exceedance_probability"] == pytest.approx(float(np.sum(w * sf)))
+    assert model["mean_vote_s_per_stall"] == pytest.approx(vote * float(np.sum(w * sf)))
+    assert model["loss_spurious_per_day"] == 0
+    with pytest.raises(ValueError):
+        E.network_model(T, n, scenario(1.0), detection=U, weights=w * 2)
+
+
+def test_main_measured_default_records_model_and_uses_scaled_laws(monkeypatch, tmp_path):
+    placements = [("a", "b", "c", "d", "e"), ("a", "b", "c", "d", "e", "f", "g")]
+    row_path, output = tmp_path / "row.json", tmp_path / "election.json"
+    row_path.write_text(json.dumps({"rate_scale": 1, "price": "on-demand", "placements": placements}))
+    monkeypatch.setattr(E.K, "load_row", lambda p: json.loads(p.read_text()))
+    monkeypatch.setattr(E.K, "deployment", lambda row, budget: [tuple(p) for p in row["placements"]])
+    monkeypatch.setattr(E.K, "machines", lambda *args: {m: SimpleNamespace(node_config=m) for m in "abcdefg"})
+    monkeypatch.setattr(E.K, "placement_seed", lambda p: len(p))
+    calls = []
+
+    def fake_mc(nodes, **kwargs):
+        calls.append((len(nodes), kwargs["proto"]))
+        return SimpleNamespace(mean=1.0, se=0.0, elections_mean=1.0)
+
+    monkeypatch.setattr(E.K, "mc_stats", fake_mc)
+    assert E.main(["--row", str(row_path), "--output", str(output), "--timeouts-s", "2", "0.005",
+                   "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1"]) == 0
+    for n, proto in calls:
+        T = 2.0 if proto.election_time_dist_for(n).mean > 1 else 0.005
+        assert proto.election_time_dist_for(n).mean == pytest.approx(
+            float(E.scaled_election_law(T, n)[0] @ E.scaled_election_law(T, n)[1]))
+    doc = json.loads(output.read_text())
+    assert doc["schema_version"] == 3 and doc["election_model"]["name"] == "measured-scaled"
+    assert doc["election_model"]["rsm_size_to_profile"] == {"5": 5, "7": 7}
+    assert doc["vote_round_s"] == E.TWO_RTT_S[7]
+    rows = {r["timeout_s"]: r for r in doc["deployments"]["1x"]["results"]}
+    assert rows[0.005]["below_vote_round"] is True and rows[2.0]["below_vote_round"] is False

@@ -300,10 +300,10 @@ def _per(rate_per_h: float) -> str:
     return f"{rate_per_h * 24:g}/day" if rate_per_h < 1 else f"{rate_per_h:g}/h"
 
 
-def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json")) -> None:
+def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json")) -> None:
     """1x faults: two combined-availability curves, not just election counters."""
     d = json.loads(Path(path).read_text())
-    if d.get("schema_version") != 2:
+    if d.get("schema_version") not in (2, 3):
         raise ValueError("rerun scripts/figs/election_timeout.py to produce the combined-availability schema")
     dep = d["deployments"]["1x"]
     rs = dep["results"]
@@ -348,6 +348,7 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
             ax.annotate(f"{name.capitalize()} stalls", (T[label_i], values[label_i]["nines"]), xytext=(6, 6),
                         textcoords="offset points", fontsize=7, color=INK2)
     vote_s = d["vote_round_s"]
+    measured = isinstance(d.get("election_model"), dict)
     for a in (ax, ax2):
         if T[0] < vote_s:
             a.axvspan(T[0], min(vote_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
@@ -356,7 +357,7 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
         a.set_xscale("log")
         a.tick_params(axis="x", which="minor", bottom=False)
     if T[0] < vote_s:
-        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= vote RTT",
+        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= 2RTT" if measured else "Idealized:\nT <= vote RTT",
                 transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=7, color=INK2)
     if T[0] <= 10 <= T[-1]:
         ax.text(10, 0.98, " TiKV default: 10 s", transform=ax.get_xaxis_transform(),
@@ -364,7 +365,8 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
     ax.set_ylabel("Protocol availability (nines)")
     ax.margins(y=0.13)
     ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
-    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n"
+    model_note = "measured TiKV elections scaled to T" if measured else "Uniform(T,2T) + fixed vote round"
+    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates ({model_note})\n"
                  f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
                  f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=31)
     ax2.set_yscale("log")
@@ -377,12 +379,18 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
     first_scenario = d["scenarios"]["low"]
     cutoff = first_scenario.get("max_s")
     tail_note = "unbounded tail" if cutoff is None else f"conditioned below {cutoff:g} s"
+    if measured:
+        rtt = ", ".join(f"RF{k} {v * 1000:g} ms" for k, v in d["election_model"]["two_rtt_s"].items())
+        vote_note = f"elections: measured T=1 s laws, (x - 2RTT)·T + 2RTT; 2RTT {rtt}"
+    else:
+        vote_note = f"vote round {vote_s * 1000:g} ms"
     fig.text(0.125, 0.08,
              f"Assumed residual stalls: Pareto, min {first_scenario['x_m'] * 1000:g} ms, "
-             f"alpha {first_scenario['alpha']:g}, {tail_note}; vote round {vote_s * 1000:g} ms.\n"
+             f"alpha {first_scenario['alpha']:g}, {tail_note}; {vote_note}.\n"
              "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
              "Independent packet-loss contribution is included in availability, not plotted.\n"
-             "Rates and tail shape are assumptions, not calibrated production measurements.",
+             "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."
+                                                              if measured else "not calibrated measurements."),
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
 
