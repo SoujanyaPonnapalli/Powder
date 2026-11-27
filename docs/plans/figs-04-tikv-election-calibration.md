@@ -666,13 +666,27 @@ Profiles: `outputs/tidb/electcal-rf357-batch-h0-t1-20261126c/analysis/election-r
 `raw_trials` SHA-256 recorded in its profile. First-2,400 vs last-600 chronology summaries are in `summary.json`
 (descriptive only, not an IID proof).
 
-**RF3 second mode.** 116/3,000 RF3 trials (3.9%) exceed 2.2 s, clustered at 2.2–3.7 s (median 2.946 s), versus 0.8% (RF5)
-and 0.7% (RF7). The cluster is 1.65 s above RF3's main mode (about one extra randomized 1–2 s election timeout), with 7
-trials above 4 s. It occurs in 6.0% of trials with a Virginia old leader and 4.5% with Ohio, but only 1.1% with Oregon.
-This fits a **split vote**: RF3's two survivors campaign almost simultaneously, each self-votes, and the retry waits a
-new randomized timeout; the East+Oregon survivor pair (about 60 ms apart) leaves a wider window than Virginia+Ohio.
-**Hypothesis, not proven**: TiKV logs are only collected for failed runs, so vote-level logs were not retained here.
-The measured profiles include these delays; nothing is filtered.
+**Why some elections take well over 2 s (confirmed 2026-11-27).** Of the final run's 161 elections above 2.2 s
+(116 RF3, 25 RF5, 20 RF7), **160 used two or more Raft terms**, i.e. at least one real-vote round produced no leader and
+Raft retried after a fresh randomized timeout. Each extra term adds about 1.4–1.5 s (one Uniform(1,2) s timeout): RF3
+medians are 1.293 s with 1 term (n = 2,877), 2.824 s with 2 (n = 112), 4.131 s with 3 (n = 10) and 5.588 s with 4 (n = 1).
+Attempt 2 (`electcal-rf357-batch-h0-t1-20261126b`, same configuration) retained full TiKV logs because it ended in
+failure: **all 163 of its multi-term elections were split votes**, with two or more survivors becoming candidates in the
+same term. Typical RF3 trace (`rf3-00005`): both survivors time out 4 ms apart, grant each other's pre-vote (pre-vote does
+not commit a vote), both become candidates in term 16, each votes for itself and rejects the other (1 of 2 votes each),
+then `rf3-v1` fires first after a new timeout and wins term 17 at +2.840 s.
+
+RF3 is most exposed because its two survivors have no third voter to break a tie; in RF5/RF7 the remaining voters back
+whichever request arrives first, so a collision becomes a split only if they divide evenly. Two survivors collide when
+they last heard the same heartbeat and draw the same 10–19-tick (100 ms) threshold, firing within roughly one vote-request
+delay of each other. That window is wider when a survivor is in Oregon (~60–70 ms from the East) than for a Virginia+Ohio
+pair (~13 ms). This matches RF3's slow rate by old-leader location: 6.0% (Virginia), 4.5% (Ohio), 1.1% (Oregon).
+
+The remaining case (1 trial in the final run; 4 in attempt 2, all RF3) used a single term: pre-vote rounds failed without
+consuming a term. In attempt 2's `rf3-00419` a survivor timed out at +0.912 s (its timer started at the last heartbeat
+before the fault) and its pre-vote was **ignored because the other survivor's leader lease had not expired**, costing one
+more timeout. One further trace (`rf3-01830`) shows pre-vote rounds going unanswered for about 2 s without a logged reason.
+These are real TiKV behaviors under this configuration and are included in the profiles; nothing is filtered.
 
 Spend: this run **$63.37** compute (5.13 h); all calibration attempts about **$133.41** compute, plus small ancillary
 charges, under the $200 cap. All 18 instances and owned network/key/ENI/volume resources were deleted and independently
