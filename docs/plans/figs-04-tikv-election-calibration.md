@@ -678,7 +678,16 @@ Spend: this run **$63.37** compute (5.13 h); all calibration attempts about **$1
 charges, under the $200 cap. All 18 instances and owned network/key/ENI/volume resources were deleted and independently
 verified. Earlier partial runs (90 + 332 + 8,411 valid trials) are retained but not merged (single-deployment audit).
 
-**Not done:** no simulator default, factory or cache key has been switched to these profiles. They describe this
+**Model integration (2026-11-27).** The profiles are committed under `data/election_profiles/` (pinned SHA-256) and loaded
+by `powder.faults.election_profiles.measured_election_times()` / `measured_raft_protocol()`. `RaftLikeProtocol` accepts an
+`ElectionTimesByRSMSize` and selects the law by the RSM's size: the Markov builder uses `election_rate_for(n)` (1/mean
+for that size), the Python simulator samples by `target_cluster_size`, and the Rust job serializer writes that size's
+exact mixture (no engine change). Sizes other than 3/5/7 use the nearest measured size, ties to the smaller (slower);
+`strict=True` rejects them. The paper-figure pipeline (`scripts/figs/common.protocol()`) now defaults to the measured law
+(`legacy_exponential=True` reproduces Exp(0.2/s)); size-dependent laws get a separate centroid-cache namespace. Standalone
+experiment scripts that construct `RaftLikeProtocol(election_time_dist=Exponential(0.2))` explicitly are unchanged.
+
+**Superseded note:** no simulator default, factory or cache key has been switched to these profiles. They describe this
 hibernation-off, three-region, T = 1 s, low-load, peer-blackhole configuration only; extending them to default TiKV
 (hibernation on), other timeouts/placements, crash/pause faults or quorum loss would need separate measurement or an
 explicit, reviewed approximation. Rerunning the availability what-if with these laws is a separate, proposed step.

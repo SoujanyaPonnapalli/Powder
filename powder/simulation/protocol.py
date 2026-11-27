@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .distributions import Distribution, Seconds
+from .election_times import ElectionTimesByRSMSize
 from .events import Event, EventType
 
 if TYPE_CHECKING:
@@ -422,12 +423,13 @@ class RaftLikeProtocol(Protocol):
     another election attempt is scheduled.
 
     Attributes:
-        election_time_dist: Distribution for leader election duration.
+        election_time_dist: Distribution for leader election duration, or an
+            ``ElectionTimesByRSMSize`` selecting one by the RSM's size.
     """
 
     def __init__(
         self,
-        election_time_dist: Distribution,
+        election_time_dist: Distribution | ElectionTimesByRSMSize,
         commit_rate: float = 1.0,
         snapshot_interval: float = 0.0,
         log_retention_ops: float = 0.0,
@@ -436,7 +438,8 @@ class RaftLikeProtocol(Protocol):
 
         Args:
             election_time_dist: Distribution for time (seconds) to complete
-                a leader election after the leader fails.
+                a leader election after the leader fails, or an
+                ``ElectionTimesByRSMSize`` (selected by ``target_cluster_size``).
             commit_rate: Committed data units per second of wall time.
             snapshot_interval: Commit-index interval between snapshots.
             log_retention_ops: Number of committed-data units of log retained.
@@ -468,14 +471,39 @@ class RaftLikeProtocol(Protocol):
         """Current leader node ID, or None if no leader."""
         return self._leader_id
 
-    @property
-    def election_rate(self) -> float:
-        """Rate at which elections complete (1 / mean election time).
+    def election_time_dist_for(self, rsm_size: int) -> Distribution:
+        """Election-duration distribution for an RSM of ``rsm_size`` voters."""
+        dist = self.election_time_dist
+        if isinstance(dist, ElectionTimesByRSMSize):
+            return dist.for_size(rsm_size)
+        return dist
+
+    def election_rate_for(self, rsm_size: int) -> float:
+        """Rate at which elections complete (1 / mean) for an RSM of ``rsm_size`` voters.
 
         Used by Markov chain builders to model the election-in-progress
         to has-leader transition.
         """
+        return self.election_time_dist_for(rsm_size).approx_rate
+
+    @property
+    def election_rate(self) -> float:
+        """Size-independent election rate; only defined for a single distribution."""
+        if isinstance(self.election_time_dist, ElectionTimesByRSMSize):
+            raise TypeError("election time depends on the RSM size; use election_rate_for(n)")
         return self.election_time_dist.approx_rate
+
+    @property
+    def cache_tag(self) -> str:
+        """Non-empty when the election law is not a single distribution, for result caches."""
+        dist = self.election_time_dist
+        if isinstance(dist, ElectionTimesByRSMSize):
+            return "election-by-size-" + (dist.fingerprint[:16] or "unfingerprinted")
+        return ""
+
+    @staticmethod
+    def _rsm_size(cluster: ClusterState) -> int:
+        return cluster.target_cluster_size or len(cluster.nodes)
 
     @property
     def election_in_progress(self) -> bool:
@@ -614,7 +642,7 @@ class RaftLikeProtocol(Protocol):
         self._election_stalled = False
         self._election_epoch += 1
 
-        election_duration = self.election_time_dist.sample(rng)
+        election_duration = self.election_time_dist_for(self._rsm_size(cluster)).sample(rng)
         return [
             Event(
                 time=Seconds(cluster.current_time + election_duration),
@@ -637,7 +665,7 @@ class RaftLikeProtocol(Protocol):
         self._election_stalled = False
         self._election_epoch += 1
 
-        election_duration = self.election_time_dist.sample(rng)
+        election_duration = self.election_time_dist_for(self._rsm_size(cluster)).sample(rng)
         return [
             Event(
                 time=Seconds(cluster.current_time + election_duration),

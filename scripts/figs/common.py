@@ -1,7 +1,8 @@
 """Shared setup for the paper-figure scripts (docs/plans/figs-01-whatif-modeling-scale-sensitivity.md).
 
-The setup matches scripts/pilot_fleet_frontier.py: the 2000-machine catalogue, the AZ-aware scenario, Raft with
-Exp(0.2/s) elections, and node replacement (timeout configurable here). Machine configs are the scaled,
+The setup matches scripts/pilot_fleet_frontier.py: the 2000-machine catalogue, the AZ-aware scenario, Raft, and node
+replacement (timeout configurable here). Raft election time defaults to the measured per-RSM-size TiKV laws
+(data/election_profiles/; 2026-11-26). Pass ``legacy_exponential=True`` to reproduce older Exp(0.2/s) results. Machine configs are the scaled,
 horizon-average (constant-rate) catalogue configs the optimizer scored.
 """
 
@@ -48,12 +49,17 @@ def machines(rate_scale: float, price: str, capacity: int = 5) -> dict:
     return {m.machine_id: m for m in ms}
 
 
-def protocol(election_timeout_s: float | None = None, vote_round_s: float = 0.1):
-    """Raft. Default: the pipeline's Exp(0.2/s) election time (mean 5 s). With ``election_timeout_s`` = T:
-    a follower times out after a randomized Uniform(T, 2T) (Raft's randomized timeout), plus one vote round."""
+def protocol(election_timeout_s: float | None = None, vote_round_s: float = 0.1, *, legacy_exponential: bool = False):
+    """Raft. Default: the measured election-time law selected by each RSM's size (RF3/RF5/RF7 profiles;
+    other sizes use the nearest, ties to the smaller). ``legacy_exponential``: the earlier Exp(0.2/s) (mean 5 s).
+    With ``election_timeout_s`` = T (the timeout what-if): a follower times out after a randomized
+    Uniform(T, 2T) (Raft's randomized timeout), plus one vote round."""
     from powder.simulation import Exponential, RaftLikeProtocol, Uniform
     if election_timeout_s is None:
-        return RaftLikeProtocol(election_time_dist=Exponential(0.2))
+        if legacy_exponential:
+            return RaftLikeProtocol(election_time_dist=Exponential(0.2))
+        from powder.faults.election_profiles import measured_raft_protocol
+        return measured_raft_protocol()
     T = float(election_timeout_s)
     return RaftLikeProtocol(election_time_dist=Uniform(T + vote_round_s, 2 * T + vote_round_s))
 

@@ -311,3 +311,59 @@ def profile_fingerprint(source: Source) -> str:
     This does not enforce immutability across separately stored historical files.
     """
     return _validated(source)["profile_sha256"]
+
+
+# ---------------------------------------------------------------------------
+# Measured per-RSM-size election laws used by the Markov and Monte Carlo models
+# ---------------------------------------------------------------------------
+
+#: Committed profiles from run electcal-rf357-batch-h0-t1-20261126c (docs/plans/figs-04-tikv-election-calibration.md,
+#: Section 13): TiKV 8.5.8, hibernation off, gRPC timeout 3 s, nominal 1 s election timeout, pre-vote, Virginia/Ohio/Oregon,
+#: low load, leader peer-network blackhole. 3,000 audited physical trials per RF. Pinned: an edited file fails to load.
+MEASURED_PROFILE_DIR = Path(__file__).resolve().parents[2] / "data" / "election_profiles"
+MEASURED_PROFILES = {
+    3: ("tikv8.5.8-hibernate-off-grpc3s-rf3-t1-va-oh-or@v1.json",
+        "f22ba7b02dabd3e593836744c1aea02a175fdb2930c7ca68be7e160ffcb00cb0"),
+    5: ("tikv8.5.8-hibernate-off-grpc3s-rf5-t1-va-oh-or@v1.json",
+        "b2dc39c6a0af76558a3bf1f4e184b3d7fb342d80cc8ecca95cda4decffa77a82"),
+    7: ("tikv8.5.8-hibernate-off-grpc3s-rf7-t1-va-oh-or@v1.json",
+        "494f5968a87764c4ffc73e127c2020849455970bf78193b7f6bb76dc4e863acb"),
+}
+
+
+def measured_election_times(directory: str | PathLike[str] | None = None, *, strict: bool = False):
+    """The measured RF3/RF5/RF7 laws as an ``ElectionTimesByRSMSize``.
+
+    Each file must match its pinned fingerprint. Other RSM sizes use the nearest measured size
+    (ties to the smaller, slower size) unless ``strict``; see ``powder.simulation.election_times``.
+    """
+    from powder.simulation.election_times import ElectionTimesByRSMSize
+
+    root = Path(directory) if directory is not None else MEASURED_PROFILE_DIR
+    laws, fingerprints, shared = {}, [], None
+    for rf, (name, pinned) in MEASURED_PROFILES.items():
+        path = root / name
+        fingerprint = profile_fingerprint(path)
+        if fingerprint != pinned:
+            raise ValueError(f"{path}: fingerprint {fingerprint} does not match pinned {pinned}; "
+                             "a changed measurement needs a new versioned profile")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        # The three laws must describe one configuration, differing only in voter count.
+        config = {k: v for k, v in doc["configuration"].items() if k != "measurement_source_commit"}
+        if shared is None:
+            shared = config
+        elif config != shared:
+            raise ValueError(f"{path}: configuration differs from the other measured profiles")
+        laws[rf] = load_election_profile(path, expected_rf=rf, expected_timeout_s=1.0)
+        fingerprints.append(fingerprint)
+    combined = hashlib.sha256("|".join(fingerprints).encode()).hexdigest()
+    return ElectionTimesByRSMSize(laws, fingerprint=combined, strict=strict,
+                                  source="measured TiKV 8.5.8 hibernation-off RF3/RF5/RF7 profiles")
+
+
+def measured_raft_protocol(**kwargs):
+    """``RaftLikeProtocol`` whose election time is the measured law for the RSM's size."""
+    from powder.simulation.protocol import RaftLikeProtocol
+
+    strict = kwargs.pop("strict", False)
+    return RaftLikeProtocol(election_time_dist=measured_election_times(strict=strict), **kwargs)
