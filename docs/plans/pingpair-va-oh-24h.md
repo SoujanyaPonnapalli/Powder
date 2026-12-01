@@ -32,7 +32,7 @@ pinging each other, and chose **Virginia ↔ Ohio** (the link most RF5/RF7 quoru
 | counters | both | UDP sent/replied/lost (unanswered after 4.1 s)/late/out-of-order; TCP reconnects; skipped send slots |
 | sampler | both | every 60 s: chrony tracking, ENA allowance counters (`ethtool -S`), CPU steal, load |
 
-Storage: per-minute log-binned histograms (40 bins per decade, 1 µs–1000 s) for every stream, plus one event record
+Storage: per-minute log-binned histograms (200 bins per decade, 1.2% wide, 1 µs–1000 s) for every stream, plus one event record
 for each gap ≥ 5 ms, round trip ≥ 25 ms, send lateness ≥ 2 ms, pause ≥ 1 ms, loss and reconnect (capped per stream;
 counters keep exact totals beyond the cap). Traffic: about 3,000 small packets/s per machine, far below instance limits.
 
@@ -50,3 +50,13 @@ Per direction and stream: delay distribution and its tail (P50–P99.999, maximu
 per hour; whether gaps coincide on both hosts or with host pauses (separating host stalls from network delay); a
 lognormal (and shifted-lognormal) fit with σ, compared with the Pingmesh-based 0.69 and 1.45; then feed the measured
 gap distribution into the v4 jitter model in place of the assumed lognormal.
+
+## Smoke run (2026-12-01)
+
+`pingpair-va-oh-smoke-20261201`, 5 minutes (us-east-1a ↔ us-east-2a): deploy, cross-Region SSH, all three services,
+collection, teardown and independent verification all worked; about $0.21. First numbers: round trip ≈ 11.5 ms, largest
+incoming heartbeat gap 5.0 ms, ENA allowance counters unchanged, CPU steal ≈ 0.02%. Three fixes before the 24 h run:
+(1) the 1,509 "lost" probes on pp-a were sequence numbers 1–1,509, sent before pp-b (started 1.5 s later) was
+listening, so probing now waits 10 s after start; (2) 40 bins per decade (~0.7 ms at an 11.5 ms round trip) were too
+coarse for delay percentiles, so bins are now 200 per decade; (3) the analyzer now counts excess over the median for
+delay streams and reads the bin resolution from each run's `meta.json`.

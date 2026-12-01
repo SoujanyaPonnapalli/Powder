@@ -71,7 +71,7 @@ func TestLoopbackPairProducesAllStreams(t *testing.T) {
 	run := func(name string, udp, tcp, pudp, ptcp int) *exec.Cmd {
 		c := exec.Command(bin, "run", "--name", name, "--peer", "127.0.0.1", "--out", filepath.Join(dir, name),
 			"--duration", "4s", "--udp-port", strconv.Itoa(udp), "--tcp-port", strconv.Itoa(tcp),
-			"--peer-udp-port", strconv.Itoa(pudp), "--peer-tcp-port", strconv.Itoa(ptcp))
+			"--peer-udp-port", strconv.Itoa(pudp), "--peer-tcp-port", strconv.Itoa(ptcp), "--probe-delay", "200ms")
 		c.Stderr = os.Stderr
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
@@ -124,7 +124,7 @@ func TestLoopbackPairProducesAllStreams(t *testing.T) {
 				t.Errorf("%s: stream %s has only %d samples", name, s, totals[s])
 			}
 		}
-		if counters["udp_sent"] < 3000 || counters["tcp_connects"] < 1 {
+		if counters["udp_sent"] < 3000 || counters["tcp_connects"] < 1 || counters["udp_lost"] > 0 {
 			t.Errorf("%s: counters %v", name, counters)
 		}
 		if _, err := os.Stat(filepath.Join(dir, name, "meta.json")); err != nil {

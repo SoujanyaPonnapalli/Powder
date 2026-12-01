@@ -33,8 +33,8 @@ const (
 	magic         = 0x31305050 // "PP01"
 	udpFrame      = 48
 	tcpFrame      = 32
-	binsPerDecade = 40
-	decades       = 9 // 1 us .. 1000 s
+	binsPerDecade = 200 // 1.16% per bin: ~0.13 ms at the 11.5 ms Virginia-Ohio round trip
+	decades       = 9   // 1 us .. 1000 s
 	numBins       = binsPerDecade*decades + 2
 	lossRing      = 4096 // probes outstanding before declared lost (4.1 s at 1 kHz)
 	spinWindow    = 300 * time.Microsecond
@@ -291,7 +291,7 @@ type prober struct {
 }
 
 func runUDP(stop <-chan struct{}, wg *sync.WaitGroup, rec *Recorder, port int, peer netip.AddrPort,
-	interval time.Duration, rttEvent int64, gapEvent int64) error {
+	interval, probeDelay time.Duration, rttEvent int64, gapEvent int64) error {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
 	if err != nil {
 		return err
@@ -366,8 +366,14 @@ func runUDP(stop <-chan struct{}, wg *sync.WaitGroup, rec *Recorder, port int, p
 			}
 		}
 	}()
-	go func() { // prober
+	go func() { // prober: wait so that both peers' echo servers are listening before the first probe
 		defer wg.Done()
+		select {
+		case <-stop:
+			conn.Close()
+			return
+		case <-time.After(probeDelay):
+		}
 		buf := make([]byte, udpFrame)
 		var seq uint64
 		schedule(stop, interval, rec, "udp", func() bool {
@@ -503,6 +509,7 @@ func main() {
 	peerUDP := fs.Int("peer-udp-port", 0, "peer UDP port (default: --udp-port)")
 	peerTCP := fs.Int("peer-tcp-port", 0, "peer TCP port (default: --tcp-port)")
 	evCap := fs.Uint64("event-cap", 2_000_000, "max individual events per stream")
+	probeDelay := fs.Duration("probe-delay", 10*time.Second, "wait before the first UDP probe (peer startup)")
 	fs.Parse(os.Args[2:])
 	if *name == "" || *peerIP == "" || *interval <= 0 || *duration <= 0 {
 		fmt.Fprintln(os.Stderr, "--name, --peer, a positive --interval and --duration are required")
@@ -533,7 +540,8 @@ func main() {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	gapEvent, rttEvent := int64(5*time.Millisecond), int64(25*time.Millisecond)
-	if err := runUDP(stop, &wg, rec, *udpPort, netip.AddrPortFrom(addr, uint16(*peerUDP)), *interval, rttEvent, gapEvent); err != nil {
+	if err := runUDP(stop, &wg, rec, *udpPort, netip.AddrPortFrom(addr, uint16(*peerUDP)), *interval, *probeDelay,
+		rttEvent, gapEvent); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

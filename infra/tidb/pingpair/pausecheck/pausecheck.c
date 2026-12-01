@@ -3,8 +3,8 @@
 //   pausecheck OUT_DIR DURATION_S [CPU]
 //
 // Busy-loops on one pinned CPU reading CLOCK_MONOTONIC. Any gap between consecutive reads >= 50 us is a moment
-// this thread did not run. Per-minute log-binned histograms (same bins as pingpair: 40 per decade from 1 us) go to
-// OUT_DIR/pause-summary.jsonl and every gap >= 1 ms to OUT_DIR/pause-events.jsonl.
+// this thread did not run. Per-minute log-binned histograms (same bins as pingpair, from 1 us) go to
+// OUT_DIR/pause-summary.jsonl and every gap >= 1 ms to OUT_DIR/pause-events.jsonl. (Bins: 200 per decade.)
 #define _GNU_SOURCE
 #include <errno.h>
 #include <math.h>
@@ -17,7 +17,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#define BINS_PER_DECADE 40
+#define BINS_PER_DECADE 200
 #define NUM_BINS (BINS_PER_DECADE * 9 + 2)
 #define MIN_GAP_NS 50000LL
 #define EVENT_NS 1000000LL
