@@ -42,11 +42,13 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as K  # noqa: E402
+import heartbeat_jitter as HJ  # noqa: E402
 
 VOTE_S = 0.1
 ELECTION_MODELS = ("measured-scaled", "uniform")
@@ -59,6 +61,7 @@ DEFAULT_TIMEOUTS_S = (0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 3
 DEFAULT_STALL_RATES_PER_H = (1 / 24, 1.0)
 DEFAULT_ROW = K.ROOT / "outputs/figs/deployments/rows/x1-rho1.json"
 DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json"
+JITTER_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.json"
 LEGACY_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
 
 
@@ -197,6 +200,9 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
         loss_rate_s = loss_elections_per_s_empirical(T, n, p_loss, u, w)
     blocked = pre_vote_blocked + vote_s * exceedance
     rate_s = rate / 3600
+    jitter = scen.get("jitter")
+    jitter_rate_s = (HJ.jitter_elections_per_s(T, n, jitter["median_s"], jitter["sigma"]) if jitter else 0.0)
+    jitter_load = jitter_rate_s * vote_s
     stall_load = rate_s * blocked
     loss_load = loss_rate_s * vote_s
     return {
@@ -205,10 +211,12 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
         "timeout_exceedance_probability": exceedance,
         "mean_blocked_s_per_stall": blocked,
         "mean_vote_s_per_stall": vote_s * exceedance,
+        "jitter_spurious_per_day": jitter_rate_s * K.DAY_S,
         "stall_unavailability": -math.expm1(-stall_load),
         "loss_unavailability": -math.expm1(-loss_load),
-        "spurious_unavailability": -math.expm1(-stall_load - loss_load),
-        "uptime_factor": math.exp(-stall_load - loss_load),
+        "jitter_unavailability": -math.expm1(-jitter_load),
+        "spurious_unavailability": -math.expm1(-stall_load - loss_load - jitter_load),
+        "uptime_factor": math.exp(-stall_load - loss_load - jitter_load),
     }
 
 
@@ -248,7 +256,7 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
         network[name] = {
             **diagnostics, **availability_summary(combined, combined_se),
             "total_elections_per_rsm_day": elections + diagnostics["spurious_per_day"]
-            + diagnostics["loss_spurious_per_day"],
+            + diagnostics["loss_spurious_per_day"] + diagnostics["jitter_spurious_per_day"],
         }
     # Idealized region: the timeout is no longer than the vote rounds it must precede.
     vote_max = max(t[2] for t in timing.values())
@@ -260,8 +268,9 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
 def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
     fields = ["timeout_s", "scenario", "stall_rate_per_h", "failure_only_availability", "failure_only_nines",
               "mean_availability", "downtime_s_per_day", "se", "nines", "nines_ci95_low", "nines_ci95_high", "stall_unavailability",
-              "loss_unavailability", "failure_elections_per_rsm_day", "spurious_per_day", "loss_spurious_per_day",
-              "total_elections_per_rsm_day", "below_vote_round"]
+              "loss_unavailability", "jitter_unavailability", "failure_elections_per_rsm_day", "spurious_per_day",
+              "loss_spurious_per_day", "jitter_spurious_per_day", "jitter_sigma", "total_elections_per_rsm_day",
+              "below_vote_round"]
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -273,8 +282,10 @@ def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
                     "failure_only_availability": row["failure_only"]["mean_availability"],
                     "failure_only_nines": row["failure_only"]["nines"],
                     **{k: model[k] for k in ("mean_availability", "downtime_s_per_day", "se", "nines", "stall_unavailability",
-                                            "loss_unavailability", "spurious_per_day", "loss_spurious_per_day",
+                                            "loss_unavailability", "jitter_unavailability", "spurious_per_day",
+                                            "loss_spurious_per_day", "jitter_spurious_per_day",
                                             "total_elections_per_rsm_day")},
+                    "jitter_sigma": (scenario.get("jitter") or {}).get("sigma"),
                     "nines_ci95_low": model["nines_ci95"][0], "nines_ci95_high": model["nines_ci95"][1],
                     "failure_elections_per_rsm_day": row["failure_elections_per_rsm_day"],
                     "below_vote_round": row["below_vote_round"],
@@ -297,6 +308,12 @@ def parse_args(argv=None):
                          "uniform: legacy Uniform(T,2T) + --vote-round-s")
     ap.add_argument("--vote-round-s", type=float, default=VOTE_S, help="uniform model only")
     ap.add_argument("--packet-loss", type=float, default=1e-3, help="independent per-heartbeat loss assumption")
+    ap.add_argument("--jitter-sigmas", nargs="*", choices=sorted(HJ.JITTER_SIGMAS), default=["body", "tail"],
+                    help="lognormal heartbeat-jitter scenarios from Pingmesh: body (P50-P99 fit) and/or tail "
+                         "(P50-P99.9 fit); pass none for the v3 no-jitter study")
+    ap.add_argument("--jitter-median-s", type=float, default=HJ.JITTER_MEDIAN_S)
+    ap.add_argument("--reuse-mc", type=Path, default=None,
+                    help="reuse failure-only MC per-placement results from a previous run with identical inputs")
     ap.add_argument("--runs", type=int, default=500_000)
     ap.add_argument("--horizon-h", type=float, default=24.0)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
@@ -304,7 +321,10 @@ def parse_args(argv=None):
                     help=f"default {DEFAULT_OUTPUT.name} (measured-scaled) or {LEGACY_OUTPUT.name} (uniform)")
     a = ap.parse_args(argv)
     if a.output is None:
-        a.output = DEFAULT_OUTPUT if a.election_model == "measured-scaled" else LEGACY_OUTPUT
+        a.output = (LEGACY_OUTPUT if a.election_model == "uniform"
+                    else JITTER_OUTPUT if a.jitter_sigmas else DEFAULT_OUTPUT)
+    if a.jitter_sigmas and (not math.isfinite(a.jitter_median_s) or a.jitter_median_s <= 0):
+        ap.error("jitter median must be positive and finite")
     if a.runs < 2 or a.threads < 1 or not math.isfinite(a.horizon_h) or a.horizon_h <= 0:
         ap.error("require runs >= 2, threads >= 1 and a positive finite horizon")
     if not all(math.isfinite(t) and t > 0 for t in a.timeouts_s) or len(set(a.timeouts_s)) != len(a.timeouts_s):
@@ -321,11 +341,52 @@ def parse_args(argv=None):
     return a
 
 
+def reuse_mc(a, counts: Counter, *, row_sha: str):
+    """Load failure-only MC results from a previous run, refusing any input mismatch."""
+    prev_path = a.reuse_mc
+    prev = json.loads(prev_path.read_text())
+    dep = prev["deployments"]["1x"]
+    model = prev.get("election_model")
+    checks = {
+        "runs": prev["runs"] == a.runs, "horizon": prev["horizon_h"] == a.horizon_h,
+        "timeouts": set(a.timeouts_s) <= set(prev["timeouts_s"]),
+        "row": dep["row_sha256"] == row_sha, "budget": dep["budget"] == a.budget,
+        "catalogue": prev["catalogue_sha256"] == hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
+        "scenario": prev["scenario_id"] == K.SCENARIO,
+        "election_model": (isinstance(model, dict) and model.get("name") == a.election_model) if a.election_model
+        == "measured-scaled" else model == "effective timeout Uniform(T, 2T), then one successful vote round",
+    }
+    if a.election_model == "measured-scaled":
+        from powder.faults.election_profiles import MEASURED_PROFILES
+        checks["profiles"] = all(model["profiles"][str(rf)]["profile_sha256"] == sha
+                                 for rf, (_, sha) in MEASURED_PROFILES.items())
+        checks["two_rtt"] = model["two_rtt_s"] == {str(k): v for k, v in TWO_RTT_S.items()}
+    bad = [k for k, ok in checks.items() if not ok]
+    if bad:
+        raise ValueError(f"cannot reuse MC from {prev_path}: mismatched {bad}")
+    stats = {}
+    for r in dep["per_placement"]:
+        p = tuple(r["machines"])
+        if r["timeout_s"] in a.timeouts_s:
+            if p not in counts or r["count"] != counts[p] or r["seed"] != K.placement_seed(p):
+                raise ValueError(f"cannot reuse MC from {prev_path}: placement/seed mismatch")
+            stats[(r["timeout_s"], p)] = SimpleNamespace(mean=r["mean"], se=r["se"], elections_mean=r["elections_mean"])
+    if len(stats) != len(a.timeouts_s) * len(counts):
+        raise ValueError(f"cannot reuse MC from {prev_path}: incomplete placement-timeout results")
+    return stats, {"path": str(prev_path.relative_to(K.ROOT)) if prev_path.is_relative_to(K.ROOT) else str(prev_path),
+                   "sha256": hashlib.sha256(prev_path.read_bytes()).hexdigest()}
+
+
 def main(argv=None) -> int:
     a = parse_args(argv)
     t0 = time.time()
-    scenarios = {name: {"rate_per_h": rate, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
-                 for name, rate in zip(("low", "high"), a.stall_rates_per_h)}
+    scenarios = {}
+    for name, rate in zip(("low", "high"), a.stall_rates_per_h):
+        stall = {"rate_per_h": rate, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
+        scenarios[name] = stall
+        for jname in a.jitter_sigmas:
+            scenarios[f"{name}+jitter-{jname}"] = {**stall, "jitter": {
+                "median_s": a.jitter_median_s, "sigma": HJ.JITTER_SIGMAS[jname], "fit": jname}}
     row = K.load_row(a.row)
     scale, price = float(row["rate_scale"]), row["price"]
     if scale != 1.0:
@@ -350,19 +411,24 @@ def main(argv=None) -> int:
         return job, K.mc_stats([by[m].node_config for m in p], timeout_s=600, horizon_s=a.horizon_h * 3600,
                                runs=a.runs, seed=K.placement_seed(p), proto=protocols[T])
 
-    stats = {}
-    with ThreadPoolExecutor(a.threads) as pool:
-        for i, (job, st) in enumerate(pool.map(run, jobs), 1):
-            stats[job] = st
-            if i % len(counts) == 0:
-                print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
+    stats, reused = {}, None
+    if a.reuse_mc is not None:
+        stats, reused = reuse_mc(a, counts, row_sha=hashlib.sha256(a.row.read_bytes()).hexdigest())
+        print(f"[1x] reused {len(stats)} placement-timeout MC results from {a.reuse_mc}", flush=True)
+    else:
+        with ThreadPoolExecutor(a.threads) as pool:
+            for i, (job, st) in enumerate(pool.map(run, jobs), 1):
+                stats[job] = st
+                if i % len(counts) == 0:
+                    print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
     rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h, vote_s=a.vote_round_s,
                               p_loss=a.packet_loss, election_model=a.election_model) for T in a.timeouts_s]
     for r in rows:
         values = []
         for name, model in r["network"].items():
             nines = "unbounded" if model["nines"] is None else f"{model['nines']:.3f}"
-            values.append(f"{name} {nines} nines, {model['spurious_per_day']:.4g} stall elections/day")
+            values.append(f"{name} {nines} nines, {model['spurious_per_day']:.4g} stall + "
+                          f"{model['jitter_spurious_per_day']:.4g} jitter elections/day")
         print(f"[1x] T={r['timeout_s']:g}s: {', '.join(values)}", flush=True)
     measured = a.election_model == "measured-scaled"
     if measured:
@@ -428,6 +494,25 @@ def main(argv=None) -> int:
         }},
         "seconds": time.time() - t0,
     }
+    if a.jitter_sigmas:
+        out["jitter_model"] = {
+            "source": "Pingmesh (Guo et al., SIGCOMM 2015), DC1 inter-pod TCP RTT on a normal day",
+            "pingmesh_rtt_s": HJ.PINGMESH_RTT_S, "median_s": a.jitter_median_s,
+            "sigmas": {k: HJ.JITTER_SIGMAS[k] for k in a.jitter_sigmas},
+            "description": ("per-heartbeat one-way delay = fixed propagation + lognormal jitter (Pingmesh RTT "
+                            "distribution used as one message's jitter, a conservative choice), independent per "
+                            "message and link, delivered in order (TCP); heartbeats every T/5; candidate threshold "
+                            "Uniform(T, 2T); an election needs q-1 other followers silent >= T (pre-vote/lease); "
+                            "each costs 2RTT of downtime"),
+            "limitations": [
+                "jitter independent across links; leader-side host pauses stay in the stall scenarios",
+                "lognormal fits bracket, but do not reproduce, Pingmesh's heavier-than-lognormal tail",
+                "datacenter jitter applied to inter-Region links; WAN backbone jitter not added",
+                "TiKV tick quantization (100 ms at T = 1 s) ignored in the silence threshold",
+            ],
+        }
+    if reused is not None:
+        out["mc_reused_from"] = reused
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text(json.dumps(out, indent=1, allow_nan=False) + "\n")
     write_csv(a.output.with_suffix(".csv"), rows, scenarios)

@@ -1,0 +1,11 @@
+{
+  "command": "python scripts/figs/election_timeout.py --reuse-mc outputs/figs/whatif/election_timeout-1x-measured-v3.json --threads 8",
+  "machine": "local work VM (no MC rerun; overlay only)",
+  "seconds": 46.9820294380188,
+  "source_commit_before_change": "35208a4e8b52e00d81e4d7145ad2cfc3aa6edb60",
+  "mc_reused_from": {
+    "path": "outputs/figs/whatif/election_timeout-1x-measured-v3.json",
+    "sha256": "8060ec3b41090b524027c0838dd689fcbfcef50a6785a2757f33a969b1d859cf"
+  },
+  "written_utc": "2026-12-01T00:24:41+00:00"
+}

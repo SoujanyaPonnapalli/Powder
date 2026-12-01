@@ -2,6 +2,7 @@
 
 import csv
 import importlib.util
+import hashlib
 import json
 import math
 from collections import Counter
@@ -123,7 +124,7 @@ def test_aggregate_weights_shared_mc_se_and_applies_rf_overlay_before_averaging(
     def overlay(timeout, n, scen, *, p_loss, vote_s, detection=None, weights=None):
         assert (timeout, p_loss, vote_s) == (T, 0.2, 0.3) and detection is None and weights is None
         return {"uptime_factor": {3: 0.8, 5: 0.5}[n], "spurious_per_day": n,
-                "loss_spurious_per_day": n / 10}
+                "loss_spurious_per_day": n / 10, "jitter_spurious_per_day": 0.0}
 
     monkeypatch.setattr(E, "network_model", overlay)
     row = E.aggregate_timeout(T, counts, stats, {"test": scenario()}, horizon_h=12, vote_s=0.3, p_loss=0.2)
@@ -214,7 +215,7 @@ def test_main_json_csv_smoke_without_real_mc(monkeypatch, tmp_path):
     monkeypatch.setattr(E.K, "mc_stats", fake_mc)
     assert E.main(["--row", str(row_path), "--output", str(output), "--timeouts-s", "60", "0.005",
                    "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1",
-                   "--election-model", "uniform"]) == 0
+                   "--election-model", "uniform", "--jitter-sigmas"]) == 0
     assert len(calls) == 4  # Two timeouts times two UNIQUE placements, not three RSMs.
     assert {kw["proto"] for _, kw in calls} == {(0.005, 0.1), (60, 0.1)}
     assert all(kw["runs"] == 2 and kw["horizon_s"] == 86400 for _, kw in calls)
@@ -350,3 +351,123 @@ def test_main_measured_default_records_model_and_uses_scaled_laws(monkeypatch, t
     assert doc["vote_round_s"] == E.TWO_RTT_S[7]
     rows = {r["timeout_s"]: r for r in doc["deployments"]["1x"]["results"]}
     assert rows[0.005]["below_vote_round"] is True and rows[2.0]["below_vote_round"] is False
+
+
+# --- lognormal heartbeat jitter (v4) ------------------------------------------------------------
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/figs"))
+import heartbeat_jitter as HJ  # noqa: E402
+
+
+def test_pingmesh_sigma_fits_reproduce_the_quantiles_they_were_fit_to():
+    from scipy.stats import norm
+    p = HJ.PINGMESH_RTT_S
+    assert HJ.JITTER_SIGMAS["body"] == pytest.approx(0.692, abs=1e-3)
+    assert HJ.JITTER_SIGMAS["tail"] == pytest.approx(1.446, abs=1e-3)
+    assert p["p50"] * math.exp(norm.ppf(.99) * HJ.JITTER_SIGMAS["body"]) == pytest.approx(p["p99"])
+    assert p["p50"] * math.exp(norm.ppf(.999) * HJ.JITTER_SIGMAS["tail"]) == pytest.approx(p["p999"])
+
+
+@pytest.mark.parametrize("fit,T", [("body", 0.005), ("tail", 0.005), ("tail", 0.02)])
+def test_link_tail_matches_direct_in_order_delivery_simulation(fit, T):
+    med, sigma = HJ.JITTER_MEDIAN_S, HJ.JITTER_SIGMAS[fit]
+    analytic = HJ.link_tail(T, med, sigma)
+    h, N = T / 5, 4_000_000
+    rng = np.random.default_rng(11)
+    gaps = np.diff(np.maximum.accumulate(np.arange(N) * h + med * np.exp(sigma * rng.standard_normal(N))))[1000:]
+    p = np.mean(gaps > T)
+    se = math.sqrt(p * (1 - p) / gaps.size)
+    assert abs(analytic["gap_sf_at_T"] - p) < 4 * se
+    assert analytic["silence_ge_T"] == pytest.approx(np.sum(np.clip(gaps - T, 0, None)) / (gaps.size * h), rel=0.15)
+
+
+def test_jitter_election_rate_matches_a_multi_follower_simulation():
+    """RF5 (4 followers, quorum 3): count elections only when 2 other followers are silent >= T."""
+    from scipy.stats import binom
+    med, sigma, T, n = HJ.JITTER_MEDIAN_S, HJ.JITTER_SIGMAS["tail"], 0.005, 5
+    h, U, m, q = T / 5, 1.5 * T, 4, 3
+    rng = np.random.default_rng(5)
+    N = 4_000_000
+    arr = [np.maximum.accumulate(np.arange(N) * h + med * np.exp(sigma * rng.standard_normal(N))) for _ in range(m)]
+    events, lo, hi = 0, 1.0, N * h - 1.0
+    for c in range(m):
+        k = np.nonzero(np.diff(arr[c]) > U)[0]
+        t = arr[c][k] + U
+        t = t[(t > lo) & (t < hi)]
+        silent = sum(((t - arr[j][np.searchsorted(arr[j], t, side="right") - 1]) >= T).astype(int)
+                     for j in range(m) if j != c)
+        events += int(np.sum(silent >= q - 1))
+    w, F = HJ._lateness_grid(h, med, sigma)
+    mass, mid = np.diff(F, prepend=0.0), np.concatenate(([w[0]], np.sqrt(w[1:] * w[:-1])))
+    p_u = float(np.sum(mass * HJ.jitter_sf(mid + U - h, med, sigma)))
+    expected = m * p_u / h * float(binom.sf(q - 2, m - 1, HJ.link_tail(T, med, sigma)["silence_ge_T"]))
+    assert events > 1000
+    assert events / (hi - lo) == pytest.approx(expected, rel=0.06)
+
+
+def test_jitter_rate_falls_with_T_and_with_quorum_size():
+    med, sigma = HJ.JITTER_MEDIAN_S, HJ.JITTER_SIGMAS["tail"]
+    rates = [HJ.jitter_elections_per_s(T, 5, med, sigma) for T in (0.005, 0.02, 0.1, 1.0)]
+    assert all(a > b for a, b in zip(rates, rates[1:])) and rates[-1] < 1e-12
+    assert HJ.jitter_elections_per_s(0.01, 7, med, sigma) < HJ.jitter_elections_per_s(0.01, 5, med, sigma)
+    assert HJ.jitter_elections_per_s(0.01, 5, med, HJ.JITTER_SIGMAS["body"]) < \
+        HJ.jitter_elections_per_s(0.01, 5, med, sigma)
+    with pytest.raises(ValueError):
+        HJ.jitter_elections_per_s(0.01, 2, med, sigma)
+
+
+def test_network_model_adds_jitter_downtime_at_two_rtt_per_election():
+    T, n, vote = 0.01, 5, 0.027
+    base = E.network_model(T, n, scenario(0.0), p_loss=0.0, vote_s=vote)
+    jit = E.network_model(T, n, {**scenario(0.0), "jitter": {"median_s": HJ.JITTER_MEDIAN_S,
+                                                            "sigma": HJ.JITTER_SIGMAS["tail"]}},
+                          p_loss=0.0, vote_s=vote)
+    rate = HJ.jitter_elections_per_s(T, n, HJ.JITTER_MEDIAN_S, HJ.JITTER_SIGMAS["tail"])
+    assert base["jitter_spurious_per_day"] == 0 and base["uptime_factor"] == 1
+    assert jit["jitter_spurious_per_day"] == pytest.approx(rate * 86400)
+    assert jit["uptime_factor"] == pytest.approx(math.exp(-rate * vote))
+
+
+def _write_prev(tmp_path, placements, *, runs=2, **override):
+    from powder.faults.election_profiles import MEASURED_PROFILES
+    row = tmp_path / "row.json"
+    row.write_text(json.dumps({"rate_scale": 1, "price": "on-demand", "placements": placements}))
+    prev = {"runs": runs, "horizon_h": 24.0, "timeouts_s": [0.005, 2.0], "scenario_id": E.K.SCENARIO,
+            "catalogue_sha256": hashlib.sha256((E.K.ROOT / E.K.CATALOGUE).read_bytes()).hexdigest(),
+            "election_model": {"name": "measured-scaled", "two_rtt_s": {str(k): v for k, v in E.TWO_RTT_S.items()},
+                               "profiles": {str(rf): {"profile_sha256": sha} for rf, (_, sha) in MEASURED_PROFILES.items()}},
+            "deployments": {"1x": {"row_sha256": hashlib.sha256(row.read_bytes()).hexdigest(), "budget": "0.5",
+                                   "per_placement": [{"timeout_s": T, "machines": list(p), "count": 1, "seed": len(p),
+                                                      "mean": 0.999, "se": 1e-4, "elections_mean": 0.01}
+                                                     for T in (0.005, 2.0) for p in placements]}}}
+    prev.update(override)
+    path = tmp_path / "prev.json"
+    path.write_text(json.dumps(prev))
+    return row, path
+
+
+def test_main_reuses_matching_mc_and_refuses_mismatches(monkeypatch, tmp_path):
+    placements = [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "f", "g"]]
+    monkeypatch.setattr(E.K, "load_row", lambda p: json.loads(p.read_text()))
+    monkeypatch.setattr(E.K, "deployment", lambda row, budget: [tuple(p) for p in row["placements"]])
+    monkeypatch.setattr(E.K, "machines", lambda *args: {})
+    monkeypatch.setattr(E.K, "placement_seed", lambda p: len(p))
+    monkeypatch.setattr(E.K, "mc_stats", lambda *a, **k: pytest.fail("MC must be reused, not rerun"))
+    row, prev = _write_prev(tmp_path, placements)
+    out = tmp_path / "v4.json"
+    args = ["--row", str(row), "--output", str(out), "--timeouts-s", "2", "0.005", "--runs", "2",
+            "--threads", "1", "--reuse-mc", str(prev)]
+    assert E.main(args) == 0
+    doc = json.loads(out.read_text())
+    assert doc["mc_reused_from"]["sha256"] == hashlib.sha256(prev.read_bytes()).hexdigest()
+    assert set(doc["scenarios"]) == {"low", "high", "low+jitter-body", "low+jitter-tail",
+                                     "high+jitter-body", "high+jitter-tail"}
+    r = {x["timeout_s"]: x for x in doc["deployments"]["1x"]["results"]}
+    assert r[0.005]["network"]["high+jitter-tail"]["jitter_spurious_per_day"] > 0
+    assert r[2.0]["network"]["high+jitter-tail"]["jitter_spurious_per_day"] < 1e-6
+    assert r[0.005]["network"]["high"]["jitter_spurious_per_day"] == 0
+    assert r[0.005]["failure_only"]["mean_availability"] == pytest.approx(0.999)
+    for bad in ({"runs": 3}, {"horizon_h": 12.0}, {"scenario_id": "other"}):
+        _, prev_bad = _write_prev(tmp_path, placements, **bad)
+        with pytest.raises(ValueError, match="cannot reuse"):
+            E.main(args[:-1] + [str(prev_bad)])

@@ -514,3 +514,51 @@ v2. Spurious-election counts are essentially unchanged, because they depend on t
 Limits: only T = 1 s is measured. The scaling assumes split-vote odds, heartbeat phase and tick granularity scale with T;
 at short T a real system's fixed 100 ms tick and RTT jitter would not shrink, so the T ≤ 2RTT region and the neighbouring
 points are an extrapolation, not a prediction. Stall rates and shape remain assumptions.
+
+## v4 (2026-12-01): lognormal heartbeat jitter
+
+User request: model heartbeat-delivery jitter as a lognormal with a standard deviation taken from prior work. User
+decisions: **both σ fits as scenarios**, and jitter **independent per link** (leader-side host pauses stay in the
+stall scenarios, so nothing is double counted).
+
+**Source.** Pingmesh (Guo et al., SIGCOMM 2015), DC1 inter-pod TCP RTT on a normal working day: P50 268 µs, P99 1.34 ms,
+P99.9 23.35 ms, P99.99 1,397.63 ms. A lognormal through P50–P99 gives **σ = 0.692**; through P50–P99.9, **σ = 1.446**.
+The measured tail is heavier than lognormal (the σ = 0.692 fit predicts P99.9 = 2.27 ms, not 23 ms), so the two fits
+bracket it. No AWS-specific published jitter distribution was found (see the stall-literature note in this plan's
+discussion). Our own inter-Region vote round trips (13 / 51 / 56 ms medians; p10–p90 within ±2–6 ms) cannot resolve a
+sub-millisecond-scale jitter tail.
+
+**Model** (`scripts/figs/heartbeat_jitter.py`). Heartbeats every h = T/5; each message's delay = fixed propagation +
+J ~ lognormal(median 268 µs, σ), independent per message and per link; in-order (TCP) delivery,
+A_k = max(A_{k−1}, k·h + J_k). Propagation shifts all arrivals equally and cancels from gaps. Exact stationary results:
+lateness W_k = max(W_{k−1} − h, J_k), F_W(w) = ∏ F_J(w + i·h); P(gap > u) = E_W[P(J > W + u − h)];
+fraction silent ≥ T: S(T) = (1/h)∫_T^∞ P(gap > x) dx. Candidate threshold U ~ Uniform(T, 2T). With pre-vote and
+leases, an election needs at least q − 1 of the other m − 1 followers silent ≥ T at the candidate's crossing:
+rate = m · E_U[P(gap > U)]/h · P(Binomial(m−1, S(T)) ≥ q−1). Each jitter election costs 2RTT of downtime.
+Validated against direct simulation: single-link gap tail and S(T) within sampling error (e.g. 3.003e-5 vs
+2.965e-5 ± 0.054e-5); RF5 joint election rate 1.226/s analytic vs 1.216/s simulated (24,323 elections).
+
+**Run.** Overlay-only, local, 48 s, no VM: the failure-only Monte Carlo is unaffected by jitter, so v3's 70 M runs are
+reused via `--reuse-mc` after checks of runs, horizon, timeouts, deployment row, budget, catalogue, scenario,
+election model, profile fingerprints, 2RTT, placements and seeds. Outputs:
+`outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.{json,csv,png,svg}` and `-run.json`.
+
+| T | Jitter elections/RSM-day, σ 0.69 | σ 1.45 | Low stalls: none / σ 0.69 / σ 1.45 (nines) | High stalls: none / σ 0.69 / σ 1.45 |
+|---:|---:|---:|---:|---:|
+| 5 ms | 1.1e-6 | 79,940 | 6.373 / 6.373 / 1.602 | 5.033 / 5.033 / 1.602 |
+| 10 ms | 4e-13 | 710 | 6.310 / 6.310 / 3.650 | 4.965 / 4.965 / 3.631 |
+| 20 ms | 8e-21 | 3.49 | 6.206 / 6.206 / 5.766 | 4.855 / 4.855 / 4.822 |
+| 50 ms | ~0 | 0.0013 | 6.019 / 6.019 / 6.018 | 4.660 / 4.660 / 4.660 |
+| ≥ 100 ms | ~0 | ≤ 1.5e-6 | unchanged from v3 | unchanged from v3 |
+
+**Reading.** With the body fit (σ = 0.69), independent per-link jitter essentially never silences a quorum: no visible
+effect at any timeout. With the tail fit (σ = 1.45), timeouts of 20 ms or less collapse, because individual heartbeats
+are often delayed beyond T and in-order delivery holds back the ones behind them. With high stalls, availability then
+peaks near T ≈ 20 ms (4.86 nines) instead of improving all the way down to 5 ms; with low stalls, near T ≈ 50 ms
+(6.02 nines). From 50 ms upward both fits agree with v3. The real answer for short timeouts therefore hinges on the
+heartbeat-delay tail between 1 and 25 ms, which neither the literature nor our data pins down for AWS.
+
+**Limits.** Jitter independent across links and messages (no correlated bursts beyond the stall model);
+datacenter jitter applied to inter-Region links with no added WAN-backbone jitter; Pingmesh RTT used as one
+message's jitter (conservative); TiKV's 100 ms tick ignored; at thousands of elections per day the
+one-election-at-a-time cost model is outside its range, so the 5–10 ms σ = 1.45 points mean only "unusable".

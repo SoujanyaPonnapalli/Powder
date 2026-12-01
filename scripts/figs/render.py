@@ -308,18 +308,20 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
     dep = d["deployments"]["1x"]
     rs = dep["results"]
     T = [r["timeout_s"] for r in rs]
-    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 6.5), sharex=True,
+    jitter = d.get("jitter_model")
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 7.4 if jitter else 6.5), sharex=True,
                                   gridspec_kw={"height_ratios": [1.3, 1]})
-    fig.subplots_adjust(top=0.84, bottom=0.19, hspace=0.23, right=0.95)
+    fig.subplots_adjust(top=0.78 if jitter else 0.82, bottom=0.19, hspace=0.30 if jitter else 0.23, right=0.95)
 
     def number(value):
         return math.nan if value is None else value
 
-    def availability_curve(values, color, marker, linestyle, label):
+    def availability_curve(values, color, marker, linestyle, label, linewidth=1.6, band=True):
         ax.plot(T, [number(v["nines"]) for v in values], color=color, marker=marker, markersize=6,
-                markeredgecolor="white", markeredgewidth=1.2, linewidth=1.6, linestyle=linestyle, label=label)
-        ax.fill_between(T, [number(v["nines_ci95"][0]) for v in values],
-                        [number(v["nines_ci95"][1]) for v in values], color=color, alpha=0.1, linewidth=0)
+                markeredgecolor="white", markeredgewidth=1.2, linewidth=linewidth, linestyle=linestyle, label=label)
+        if band:
+            ax.fill_between(T, [number(v["nines_ci95"][0]) for v in values],
+                            [number(v["nines_ci95"][1]) for v in values], color=color, alpha=0.1, linewidth=0)
 
     baseline = [r["failure_only"] for r in rs]
     availability_curve(baseline, MUTED, ".", ":", "Failure-only baseline (MC)")
@@ -329,11 +331,18 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
     if baseline[label_i]["nines"] is not None:
         ax.annotate("Failure only", (T[label_i], baseline[label_i]["nines"]), xytext=(6, 7),
                     textcoords="offset points", fontsize=7, color=INK2)
+    fits = [] if not jitter else [f for f in ("body", "tail") if f in jitter["sigmas"]]
     for name, color, marker, linestyle in (("low", BLUE, "o", "-"), ("high", ORANGE, "s", "--")):
         scenario = d["scenarios"][name]
         values = [r["network"][name] for r in rs]
         label = f"1x + {name} stalls ({_per(scenario['rate_per_h'])} per leader)"
-        availability_curve(values, color, marker, linestyle, label)
+        if jitter:
+            availability_curve(values, color, None, ":", f"{label}, no jitter", linewidth=1.0, band=False)
+            for fit, style in zip(fits, ("-", "--")):
+                availability_curve([r["network"][f"{name}+jitter-{fit}"] for r in rs], color, marker, style,
+                                   f"{name.capitalize()} stalls + jitter \u03c3={jitter['sigmas'][fit]:.2f}")
+        else:
+            availability_curve(values, color, marker, linestyle, label)
         # Zero elections cannot be shown on a log axis: omit them, never invent a floor.
         positive = [(t, v["spurious_per_day"]) for t, v in zip(T, values) if v["spurious_per_day"] > 0]
         if positive:
@@ -344,9 +353,17 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
             i = min(label_i, len(positive) - 1)
             ax2.annotate(f"{name.capitalize()} stalls", positive[i], xytext=(6, 6), textcoords="offset points",
                          fontsize=7, color=INK2)
-        if values[label_i]["nines"] is not None:
+        if values[label_i]["nines"] is not None and not jitter:
             ax.annotate(f"{name.capitalize()} stalls", (T[label_i], values[label_i]["nines"]), xytext=(6, 6),
                         textcoords="offset points", fontsize=7, color=INK2)
+    for fit, style in zip(fits, ("-", "--")):
+        rates = [(t, r["network"][f"low+jitter-{fit}"]["jitter_spurious_per_day"]) for t, r in zip(T, rs)]
+        rates = [(t, v) for t, v in rates if v > 1e-9]   # log axis: omit (near-)zero rates, never invent a floor
+        if rates:
+            tx, ry = zip(*rates)
+            ax2.plot(tx, ry, color=AQUA, marker="D", markersize=5, markeredgecolor="white", markeredgewidth=1.2,
+                     linestyle=style, linewidth=1.6,
+                     label=f"Jitter elections, \u03c3={jitter['sigmas'][fit]:.2f}")
     vote_s = d["vote_round_s"]
     measured = isinstance(d.get("election_model"), dict)
     for a in (ax, ax2):
@@ -364,11 +381,12 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
                 fontsize=7, color=INK2, va="top")
     ax.set_ylabel("Protocol availability (nines)")
     ax.margins(y=0.13)
-    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
-    model_note = "measured TiKV elections scaled to T" if measured else "Uniform(T,2T) + fixed vote round"
-    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates ({model_note})\n"
+    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2 if jitter else 3, columnspacing=1)
+    model_note = ("measured TiKV elections scaled to T" + (" + lognormal heartbeat jitter" if jitter else "")
+                  if measured else "Uniform(T,2T) + fixed vote round")
+    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n({model_note})\n"
                  f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
-                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=31)
+                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=58 if jitter else 31)
     ax2.set_yscale("log")
     ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
     ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
@@ -389,6 +407,8 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
              f"alpha {first_scenario['alpha']:g}, {tail_note}" + (f".\nElections: {vote_note}.\n" if measured else f"; {vote_note}.\n") +
              "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
              "Independent packet-loss contribution is included in availability, not plotted.\n"
+             + (f"Jitter: per-heartbeat lognormal, median {jitter['median_s'] * 1e6:.0f} \u00b5s (Pingmesh RTT P50), "
+                "independent per link, in-order delivery; election needs a silent quorum; 2RTT each.\n" if jitter else "") +
              "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."
                                                               if measured else "not calibrated measurements."),
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
