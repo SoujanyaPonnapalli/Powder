@@ -349,9 +349,12 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
                          store_labels: Mapping[int, StoreSignature], store_cost: Mapping[int, float], *,
                          protocol: Any, model_id: str, levels: Mapping[int, str] | None = None,
                          backend: str = "auto", workers: int = 1, tie_rel: float = DEFAULT_TIE_REL,
-                         cap: RepairWaveCap | None = None) -> GradientTable:
+                         cap: RepairWaveCap | None = None,
+                         store_group: Mapping[int, str] | None = None) -> GradientTable:
     """Precompute every (placement, slot) entry. ``store_rates`` maps PD store IDs to the ``ExtractedRates`` of the
-    physical machine behind each store; stores without rates cannot appear in placements or be scored."""
+    physical machine behind each store; stores without rates cannot appear in placements or be scored.
+    ``store_group`` (e.g. user vs system stores under the placement rules) limits each slot's typical-machine
+    reference to stores of the slot's own group; within it the reference is the most typical store of any region."""
     from powder.markov_builders.raft import SENSITIVITY_RATE_FLOOR
 
     distinct = sorted({tuple(sorted(int(s) for s in p)) for p in placements})
@@ -362,9 +365,12 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
     for p in distinct:
         level = (levels or {}).get(len(p), level_for(len(p)))
         for i, slot_store in enumerate(p):
-            region = store_labels[slot_store].region
+            # Candidates are any store of the slot's placement domain that the majority rule allows (live plan §3.1),
+            # not only the failed peer's region, and the Markov rates do not depend on the region: the reference is a
+            # typical machine of the whole domain.
+            group = (store_group or {}).get(slot_store)
             pool = {s: r for s, r in store_rates.items()
-                    if s not in p and s in store_labels and store_labels[s].region == region}
+                    if s not in p and s in store_labels and (store_group or {}).get(s) == group}
             ref = typical_store(pool) if pool else None
             rates = [store_rates[s] for s in p]
             if ref is not None:
@@ -389,7 +395,8 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
 
 def update_gradient_table(table: GradientTable, placements: Sequence[Sequence[int]], store_rates: Mapping[int, Any],
                           store_labels: Mapping[int, StoreSignature], store_cost: Mapping[int, float], *,
-                          protocol: Any, workers: int = 1, backend: str = "auto") -> tuple[GradientTable, int]:
+                          protocol: Any, workers: int = 1, backend: str = "auto",
+                          store_group: Mapping[int, str] | None = None) -> tuple[GradientTable, int]:
     """Add entries for placements the table does not cover yet (e.g. after a repair, plan §2), keeping the existing
     entries and the anti-herding state. Returns the new table and the number of placements computed."""
     have = {e.placement for e in table.slots}
@@ -402,7 +409,7 @@ def update_gradient_table(table: GradientTable, placements: Sequence[Sequence[in
     levels = {len(e.placement): e.level for e in table.slots}
     built = build_gradient_table(new, store_rates, store_labels, store_cost, protocol=protocol,
                                  model_id=table.model_id, levels=levels, backend=backend, workers=workers,
-                                 tie_rel=table.tie_rel, cap=table.cap)
+                                 tie_rel=table.tie_rel, cap=table.cap, store_group=store_group)
     stores = {**table.stores, **built.stores}
     return GradientTable(table.model_id, stores, table.slots + built.slots, table.tie_rel, table.cap), len(new)
 
