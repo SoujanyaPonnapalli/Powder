@@ -562,3 +562,44 @@ heartbeat-delay tail between 1 and 25 ms, which neither the literature nor our d
 datacenter jitter applied to inter-Region links with no added WAN-backbone jitter; Pingmesh RTT used as one
 message's jitter (conservative); TiKV's 100 ms tick ignored; at thousands of elections per day the
 one-election-at-a-time cost model is outside its range, so the 5–10 ms σ = 1.45 points mean only "unusable".
+
+## v5 (2026-12-02): measured heartbeat silences replace the lognormal
+
+User request: measure the delay between machines (24 h Virginia ↔ Ohio ping-pair run,
+`docs/plans/pingpair-va-oh-24h.md`) and re-run the what-if with it. The assumed Pingmesh lognormal of v4 does not
+match the measurement (its body fit has too thin a tail, its tail fit far too heavy), so v5 drops it and overlays
+three measured event types (`scripts/figs/measured_gaps.py`, module docstring has the exact rules):
+
+1. **Leader-host stalls** — both 1 kHz senders on a host ≥ 2 ms late together: 88 incidents (84 on `pp-b`, from
+   hypervisor steal on one physical core), 43.9 per host-day (95% CI 35–54). Correlated across every follower of a
+   leader on that host; enter like the stall scenarios (blocked = D if D ≤ U, else U + 2RTT).
+2. **Independent per-link silences** — TCP heartbeat gaps ≥ 5 ms not explained by a sender stall: 112 outages,
+   55.9 per directed link-day (46 more excluded as sender stalls). Binomial quorum rule as in v4.
+3. **Directional Region-pair disruptions** — one (Va → Oh, 16:40 UTC; TCP gaps up to 1.57 s), 0.50 per Region-pair-day
+   (CI 0.013–2.8). Only matters when ≥ q followers sit in one other Region than the leader; no RSM in this
+   deployment row has that, so it contributes nothing here.
+
+**Run.** Overlay-only, local, 25 s, reusing v3's Monte Carlo (`--reuse-mc`, same checks as v4). Outputs:
+`outputs/figs/whatif/election_timeout-1x-measured-gaps-v5.{json,csv,png,svg}`.
+
+| T | Low stalls: v3 → v5 (nines) | High stalls: v3 → v5 | Measured elections / RSM-day | v5 low downtime (s/day) |
+|---:|---:|---:|---:|---:|
+| 5 ms | 6.373 → 5.074 | 5.033 → 4.762 | 18.4 | 0.729 |
+| 10 ms | 6.310 → 5.225 | 4.965 → 4.788 | 7.9 | 0.515 |
+| 20 ms | 6.206 → 5.316 | 4.855 → 4.740 | 2.3 | 0.418 |
+| 50 ms | 6.019 → 5.337 | 4.660 → 4.593 | 0 | 0.397 |
+| 100 ms | 5.953 → 5.323 | 4.595 → 4.537 | 0 | 0.411 |
+| 1 s | 5.761 → 5.270 | 4.443 → 4.401 | 0 | 0.464 |
+| 10 s | 5.430 → 5.134 | 4.378 → 4.342 | 0 | 0.635 |
+| 60 s | 4.859 → 4.758 | 4.275 → 4.247 | 0 | 1.510 |
+
+**Reading.** Measured silences cost elections only below 50 ms (all from leader-host stalls; independent link
+silences essentially never reach a quorum). Every timeout also gains a floor of ≈ 0.31 s/day: leader-host stalls
+freeze commits for their duration whether or not an election follows. That floor caps the low-stall curve near
+5.3 nines and moves its optimum from 5 ms (v3) to ≈ 50 ms (5.34 nines); with high stalls the optimum stays at the
+shortest timeouts but the curve is flat (4.74–4.79 nines for 5–20 ms).
+
+**Limits.** One 24 h run on two idle hosts and one Region pair; 84 of 88 stalls come from one host, so the pooled
+stall rate is uncertain to well beyond its Poisson CI; intra-Region links assumed silent-free; 1 kHz TCP
+recovers lost segments faster than sparse Raft traffic. A 1 h run under full CPU/memory/disk load (same doc,
+follow-up section) checks whether loaded hosts stay under 50 ms.
