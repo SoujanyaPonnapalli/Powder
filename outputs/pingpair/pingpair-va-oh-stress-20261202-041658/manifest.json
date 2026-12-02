@@ -1,0 +1,51 @@
+{
+  "plan": {
+    "nodes": {
+      "pp-a": "us-east-1",
+      "pp-b": "us-east-2"
+    },
+    "type": "i4i.2xlarge",
+    "hours": 1.0,
+    "backstop_h": 3,
+    "stress": "/usr/bin/stress-ng --cpu 0 --vm 4 --vm-bytes 40% --hdd 4 --hdd-bytes 8g --temp-path /mnt/nvme --timeout 3600s --metrics-brief --log-file /data/pingpair/stress-ng.log",
+    "compute_usd_per_hour_quote": 1.372,
+    "max_compute_usd": 4.1160000000000005,
+    "expected_compute_usd": 2.0580000000000003,
+    "interval_ms": 1,
+    "note": "plan only; no resources created"
+  },
+  "source_commit": "ea034b0f70b68205670098aa793ccf550dc85cbd",
+  "binaries_sha256": {
+    "pingpair": "3ead34d1ea15dd894cbe158dde2a9ef0e275ec4c60965298997465e87759c76c",
+    "pausecheck": "1389ad2d83f2a078ecc3c6b4ceaa49ff7a7682e6d3427f793c65343bbc965503"
+  },
+  "created_at": "2026-12-02T04:17:02+00:00",
+  "status": "measurement_completed",
+  "source_sha256": {
+    "infra/tidb/pingpair/main.go": "8b53f9f510801c6bfeea4da6fe7187bb499c861a75add80d06e420026f772ab0",
+    "infra/tidb/pingpair/pausecheck/pausecheck.c": "489ebe8b0fe444be99d2b3be256a009c552bcab36485ba44122d203022604d35",
+    "infra/tidb/pingpair/sampler.py": "fc654d69f5db14d2a1086acacf388f4828db62e790e13d6606081ea608f2bc51",
+    "infra/tidb/pingpair/go.mod": "3ffcd07dd73487c18635fd56e2a528e8c16f1637fe9fc313c2bac28f2b75b25d",
+    "infra/tidb/run_pingpair.py": "340e374bc5638a121b71a5fdae8df4347002ccbfeeb8751469e0c0c6eb6fa533",
+    "powder/deploy/election_fleet.py": "47ce72666da739013dd89b838b821c017c791bde239f6685b8ddccdd0965f46b"
+  },
+  "measuring_since": "2026-12-02T04:19:09+00:00",
+  "peers": {
+    "pp-a": "10.1.13.164",
+    "pp-b": "10.0.5.68"
+  },
+  "instances": {
+    "pp-a": {
+      "region": "us-east-1",
+      "az": "us-east-1a",
+      "instance_id": "i-038e2774aca76813a"
+    },
+    "pp-b": {
+      "region": "us-east-2",
+      "az": "us-east-2a",
+      "instance_id": "i-0b0a10f9647cadb82"
+    }
+  },
+  "finished_at": "2026-12-02T05:22:01+00:00",
+  "cleanup_verified": true
+}

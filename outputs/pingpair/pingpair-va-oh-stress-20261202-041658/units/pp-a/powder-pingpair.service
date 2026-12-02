@@ -1,0 +1,11 @@
+[Unit]
+Description=powder-pingpair
+After=network-online.target
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/home/ubuntu/pingpair/pingpair run --name pp-a --peer 10.1.13.164 --out /data/pingpair --duration 3600s
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

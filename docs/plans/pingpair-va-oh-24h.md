@@ -127,3 +127,31 @@ expected). Collection and exact-handle teardown are automatic, as in the 24 h ru
 
 **Question answered.** Under load, do all heartbeat gaps and RTTs stay under 50 ms? Compare gap/RTT/lateness/pause
 maxima and ≥ 5/25/50 ms rates to the 24 h idle run.
+
+### Results (2026-12-02 04:20 → 05:21 UTC, `outputs/pingpair/pingpair-va-oh-stress-20261202-041658`)
+
+61 min, about 3.56 M heartbeats and 3.56 M UDP probes per direction; teardown verified; ≈ $1.49 compute. Load held
+the whole time on both hosts: 0% idle (87–88% user, 11–12% system), load average 18–19, about 24 GB in the memory
+workers, disk workers writing to the instance store. Steal stayed near zero (≤ 28 ticks on any vCPU in the hour), so
+this run tests load only, not hypervisor interference. The stress-ng log was root-only and was not collected (fixed:
+the stress service now runs as `ubuntu`); the sampler's CPU counters are the load evidence.
+
+| Per host (pp-a / pp-b) | Idle 24 h run | Loaded 1 h run |
+|---|---:|---:|
+| TCP heartbeat gap max | 32.0 / 1,574 ms (disruption) | **19.5 / 22.2 ms** |
+| TCP gap p99.99 | 1.6 / 2.2 ms | 7.0 / 7.0 ms |
+| TCP gaps ≥ 5 ms per hour | 2 / 104 | 1,667 / 1,566 |
+| TCP gaps ≥ 10 ms per hour | 1.1 / 33 | 38 / 30 |
+| TCP gaps ≥ 25 ms per hour | — | 0 / 0 |
+| UDP RTT max (median 11.5–11.8 ms) | 45.1 / 45.3 ms | 31.3 / 32.0 ms |
+| Send lateness max | 4.6 / 30.9 ms | 11.1 / 20.3 ms |
+| UDP probes lost | — | 2 / 1 of 3.57 M |
+| ENA allowance counters | 0 | 0 |
+
+**Answer.** Under full CPU, memory and disk load, no heartbeat gap, one-way delay or round trip reached 50 ms. The
+largest gap was 22 ms and the largest RTT 32 ms (20 ms above the median). Load does shift the small tail: gaps
+≥ 5 ms became about 15–800× more frequent (≈ 1,600 per hour) and gaps ≥ 10 ms about 1–35× more (30–38 per hour),
+because the senders and receivers now compete with stress-ng for CPU. The pause detector's own maximum (29.5 ms on
+pp-a) is that pinned thread being descheduled by stress-ng, not a host freeze. For the what-if this means: under
+load, timeouts of 5–20 ms would see many more spurious-election candidates, and 50 ms still has no measured gap
+that reaches it.

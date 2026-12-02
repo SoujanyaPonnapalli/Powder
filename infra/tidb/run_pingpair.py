@@ -213,7 +213,7 @@ def main(argv=None) -> int:
             if a.stress:
                 cmds["powder-pingpair-stress"] = stress_command(seconds)
             for name, cmd in cmds.items():
-                text = unit(name, cmd, user="root" if name.endswith(("sampler", "stress")) else "ubuntu")
+                text = unit(name, cmd, user="root" if name.endswith("sampler") else "ubuntu")
                 local = root / "units" / node.name / f"{name}.service"
                 local.parent.mkdir(parents=True, exist_ok=True)
                 local.write_text(text)

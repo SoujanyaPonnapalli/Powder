@@ -1,0 +1,2 @@
+RemoteError: pp-b: rsync failed: rsync: [sender] send_files failed to open "/data/pingpair/stress-ng.log": Permission denied (13)
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1874) [generator=3.4.1]
