@@ -21,10 +21,10 @@ index 22cb56b..4acfa79 100644
  	return o.getTTLBoolOr(sc.EnableLocationReplacement, o.GetScheduleConfig().EnableLocationReplacement)
 diff --git a/pkg/schedule/checker/powder.go b/pkg/schedule/checker/powder.go
 new file mode 100644
-index 0000000..6947317
+index 0000000..4ad6a85
 --- /dev/null
 +++ b/pkg/schedule/checker/powder.go
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,111 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -62,9 +62,11 @@ index 0000000..6947317
 +// (excluded, storage threshold, special use, store state, placement-rule label constraints) and the majority rule,
 +// ranked by predicted unavailability, the first one the per-wave store cap allows. ok is false when Powder is off or
 +// cannot rank this Region; PD's native selection then runs (and the placement is reported to the table updater).
-+// wait is true when majority-safe stores exist but are all temporarily unavailable (e.g. at their add limit): the
-+// caller then reports "filtered by temporary state" and PD retries, rather than letting the native choice break the
-+// majority rule. With no majority-safe store at all, the native choice runs (better than staying under-replicated).
++// wait is true when no majority-safe store is available: the caller reports "filtered by temporary state" and PD
++// retries, rather than letting the native choice break the majority rule (Powder mode leaves isolation-level unset,
++// so the native choice is not constrained by location). Seen live: right after a PD leader change the new leader
++// had no heartbeat yet from the only same-region store, the native choice put a second replica in one region. If no
++// majority-safe store exists at all, the Region waits under-replicated, as stock PD does at isolation-level region.
 +func (s *ReplicaStrategy) powderSelect(event string, old uint64, survivors []*core.StoreInfo, filters []filter.Filter,
 +	strict filter.Filter) (target uint64, ok bool, wait bool) {
 +	conf := s.cluster.GetCheckerConfig()
@@ -106,9 +108,10 @@ index 0000000..6947317
 +	if len(allowed) == 0 {
 +		if safe > 0 {
 +			note("majority_store_busy", cands.Len())
-+			return 0, false, true
++		} else {
++			note("no_majority_store", cands.Len())
 +		}
-+		return fallback("no_majority_store", cands.Len())
++		return 0, false, true
 +	}
 +	regionScore := func(st *core.StoreInfo) float64 {
 +		return st.RegionScore(conf.GetRegionScoreFormulaVersion(), conf.GetHighSpaceRatio(), conf.GetLowSpaceRatio(), 0)
@@ -135,10 +138,10 @@ index 0000000..6947317
 +}
 diff --git a/pkg/schedule/checker/powder_test.go b/pkg/schedule/checker/powder_test.go
 new file mode 100644
-index 0000000..2b50130
+index 0000000..29bc48d
 --- /dev/null
 +++ b/pkg/schedule/checker/powder_test.go
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,186 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -306,8 +309,8 @@ index 0000000..2b50130
 +	operatorutil.CheckTransferPeer(re, op, operator.OpRegion, 2, 3) // a now holds 2 of 5: allowed
 +}
 +
-+// With the only majority-safe store temporarily unavailable, Powder waits instead of letting the native choice put
-+// two replicas in one region; with no majority-safe store at all, the native choice runs.
++// With the only majority-safe store temporarily unavailable, or with none at all, Powder waits instead of letting the
++// native choice put two replicas in one region.
 +func TestPowderWaitsForABusyMajoritySafeStore(t *testing.T) {
 +	re := require.New(t)
 +	stores := []powderStore{{1, "a", 5, 2e-7}, {2, "a", 1, 1e-7}, {4, "b", 5, 2e-7}, {5, "b", 1, 1e-7},
@@ -323,8 +326,7 @@ index 0000000..2b50130
 +	stores = stores[:4] // region c has no other store: no majority-safe target exists
 +	cluster, rc, _ = newPowderCluster(t, append(stores, powderStore{7, "c", 5, 2e-7}), 3, "")
 +	setPowder(cluster, powderTable(t, append(stores, powderStore{7, "c", 5, 2e-7}), []uint64{1, 4, 7}, 7, 2), true)
-+	op := rc.Check(downRegion(cluster, []uint64{1, 4, 7}, 7))
-+	re.NotNil(op) // native placement rather than staying under-replicated
++	re.Nil(rc.Check(downRegion(cluster, []uint64{1, 4, 7}, 7))) // waits rather than breaking the majority rule
 +}
 diff --git a/pkg/schedule/checker/replica_strategy.go b/pkg/schedule/checker/replica_strategy.go
 index 73f1f8b..fb2f2c9 100644
@@ -2908,10 +2910,10 @@ index dd99daf..c12c4cb 100644
  		}
 diff --git a/pkg/schedule/schedulers/powder.go b/pkg/schedule/schedulers/powder.go
 new file mode 100644
-index 0000000..53c9931
+index 0000000..c935641
 --- /dev/null
 +++ b/pkg/schedule/schedulers/powder.go
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,158 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -2960,9 +2962,13 @@ index 0000000..53c9931
 +}
 +
 +// powderTransferPeer is balance-region's target choice in Powder mode: among the targets PD itself would accept
-+// (hard filters, shouldBalance) that also satisfy the majority rule, the one with the lowest predicted
-+// unavailability; ties keep PD's lowest-region-score order. handled is false when Powder is off or the table has no
-+// entry for this Region, so PD's native loop runs. "candidates" are sorted by region score, highest first.
++// (hard filters, shouldBalance) that also satisfy the majority rule and whose region score is within PD's
++// tolerance of the lowest-score acceptable target (PD's own pick), the one with the lowest predicted
++// unavailability; ties keep PD's lowest-region-score order. Restricting to that band matters: choosing among *all*
++// acceptable targets sent Regions to fuller stores, which then became sources, and balance oscillated (measured
++// locally: 931 balance operators and 87 back-and-forth moves vs 21 and 0 for stock PD under the same load).
++// handled is false when Powder is off or the table has no entry for this Region, so PD's native loop runs.
++// "candidates" are sorted by region score, highest first.
 +func (s *balanceRegionScheduler) powderTransferPeer(solver *solver, candidates []*core.StoreInfo) (*operator.Operator, bool) {
 +	conf := solver.GetSchedulerConfig()
 +	m := powder.Global()
@@ -2972,8 +2978,8 @@ index 0000000..53c9931
 +	}
 +	regionStores := solver.GetBasicCluster().GetRegionStores(solver.Region)
 +	survivors := powderSurvivors(regionStores, solver.Source.GetID())
-+	acceptable := make([]*core.StoreInfo, 0, len(candidates))
-+	order := map[uint64]float64{} // PD's preference: position from the low-score end
++	var passing []*core.StoreInfo
++	targetScore := map[uint64]float64{}
 +	for i := range candidates {
 +		target := candidates[len(candidates)-i-1]
 +		solver.Target = target
@@ -2984,11 +2990,24 @@ index 0000000..53c9931
 +		if !powder.MajorityOK(powder.WithCandidate(survivors, target)) {
 +			continue
 +		}
-+		order[target.GetID()] = float64(len(acceptable))
-+		acceptable = append(acceptable, target)
++		targetScore[target.GetID()] = solver.targetScore
++		passing = append(passing, target)
 +	}
-+	if len(acceptable) == 0 {
++	if len(passing) == 0 {
 +		return nil, true // nothing PD and the majority rule both accept: no move
++	}
++	lowest := math.Inf(1)
++	for _, t := range passing {
++		lowest = math.Min(lowest, targetScore[t.GetID()])
++	}
++	band := float64(solver.getTolerantResource())
++	acceptable := make([]*core.StoreInfo, 0, len(passing))
++	order := map[uint64]float64{} // PD's preference: position from the low-score end
++	for _, t := range passing {
++		if targetScore[t.GetID()] <= lowest+band {
++			order[t.GetID()] = float64(len(acceptable))
++			acceptable = append(acceptable, t)
++		}
 +	}
 +	ranked, _, reason := t.Rank(survivors, solver.Source.GetID(), acceptable,
 +		func(st *core.StoreInfo) float64 { return order[st.GetID()] })
@@ -3055,10 +3074,10 @@ index 0000000..53c9931
 +}
 diff --git a/pkg/schedule/schedulers/powder_test.go b/pkg/schedule/schedulers/powder_test.go
 new file mode 100644
-index 0000000..1c75af1
+index 0000000..d4224ab
 --- /dev/null
 +++ b/pkg/schedule/schedulers/powder_test.go
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,141 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -3146,8 +3165,8 @@ index 0000000..1c75af1
 +	defer cancel()
 +	tc.SetClusterVersion(versioninfo.MinSupportedVersion(versioninfo.Version4_0))
 +	tc.SetEnablePlacementRules(true)
-+	stores := []pStore{{1, "a", 16, 2e-7}, {2, "a", 2, 3e-7}, {3, "a", 4, 1e-7}, {4, "b", 10, 2e-7},
-+		{5, "c", 10, 2e-7}, {6, "b", 1, 1e-8}}
++	stores := []pStore{{1, "a", 16, 2e-7}, {2, "a", 2, 3e-7}, {3, "a", 2, 1e-7}, {4, "b", 10, 2e-7},
++		{5, "c", 10, 2e-7}, {6, "b", 1, 1e-8}, {7, "a", 9, 1e-9}}
 +	for _, s := range stores {
 +		tc.AddLabelsStore(s.id, s.regions, pLabels(s))
 +	}
@@ -3163,6 +3182,8 @@ index 0000000..1c75af1
 +	pSetTable(tc, pTable(t, stores, [][]uint64{{1, 4, 5}}))
 +	ops, _ = sb.Schedule(tc, false)
 +	re.NotEmpty(ops)
++	// 2 and 3 are equally loaded (within PD's tolerance of the lowest): availability picks 3. 7 is the most available
++	// store but much fuller: PD's balance test accepts it, the band does not (choosing it is what oscillated).
 +	operatorutil.CheckTransferPeer(re, ops[0], operator.OpKind(0), 1, 3)
 +	re.NotEmpty(ops[0].GetAdditionalInfo("powderScore"))
 +}
