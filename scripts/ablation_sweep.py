@@ -28,12 +28,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ARMS: dict[str, list[str]] = {
-    "FULL": ["--validate-variants", "--validate-baselines"],   # also yields -TB, -LAT-TB and OLD
-    "-CONS": ["--no-consolidate"],
-    "-LOOP": ["--rounds", "1"],
-    "-IMPROVE": ["--no-improve"],
-    "-RAND": ["--no-random-passes"],
-    "-FLEETDIV": ["--single-fleet"],
+    "FULL": ["--validate-variants", "--validate-baselines"],   # also yields NO-TB, NO-LAT-TB and OLD
+    "NO-CONS": ["--no-consolidate"],
+    "NO-LOOP": ["--rounds", "1"],
+    "NO-IMPROVE": ["--no-improve"],
+    "NO-RAND": ["--no-random-passes"],
+    "ONE-FLEET": ["--single-fleet"],
     "SIMPLE": ["--simple", "--u-score", "downtime"],
     "SIMPLE-TU": ["--simple"],                               # SIMPLE with the centroid-table machine score
 }

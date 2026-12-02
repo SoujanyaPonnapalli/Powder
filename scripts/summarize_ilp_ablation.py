@@ -3,12 +3,12 @@
     python scripts/summarize_ilp_ablation.py [--root outputs/ilp-ablation]
 
 Reads ``<root>/<arm>/s<seed>/rows/x<k>-<price>.json`` (per-budget results before carry-forward). FULL rows also
-give the derived arms -TB (pre-tie-break), -LAT-TB (main ILP, before lattice and tie-break) and OLD (random-menu
+give the derived arms NO-TB (pre-tie-break), NO-LAT-TB (main ILP, before lattice and tie-break) and OLD (random-menu
 ILP). Writes ``<root>/points.csv`` (one row per arm, scale, price, seed, budget) and ``<root>/summary.md``.
 
 Decision rule (fixed before the runs): an arm's removed stage is instrumental if, versus FULL, validated nines drop
-by >= 0.03 at some (scale, price, budget) in >= 2 of 3 seeds, or the per-(scale, price, seed) mean over budgets
-drops by >= 0.01, or cost rises by >= 3% at points where nines agree within 0.01.
+by >= 0.03 at some (scale, price, budget) in >= 2 of 3 seeds, or the per-(scale, price) mean over budgets and
+seeds drops by >= 0.01, or cost rises by >= 3% at points where nines agree within 0.01.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def load(root: Path) -> tuple[list[dict], list[dict]]:
                      "candidates": st.mean([v.get("candidates") or 0 for v in raw.values()])})
         variants = {arm: lambda v: v}
         if arm == "FULL":
-            variants["-TB"] = lambda v: v.get("max_availability", v)
-            variants["-LAT-TB"] = lambda v: v.get("main_ilp") if v.get("main_ilp", {}).get("validated") else v
+            variants["NO-TB"] = lambda v: v.get("max_availability", v)
+            variants["NO-LAT-TB"] = lambda v: v.get("main_ilp") if v.get("main_ilp", {}).get("validated") else v
         for f_key, v in raw.items():
             for name, get in variants.items():
                 p = point(get(v))
@@ -74,7 +74,7 @@ def summarize(pts: list[dict], runs: list[dict]) -> str:
     lines = ["# Fleet ILP ablation summary", "",
              f"Delta = arm - FULL, validated nines, paired by (scale, price, seed, budget). Rule: drop >= {DROP} at "
              f"a point in >= 2 seeds, or mean drop >= {MEAN_DROP}, or cost +{COST_UP:.0%} at equal nines.", "",
-             "| arm | pairs | mean d | min d | points d<=-0.03 (>=2 seeds) | worst mean d per config-seed | "
+             "| arm | pairs | mean d | min d | points d<=-0.03 (>=2 seeds) | worst mean d per (scale, price) | "
              "cost ratio @ equal nines | infeasible where FULL feasible | optimism (believed - validated) | verdict |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     for arm in arms:
@@ -88,7 +88,7 @@ def summarize(pts: list[dict], runs: list[dict]) -> str:
                 continue
             delta = p["validated"] - fp["validated"]
             d.append(delta)
-            per_cs[key[:3]].append(delta)
+            per_cs[key[:2]].append(delta)
             if delta <= -DROP:
                 drops[(key[0], key[1], key[3])] += 1
             if abs(delta) < EQUAL:

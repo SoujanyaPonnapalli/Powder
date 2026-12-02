@@ -25,13 +25,13 @@ random-menu ILP's unrestricted cost. Gurobi 13.0.3, 120 s per solve, MIP gap 1e-
 | arm | removes | how |
 |---|---|---|
 | FULL | nothing | current defaults |
-| -TB | cost tie-break | free: FULL's pre-tie-break deployment (`max_availability`) |
-| -LAT-TB | lattice ascent + tie-break | free: FULL's `main_ilp` deployment |
-| -CONS | consolidation columns | `--no-consolidate` (exists) |
-| -LOOP | ILP <-> exact-MC re-solve loop | `--rounds 1`: one ILP on table scores |
-| -IMPROVE | same-AZ swap ascent on the table | new `--no-improve` |
-| -RAND | randomized packing passes | new `--no-random-passes` (coverings only) |
-| -FLEETDIV | fleet diversity (sizes x repeats) | new `--single-fleet`: one min-u fleet per budget, at size ceil(5N/cap) clamped to [k_min, k_max] |
+| NO-TB | cost tie-break | free: FULL's pre-tie-break deployment (`max_availability`) |
+| NO-LAT-TB | lattice ascent + tie-break | free: FULL's `main_ilp` deployment |
+| NO-CONS | consolidation columns | `--no-consolidate` (exists) |
+| NO-LOOP | ILP <-> exact-MC re-solve loop | `--rounds 1`: one ILP on table scores |
+| NO-IMPROVE | same-AZ swap ascent on the table | new `--no-improve` |
+| NO-RAND | randomized packing passes | new `--no-random-passes` (coverings only) |
+| ONE-FLEET | fleet diversity (sizes x repeats) | new `--single-fleet`: one min-u fleet per budget, at size ceil(5N/cap) clamped to [k_min, k_max] |
 | SIMPLE | table, clusters, swaps, loop, consolidation, lattice, tie-break | new `--simple`: knapsack fleets + covering + randomized passes, exact MC on every candidate, one ILP solve |
 | OLD | fleets altogether | free: the random-menu ILP rows every run already computes |
 
@@ -46,7 +46,7 @@ Candidate-generation seed in {0, 1, 2} (new `--seed`, offsets the packing and co
 fleets are deterministic). Differences between arms are paired by (scale, price, budget, seed).
 
 ## Scoring the outcome
-- **Validated nines**: every final deployment (and FULL's -TB and -LAT-TB deployments, and OLD's) is re-scored by
+- **Validated nines**: every final deployment (and FULL's NO-TB and NO-LAT-TB deployments, and OLD's) is re-scored by
   `validate` on seeds disjoint from every optimizer batch, 5x exact runs per placement (500k at 1x, 100k at 30x).
   Expected deployment-level s.e. about 0.003-0.005 nines.
 - **Optimism**: believed minus validated nines per arm (more candidates and more re-solves may pick more lucky
@@ -66,7 +66,7 @@ candidate to drop. SIMPLE is accepted if it meets the same bar against FULL at e
 
 ## Code changes (one branch, `ilp-ablation`, off local main)
 `scripts/pilot_fleet_frontier.py`: `--seed`, `--no-improve`, `--no-random-passes`, `--single-fleet`, `--simple`,
-and validation of the -TB / -LAT-TB / OLD deployments when `--validate-runs` > 0. Defaults reproduce today's output
+and validation of the NO-TB / NO-LAT-TB / OLD deployments when `--validate-runs` > 0. Defaults reproduce today's output
 exactly (checked by a 1x rho0 single-budget run against the cached row). New driver `scripts/ablation_sweep.py`
 runs the arm x seed x config grid, 4 runs at a time with 8 Gurobi / 8 MC threads each, writes
 `outputs/ilp-ablation/<arm>/s<seed>/rows/*.json`, and a summary table + figure (`render_ilp_ablation.py`).
