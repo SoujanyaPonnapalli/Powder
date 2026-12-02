@@ -12,7 +12,7 @@ original homogeneous layout.
 """
 
 from .leaderless import build_leaderless_model
-from .raft import build_raft_model
+from .raft import build_raft_model, build_raft_sensitivity_model
 from .common import (
     ExtractedRates,
     RateClass,
@@ -26,6 +26,7 @@ from .common import (
 __all__ = [
     "build_leaderless_model",
     "build_raft_model",
+    "build_raft_sensitivity_model",
     "ExtractedRates",
     "RateClass",
     "extract_rates",

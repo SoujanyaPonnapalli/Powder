@@ -44,6 +44,8 @@ Modeling note -- data-loss recovery in all-down states:
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
+from typing import Sequence
 
 from ..markov import MarkovModel
 from ..scenario import QualityLevel
@@ -51,6 +53,7 @@ from ..simulation.node import NodeConfig
 from ..simulation.protocol import Protocol, RaftLikeProtocol
 from ..simulation.strategy import ClusterStrategy
 from .common import (
+    ExtractedRates,
     RateClass,
     build_model_bfs,
     delta_in_class,
@@ -59,8 +62,15 @@ from .common import (
     majority,
     total_per_node_state,
 )
+from .dual import DualRate
 
 _logger = logging.getLogger(__name__)
+
+#: Rates that differ between catalogue machines and are differentiated by default.
+SENSITIVITY_PARAMS = ("failure_rate", "recovery_rate", "data_loss_rate")
+#: An exactly-zero rate removes its transitions (builders skip ``rate > 0``), so the chain would have no states for a
+#: candidate whose rate is positive and no derivative. Differentiated zero rates are raised to this negligible value.
+SENSITIVITY_RATE_FLOOR = 1e-18
 
 
 Transition = tuple[tuple[int, ...], float]
@@ -106,6 +116,45 @@ def build_raft_model(
         model.num_states,
     )
     return model
+
+
+def build_raft_sensitivity_model(
+    rates: Sequence[ExtractedRates],
+    protocol: Protocol,
+    quality: QualityLevel,
+    slot: int,
+    params: Sequence[str] = SENSITIVITY_PARAMS,
+) -> MarkovModel:
+    """Raft CTMC with ``rate_derivatives`` = dQ/d(rate) of node ``slot`` for each name in ``params``.
+
+    Every node gets its own rate class (no merging of identical nodes), so the derivative belongs to that one node.
+    Differentiated rates of the slot that are exactly zero are raised to :data:`SENSITIVITY_RATE_FLOOR`.
+    Supported for every quality level whose builder uses only arithmetic and comparisons on rates (all of them).
+    """
+    if not isinstance(protocol, RaftLikeProtocol):
+        raise TypeError(f"Expected RaftLikeProtocol, got {type(protocol).__name__}")
+    if not 0 <= slot < len(rates):
+        raise ValueError("slot must index a node")
+    if not params or len(set(params)) != len(params):
+        raise ValueError("params must be nonempty and distinct")
+    seeded = {}
+    for k, name in enumerate(params):
+        value = getattr(rates[slot], name)
+        if not isinstance(value, float) or value < 0:
+            raise ValueError(f"{name} of the slot must be a nonnegative float")
+        seeded[name] = DualRate.seed(max(value, SENSITIVITY_RATE_FLOOR), k, len(params))
+    nodes = list(rates)
+    nodes[slot] = replace(rates[slot], **seeded)
+    classes = [RateClass(rates=r, size=1, cost_per_second=0.0, class_idx=i, member_indices=(i,))
+               for i, r in enumerate(nodes)]
+    builders = {
+        QualityLevel.SIMPLIFIED: _build_simplified,
+        QualityLevel.COLLAPSED_PIPELINE: _build_collapsed_pipeline,
+        QualityLevel.NO_ORPHANS: _build_no_orphans,
+        QualityLevel.MERGED_PIPELINE: _build_merged_pipeline,
+        QualityLevel.FULL: _build_full,
+    }
+    return builders[quality](len(nodes), classes, protocol.election_rate_for(len(nodes)))
 
 
 # ---------------------------------------------------------------------------

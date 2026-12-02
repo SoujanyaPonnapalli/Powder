@@ -32,6 +32,7 @@ from ..markov_solver import build_q_from_triples
 from ..scenario import QualityLevel
 from ..simulation.node import NodeConfig
 from ..simulation.strategy import ClusterStrategy
+from .dual import DualRate
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,8 @@ def build_model_bfs(
     state_tuples: list[tuple[int, ...]] = [initial_state]
     queue: list[tuple[int, ...]] = [initial_state]
     triples: list[tuple[int, int, float]] = []
+    # Gradients of DualRate transitions: (src, dst, grad vector). Plain floats have zero gradient.
+    grad_triples: list[tuple[int, int, np.ndarray]] = []
 
     while queue:
         s = queue.pop()
@@ -192,9 +195,21 @@ def build_model_bfs(
                 state_tuples.append(target_tuple)
                 queue.append(target_tuple)
             triples.append((src_id, dst_id, float(rate)))
+            if isinstance(rate, DualRate):
+                grad_triples.append((src_id, dst_id, rate.grad))
 
     n = len(state_tuples)
     Q = build_q_from_triples(n, triples)
+    rate_derivatives = None
+    if grad_triples:
+        size = len(grad_triples[0][2])
+        if any(len(g) != size for _, _, g in grad_triples):
+            raise ValueError("all DualRate transitions must share one parameter set")
+        # Q is linear in its off-diagonal rates and its diagonal is minus the row sum, so the same assembly applied to
+        # each gradient component gives dQ/dtheta_k exactly.
+        rate_derivatives = tuple(
+            build_q_from_triples(n, [(i, j, float(g[k])) for i, j, g in grad_triples]) for k in range(size)
+        )
 
     live_mask = np.fromiter(
         (liveness_fn(s) for s in state_tuples),
@@ -216,6 +231,7 @@ def build_model_bfs(
         live_mask=live_mask,
         state_costs=state_costs,
         state_names=names,
+        rate_derivatives=rate_derivatives,
     )
 
 
