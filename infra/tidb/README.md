@@ -127,6 +127,20 @@ bash infra/tidb/apply_pd_oracle_patch.sh          # opt-in source patch; no depl
 (cd third_party/pd && go build -tags without_dashboard -o /tmp/pd-powder-check ./cmd/pd-server)
 ```
 
+**Version-2 gradient table** (`docs/plans/tidb-pd-gradient-repair.md`). Instead of scored placements, the table
+stores, for every Region placement and peer slot, a first-order model of the replacement's steady-state
+unavailability around a typical machine of the slot's region; the oracle ranks PD's filtered candidates with it in
+microseconds (scores rank, they are not availability estimates), breaks 1% ties by $/h, caps how many Regions of one
+repair wave go to one store, and ranks a second down peer at RF >= 5. The request/response format is unchanged.
+`--placements` lists each Region's physical machines; rates come from the fault catalogue:
+
+```bash
+python3 scripts/export_pd_oracle_scores.py --placements regions.json --machine-map machine-to-store.json \
+  --stores pd-stores.json --catalogue data/fault_library/catalogue/<catalogue>.json.gz \
+  --model-id <immutable-model-id> --workers 8 --output gradients.json
+python3 infra/tidb/oracle_server.py --scores gradients.json --decision-log decisions.jsonl
+```
+
 A plain `go build ./cmd/pd-server` fails on this checkout until the upstream Dashboard UI
 assets are generated (`make dashboard-ui`); `without_dashboard` is only the local build
 check, not a claim of parity with the pinned production binary.

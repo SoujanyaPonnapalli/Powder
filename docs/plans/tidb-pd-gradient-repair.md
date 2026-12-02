@@ -10,8 +10,8 @@ eligibility filters, placement rules, operator builder and native fallback stay 
 1. **Rank PD's candidates with precomputed Markov sensitivities, not online solves.** After a placement is created, compute
    for every Region placement the steady-state availability and its gradient with respect to every peer's rates. On a
    failure, score each PD-eligible candidate with a dot product (microseconds). No Markov or MC solve runs in the 200 ms hook.
-2. **Ties are not re-solved.** If candidates differ by less than the tie threshold (§3), choose by cost, then moved bytes,
-   then PD's region score. Correctness is restored later by step 3, not by spending the hook's deadline.
+2. **Ties are not re-solved.** If candidates differ by less than the tie threshold (§3), choose by cost per hour, then
+   PD's region score. (Every candidate of one Region moves the same bytes, so bytes cannot break a tie.) Correctness is restored later by step 3, not by spending the hook's deadline.
 3. **Verify after the repair with Monte Carlo.** Recompute each affected Region's availability and check the fleet-level
    targets. On a violation, run a time-budgeted local search whose MC-scored alternatives feed a restricted ILP that cannot
    move unaffected Regions; only if that is infeasible re-run the global solve (§4).
@@ -73,15 +73,17 @@ or PD's native ranking if that entry is invalid.
 2. The oracle looks up P (sorted peer store IDs, all labels must match). Missing entry, model mismatch, epoch change,
    learner/witness/pending peer: defer to PD (unchanged rules). Change one rule: for RF >= 5 allow other *down* peers
    (decision 4); still defer for other *pending* peers.
-3. Score every candidate. Rank by score; treat `|A_c - A_best| < tie` as equal and break ties by cost per hour, moved
-   bytes, then PD's region score.
+3. Score every candidate. Rank by score; treat `U_c <= U_best * (1 + tie_rel)` as equal (default `tie_rel` = 0.01)
+   and break ties by cost per hour, then PD's region score, then store ID.
 4. **Herding guard.** One store failure triggers thousands of Region repairs with overlapping survivors, and a clearly
    better store would be chosen by all of them. Cap the oracle's picks per target store per repair wave (count in the
-   oracle; fall through to the next-ranked candidate). The cap is a configuration value logged with each decision.
+   oracle; fall through to the next-ranked candidate). Implemented: a wave is the last `window_s` = 600 s of decisions;
+   a store may take another Region while it holds fewer than `max(min_cap = 4, ceil(0.25 * (wave size + 1)))`;
+   repeated requests for the same Region replace its earlier pick. If every candidate is capped, defer to PD.
 5. Log `{region, epoch, P, failed peers, candidates, scores, choice, tie flag, fallback reason, model_id, latency}`.
 
-**Tie threshold.** Proposed default: the larger of the Markov model's measured error and 1% of the placement's
-unavailability. Set the final value from §5's accuracy test and record it in `model_id`.
+**Tie threshold (decided 2026-12-02):** 1% of the best candidate's predicted unavailability, stored in the table.
+§5a's worst ranking regret with the typical-machine reference was 0.11%, well inside it.
 
 **Hard isolation is PD's job.** The Markov chain has no region/AZ outage model. Correlated-failure diversity comes from
 PD's isolation filter (candidates are already in the best isolation tier) and from the MC verification below.
