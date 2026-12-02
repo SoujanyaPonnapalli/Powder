@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from powder.deploy.pd_gradients import load_table  # noqa: E402
+from powder.deploy.pd_gradients import ReloadingTable, load_table  # noqa: E402
 from powder.deploy.pd_oracle import OracleError  # noqa: E402
 
 MAX_REQUEST_BYTES = 64 * 1024
@@ -65,8 +65,10 @@ def main() -> None:
     parser.add_argument("--scores", required=True, help="precomputed score or gradient table for this PD cluster")
     parser.add_argument("--port", type=int, default=8650)
     parser.add_argument("--decision-log", type=Path, help="append one JSON line per decision to this file")
+    parser.add_argument("--reload", action="store_true",
+                        help="reload the table when the file changes (write it with pd_gradients.write_table)")
     args = parser.parse_args()
-    table = load_table(args.scores)
+    table = ReloadingTable(args.scores) if args.reload else load_table(args.scores)
     log = args.decision_log.open("a") if args.decision_log else None
     try:
         with HTTPServer(("127.0.0.1", args.port), handler_for(table, log)) as server:

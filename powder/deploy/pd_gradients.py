@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
@@ -384,6 +385,67 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
                             float(store_cost.get(s, 0.0)))
               for s in store_rates if s in store_labels}
     return GradientTable(model_id, stores, slots, tie_rel, cap or RepairWaveCap())
+
+
+def update_gradient_table(table: GradientTable, placements: Sequence[Sequence[int]], store_rates: Mapping[int, Any],
+                          store_labels: Mapping[int, StoreSignature], store_cost: Mapping[int, float], *,
+                          protocol: Any, workers: int = 1, backend: str = "auto") -> tuple[GradientTable, int]:
+    """Add entries for placements the table does not cover yet (e.g. after a repair, plan §2), keeping the existing
+    entries and the anti-herding state. Returns the new table and the number of placements computed."""
+    have = {e.placement for e in table.slots}
+    new = sorted({tuple(sorted(int(s) for s in p)) for p in placements} - have)
+    if not new:
+        return table, 0
+    for sid, entry in table.stores.items():
+        if sid in store_labels and store_labels[sid] != entry.labels:
+            raise OracleError(f"store {sid} labels changed; rebuild the table with a new model_id")
+    levels = {len(e.placement): e.level for e in table.slots}
+    built = build_gradient_table(new, store_rates, store_labels, store_cost, protocol=protocol,
+                                 model_id=table.model_id, levels=levels, backend=backend, workers=workers,
+                                 tie_rel=table.tie_rel, cap=table.cap)
+    stores = {**table.stores, **built.stores}
+    return GradientTable(table.model_id, stores, table.slots + built.slots, table.tie_rel, table.cap), len(new)
+
+
+def write_table(table: GradientTable, path: str | Path) -> None:
+    """Atomically replace ``path`` (readers never see a partial file)."""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(table.to_dict(), allow_nan=False, indent=1) + "\n")
+    os.replace(tmp, path)
+
+
+class ReloadingTable:
+    """Serves ``path`` and reloads it when its modification time changes; the anti-herding state carries over
+    while the model ID stays the same. A file that fails to load keeps the last good table (and logs nothing to PD)."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self._mtime = self.path.stat().st_mtime_ns
+        self.table = load_table(self.path)
+        self.reload_errors = 0
+
+    @property
+    def model_id(self) -> str:
+        return self.table.model_id
+
+    def recommend(self, request: Any) -> dict[str, Any]:
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except OSError:
+            mtime = self._mtime
+        if mtime != self._mtime:
+            self._mtime = mtime
+            try:
+                fresh = load_table(self.path)
+            except (OSError, ValueError):
+                self.reload_errors += 1
+            else:
+                if (isinstance(fresh, GradientTable) and isinstance(self.table, GradientTable)
+                        and fresh.model_id == self.table.model_id):
+                    fresh.cap = self.table.cap
+                self.table = fresh
+        return self.table.recommend(request)
 
 
 def load_table(path: str | Path):

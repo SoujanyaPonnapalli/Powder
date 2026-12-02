@@ -185,9 +185,23 @@ the failed peers in these placements were all spot machines.
 
 - [x] Adjoint gradient + finite-difference test (§5.1), prototype (2026-12-02).
 - [x] Ranking accuracy and cross-term studies (§5.2-5.3); typical-machine reference chosen.
-- [ ] Set the tie threshold (from the §5.2 data) and port the prototype checks into repo tests.
-- [ ] Score table v2, scorer, tie rule and herding cap in the oracle, with tests.
-- [ ] Per-shard menu in `solve_transition_gurobi`, with pinning tests.
-- [ ] Background table updater; MC verification of affected Regions and fleet-target check (summed and composed forms).
-- [ ] Local search with configurable budget feeding the restricted ILP; escalation to the global solve.
+- [x] Tie threshold set (1%); prototype checks ported (`tests/test_markov_sensitivity.py`).
+- [x] `steady_state_sensitivity` + dual-number `build_raft_sensitivity_model` (one factorization, one build pass).
+- [x] Score table v2, scorer, tie rule and herding cap in the oracle (`powder/deploy/pd_gradients.py`), exporter, tests.
+- [x] Per-shard menus in `solve_transition_gurobi` (`local_repair_menus`), with pinning tests.
+- [x] After-repair workers (`powder/deploy/repair_verify.py`): affected Regions, cached MC certification, fleet check
+      (pinned ILP; summed-ppm and shared-trajectory forms), budgeted local search, restricted ILP, escalation hook,
+      `pd-ctl` command generation; table updater and oracle hot reload (`update_gradient_table`, `--reload`).
+- [ ] Wire the workers to a live PD (Region map in, operators out) and an executor for the generated commands.
 - [ ] Local TiUP repair test; then seek approval for the AWS canary.
+
+Implementation notes (2026-12-02):
+- Alternatives of one Region are compared on common random numbers by certifying each with the same base seed; the
+  ILP uses each alternative's lower confidence bound. `PairedRace` is not used yet.
+- `eligible(machine, placement)` is supplied by the caller and approximates PD's filters (same failure domain, Up,
+  capacity); PD still re-checks every generated operator.
+- Shared-trajectory checks replay the stored joint job (`joint_timeline_provider`), which is the Rust no-repair pilot
+  model.
+- `pd_move_commands` only *generates* `pd-ctl operator add transfer-peer` commands; nothing executes them.
+- Fresh worktrees lack `tests/fixtures/tidb/pd_log_samples.log` (ignored by `.gitignore`'s `*.log`), so
+  `tests/test_deploy_fixtures_tidb.py` errors outside the main checkout; unrelated to this work.
