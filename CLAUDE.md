@@ -19,6 +19,9 @@ Each chat will detail a specific action item to take. We will make a plan that w
   `third_party/pd` (submodule: `git submodule update --init --depth 1 third_party/pd`). Results: `outputs/tidb/<handle>/`.
   Tests: `~/.cache/powder/venv` has moto; `python -m pytest tests/test_deploy_*.py` (moto tests skip without it) and
   `go test ./...` in `infra/tidb/loadgen`. Deploys cost money: never run them unattended.
+- Powder mode (PD places replicas with Markov gradients): plan `docs/plans/tidb-pd-gradient-live.md`, patch
+  `infra/tidb/patches/pd-powder-gradients.patch`, build `bash infra/tidb/build_pd_powder.sh`, code in `powder/deploy/`
+  (`live_table`, `powder_install`, `table_updater`, `repair_worker`, `powder_agent`, `powder_report`).
 
 ## Conventions
 

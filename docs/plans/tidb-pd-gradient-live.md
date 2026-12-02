@@ -144,16 +144,31 @@ executor outcomes.
 
 ## 9. Checklist
 
-- [ ] Spec/topology accept catalogue machines (user and system TiKV); store -> machine mapping; tests.
-- [ ] Live table builder; initial file distribution.
-- [ ] Patch 3.1: Go scorer, file loader/reload, repair candidates + majority rule, config keys, choice log; Go tests;
-      cross-language test.
-- [ ] Patch 3.2: availability-first balance-region and hot-region; Go tests.
-- [ ] Patch 3.3: `fixBetterLocation` option; isolation dead-end Go test.
-- [ ] Patch 3.4: placement-change feed; updater on the controller.
-- [ ] Reproducible PD build; install stage (patch binary, config, file); rollback; fake-runner tests.
-- [ ] `pd_acceptance.py`; ILP majority filter and data band.
-- [ ] Verification worker + executor wiring.
-- [ ] Evidence join and report.
-- [ ] Local TiUP tests; then the canary approval request.
-- [ ] Fault injection into `systikv` stores in the exec #8 injector.
+- [x] Spec/topology accept catalogue machines (user and system TiKV); store -> machine mapping; tests (`e8aeebf`).
+- [x] Live table builder (`powder/deploy/live_table.py`).
+- [x] Patch 3.1: Go scorer (`pkg/schedule/powder`), file loader/reload, repair candidates + majority rule, config keys,
+      choice log; Go tests; cross-language fixture (`tests/fixtures/powder`, `scripts/make_powder_go_fixture.py`).
+- [x] Patch 3.2: availability-first balance-region and hot-region; Go tests.
+- [x] Patch 3.3: `powder-disable-better-location`; isolation dead-end Go test on stock PD (confirmed, with a control).
+- [x] Patch 3.4: `GET /pd/api/v1/powder/pending-placements`; updater (`powder/deploy/table_updater.py`).
+- [x] Reproducible PD build (`infra/tidb/build_pd_powder.sh`); install stage and rollback
+      (`powder/deploy/powder_install.py`); fake-runner tests.
+- [x] `powder/deploy/pd_acceptance.py`; ILP `majority_rule` and `data_band_gb`.
+- [x] Verification worker + guarded executor (`powder/deploy/repair_worker.py`); agent (`powder/deploy/powder_agent.py`).
+- [x] Evidence join and report (`powder/deploy/powder_report.py`).
+- [ ] Local TiUP tests (§8.2): needs an approved run plan (CPU/memory on the shared work VM).
+- [ ] Fault injection into `systikv` stores: the exec #8 injector (`injector: trace:<file>`) does not exist yet.
+- [ ] Canary approval request.
+
+Implementation notes (2026-12-02):
+- Typical-machine references come from the slot's placement domain (user vs system stores) in any region, since repair
+  candidates now span regions. Re-validated on the 24 RF=3 cases with cross-region candidates: Kendall tau >= 0.997,
+  best pick in 8-candidate menus >= 99.8%, worst regret 0.02%.
+- Powder mode is switched on through PD's config API (persisted in PD's etcd for every member, no restart), not TiUP
+  config files; `isolation-level` is unset there and in the placement-rule bundle for user data.
+- No balance cooldown inside PD: the executor's local search only proposes moves onto stores holding no more Regions
+  than the source (and keeping the majority rule), so balance-region has no reason to undo them.
+- The updater polls the pending-placement feed (cheap GET) and computes only when something is pending.
+- PD is built `without_dashboard`; four scheduler tests that need PD's failpoints are skipped (they fail identically on
+  unmodified PD).
+- `.gitignore`'s `*.log` also hides new log fixtures; the Powder fixture is stored as `.txt`.
