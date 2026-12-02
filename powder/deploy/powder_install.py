@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Callable
 
 from .install import CONTROLLER_HOME, InstallError, _tiup, pd_url, pinned_versions
+from .placement import rule_bundles
+from .topology import LOCATION_LABELS
 from .live_table import build_live_table
 from .pd_gradients import GradientTable, write_table
 from .remote import Runner
@@ -58,10 +60,32 @@ def _build_info(tarball: Path) -> dict:
     return info
 
 
-def _post_config(runner: Runner, pd: str, settings: dict[str, str]) -> None:
+def _post_config(runner: Runner, pd: str, settings: dict[str, str], *, check: bool = True) -> str:
+    """POST to PD's config API; returns PD's reply. ``check`` raises with PD's message if it did not apply."""
     body = json.dumps(settings).replace("'", "'\\''")
-    runner.run("controller", f"curl -sf -X POST -H 'Content-Type: application/json' --data '{body}' {pd}/pd/api/v1/config",
-               timeout=60)
+    reply = runner.run("controller", f"curl -s -X POST -H 'Content-Type: application/json' --data '{body}' "
+                                     f"{pd}/pd/api/v1/config", timeout=60).stdout.strip()
+    if check and "updated" not in reply:
+        raise InstallError(f"PD rejected {settings}: {reply}")
+    return reply
+
+
+def _post_rules(runner: Runner, pd: str, rundir: RunDir, spec: ClusterSpec, data_isolation: str) -> bool:
+    """Re-post the system/user placement-rule bundle with ``data_isolation`` on user data (the install pins it when
+    the system data is placed; switching modes must change it too). False if the run never pinned system data."""
+    manifest = json.loads(rundir.manifest_path.read_text()) if rundir.manifest_path.exists() else {}
+    first_user = manifest.get("first_user_table_id")
+    if not first_user:
+        return False
+    rules = rule_bundles(int(first_user), spec.replication_factor, LOCATION_LABELS + ["machine_class"],
+                         data_isolation=data_isolation)
+    path = rundir.install_dir / f"placement-rules-{data_isolation or 'none'}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rules, indent=1))
+    runner.put("controller", path, f"{CONTROLLER_HOME}/{path.name}")
+    runner.run("controller", f"cd {CONTROLLER_HOME} && curl -sf -X POST -H 'Content-Type: application/json' "
+                             f"--data @{path.name} {pd}/pd/api/v1/config/placement-rule", timeout=60)
+    return True
 
 
 def _sha256(path: Path) -> str:
@@ -123,13 +147,22 @@ def install_powder(spec: ClusterSpec, rundir: RunDir, runner: Runner, hosts: dic
 
     log(f"[{spec.handle}] switching PD to Powder mode")
     settings = powder_settings(spec.powder.table_path)
-    _post_config(runner, pd, settings)
+    schedule = {k: v for k, v in settings.items() if k.startswith("schedule.")}
+    _post_config(runner, pd, schedule)
+    rules_updated = _post_rules(runner, pd, rundir, spec, data_isolation="")
+    # With placement rules, PD applies replication.* through its default rule, which the run's bundle replaces, and
+    # may refuse the change; the rules' own isolation levels are what PD uses then (re-posted above).
+    replication = {k: v for k, v in settings.items() if k.startswith("replication.")}
+    reply = _post_config(runner, pd, replication, check=not rules_updated)
     cfg = fetch("/pd/api/v1/config")
     got_cfg = {"schedule.powder-gradient-table": cfg["schedule"].get("powder-gradient-table"),
                "schedule.powder-disable-better-location": str(cfg["schedule"].get("powder-disable-better-location")).lower(),
                "replication.isolation-level": cfg["replication"].get("isolation-level")}
-    if got_cfg != settings:
-        raise InstallError(f"PD config is {got_cfg}, expected {settings}")
+    expected = dict(settings)
+    if rules_updated and "updated" not in reply:
+        expected["replication.isolation-level"] = got_cfg["replication.isolation-level"]
+    if got_cfg != expected:
+        raise InstallError(f"PD config is {got_cfg}, expected {expected}")
     served = fetch("/pd/api/v1/powder/pending-placements").get("model_id")
     if served != table.model_id:
         raise InstallError(f"PD serves model {served!r}, expected {table.model_id}")
@@ -137,7 +170,9 @@ def install_powder(spec: ClusterSpec, rundir: RunDir, runner: Runner, hosts: dic
         "mode": "powder", "pd_tarball": tarball.name, "pd_binary_sha256": info.get("binary_sha256"),
         "pd_patch_sha256": info.get("patch_sha256"), "pd_git_hash": status.get("git_hash"),
         "model_id": table.model_id, "table_sha256": want, "table_path": spec.powder.table_path,
-        "placements": len({e.placement for e in table.slots}), "settings": settings})
+        "placements": len({e.placement for e in table.slots}), "settings": settings,
+        "placement_rules_isolation": "" if rules_updated else "unchanged (system data not pinned)",
+        "replication_isolation_reply": reply})
     log(f"[{spec.handle}] Powder mode on: model {table.model_id}, {len(table.slots)} entries")
     return PowderInstall(table, local, pd_nodes, pd)
 
@@ -146,7 +181,9 @@ def rollback_powder(spec: ClusterSpec, rundir: RunDir, runner: Runner, hosts: di
                     official_tarball: Path | None = None, log: Callable[[str], None] = print) -> None:
     """Back to stock mode. With ``official_tarball`` (e.g. the pinned pd-v8.5.8 package), also restore the binary."""
     pd = pd_url(spec, hosts)
-    _post_config(runner, pd, STOCK_SETTINGS)
+    _post_config(runner, pd, {k: v for k, v in STOCK_SETTINGS.items() if k.startswith("schedule.")})
+    rules = _post_rules(runner, pd, rundir, spec, data_isolation="region")
+    _post_config(runner, pd, {k: v for k, v in STOCK_SETTINGS.items() if k.startswith("replication.")}, check=not rules)
     if official_tarball is not None:
         cluster_v = pinned_versions()["cluster"]
         runner.put("controller", Path(official_tarball), f"{CONTROLLER_HOME}/pd-official.tar.gz")

@@ -78,7 +78,8 @@ class RepairWaveCap:
     """Limits how many Regions of one repair wave the oracle sends to the same store (anti-herding).
 
     A wave is the decisions of the last ``window_s`` seconds. A store may take a new Region while its count is below
-    ``max(min_cap, ceil(fraction * (wave size + 1)))``. Repeated requests for the same Region replace its earlier pick,
+    ``max(min_cap, ceil(max(fraction, 1/candidates) * (wave size + 1)))``: never stricter than an even split over the
+    candidates allowed for this Region (same rule as PD's Go scorer). Repeated requests for the same Region replace its earlier pick,
     so PD's patrol re-asking does not inflate counts.
     """
 
@@ -104,10 +105,11 @@ class RepairWaveCap:
                 counts[store] = counts.get(store, 0) + 1
         return counts, sum(counts.values())
 
-    def allowed(self, region: int, store: int) -> bool:
+    def allowed(self, region: int, store: int, candidates: int = 0) -> bool:
         self._expire()
         counts, total = self._counts(region)
-        return counts.get(store, 0) < max(self.min_cap, math.ceil(self.fraction * (total + 1)))
+        fraction = max(self.fraction, 1.0 / candidates) if candidates > 0 else self.fraction
+        return counts.get(store, 0) < max(self.min_cap, math.ceil(fraction * (total + 1)))
 
     def record(self, region: int, store: int) -> None:
         now = self.clock()
@@ -262,7 +264,7 @@ class GradientTable:
         if not ranked:
             return self._defer(reason)
         for i, (sid, score, tie) in enumerate(ranked):
-            if self.cap.allowed(region_id, sid):
+            if self.cap.allowed(region_id, sid, len(ranked)):
                 self.cap.record(region_id, sid)
                 return {"version": 1, "model_id": self.model_id, "region_id": region_id, "epoch": epoch,
                         "store_id": sid, "score": score, "tie": tie, "reason": "scored" if i == 0 else "scored_capped"}

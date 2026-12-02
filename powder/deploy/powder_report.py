@@ -20,7 +20,7 @@ from . import pdlog
 from .pdlog import _FIELD, _HEADER, _unquote, parse_header_ts
 
 MESSAGES = {"powder placement": "placement", "powder placement fallback": "fallback", "powder balance": "balance"}
-JOIN_WINDOW_S = 60.0
+JOIN_WINDOW_S = 2.0
 HOT_PEER_OPS = ("move-hot-write-peer", "move-hot-read-peer")
 
 
@@ -73,19 +73,31 @@ def parse_choices(lines: Iterable[str]) -> list[Choice]:
     return out
 
 
+REPAIR_OPS = ("replace-rule-down-peer", "replace-rule-offline-peer", "add-rule-peer")
+BALANCE_OPS = ("balance-region",)
+
+
 def join(choices: list[Choice], operators: list) -> None:
-    """Attach the first operator on the same Region created within JOIN_WINDOW_S after each scored choice."""
-    by_region: dict[int, list] = {}
-    for op in operators:
-        if op.region_id is not None:
-            by_region.setdefault(op.region_id, []).append(op)
+    """Attach each Powder-relevant operator to the latest choice on its Region of the matching kind made at most
+    JOIN_WINDOW_S before it (a choice is logged just before PD creates its operator). Working from the operator
+    avoids two artefacts seen live: an operator created just *before* a choice being credited to it, and a choice
+    whose operator PD's controller refused (e.g. one already running) being credited with the next choice's."""
+    by_region: dict[tuple[int, str], list[Choice]] = {}
     for c in choices:
-        if c.kind == "fallback" or c.chosen is None:
+        if c.kind != "fallback" and c.chosen is not None:
+            by_region.setdefault((c.region_id, c.kind), []).append(c)
+    for lst in by_region.values():
+        lst.sort(key=lambda c: c.ts)
+    for op in sorted(operators, key=lambda o: o.t_create):
+        name = op.name or op.kind or ""
+        kind = "placement" if name.startswith(REPAIR_OPS) else "balance" if name.startswith(BALANCE_OPS) else None
+        if kind is None or op.region_id is None or op.to_store is None:
             continue
-        for op in by_region.get(c.region_id, []):
-            if c.ts - 1.0 <= op.t_create <= c.ts + JOIN_WINDOW_S and op.to_store is not None:
-                c.operator, c.followed = op.name or op.kind, op.to_store == c.chosen
-                break
+        prior = [c for c in by_region.get((op.region_id, kind), [])
+                 if c.ts - 0.01 <= op.t_create <= c.ts + JOIN_WINDOW_S and not c.operator]
+        if prior:
+            c = prior[-1]
+            c.operator, c.followed = name, op.to_store == c.chosen
 
 
 @dataclass

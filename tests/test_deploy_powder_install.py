@@ -40,6 +40,7 @@ class FakePD:
         self.files: dict[tuple[str, str], bytes] = {}
         self.calls: list[tuple[str, str]] = []
         self.serve_model = None
+        self.reject_replication = False
 
     def put(self, node, local, remote, timeout=600):
         self.calls.append((node, f"put {remote}"))
@@ -49,9 +50,13 @@ class FakePD:
         self.calls.append((node, command))
         out = ""
         if m := re.search(r"--data '(.*)' \S+/pd/api/v1/config$", command):
-            for k, v in json.loads(m.group(1)).items():
+            body = json.loads(m.group(1))
+            if self.reject_replication and any(k.startswith("replication.") for k in body):
+                return type("R", (), {"stdout": '"placement rules enabled"', "returncode": 0})()
+            for k, v in body.items():
                 section, key = k.split(".", 1)
                 self.config[section][key] = v
+            out = '"The config is updated."'
         elif command.startswith("curl -fsS"):
             path = command.split("2379", 1)[1]
             if path == "/pd/api/v1/status":
@@ -115,6 +120,37 @@ def test_install_refuses_an_unpatched_pd_or_a_wrong_model(tmp_path, tarball):
     with pytest.raises(InstallError, match="serves model"):
         install_powder(spec, RunDir(tmp_path, spec.handle), pd, hosts(spec), protocol=PROTOCOL, tarball=tarball,
                        log=lambda m: None)
+
+
+def test_mode_switches_re_post_the_placement_rules_with_the_mode_isolation(tmp_path, tarball):
+    spec = powder_spec()
+    pd, rundir = FakePD(spec), RunDir(tmp_path, spec.handle)
+    rundir.path.mkdir(parents=True)
+    rundir.update_manifest(first_user_table_id=110)
+    install_powder(spec, rundir, pd, hosts(spec), protocol=PROTOCOL, tarball=tarball, log=lambda m: None)
+    posted = [json.loads(v) for (node, path), v in pd.files.items() if path.endswith("placement-rules-none.json")]
+    user = next(r for b in posted[0] for r in b["rules"] if r["group_id"] != "pd")
+    assert user["isolation_level"] == ""
+    rollback_powder(spec, rundir, pd, hosts(spec), log=lambda m: None)
+    posted = [json.loads(v) for (node, path), v in pd.files.items() if path.endswith("placement-rules-region.json")]
+    user = next(r for b in posted[0] for r in b["rules"] if r["group_id"] != "pd")
+    assert user["isolation_level"] == "region"
+
+
+def test_replication_change_refused_with_placement_rules_is_covered_by_the_rules(tmp_path, tarball):
+    spec = powder_spec()
+    pd, rundir = FakePD(spec), RunDir(tmp_path, spec.handle)
+    rundir.path.mkdir(parents=True)
+    rundir.update_manifest(first_user_table_id=110)
+    pd.reject_replication = True
+    install_powder(spec, rundir, pd, hosts(spec), protocol=PROTOCOL, tarball=tarball, log=lambda m: None)
+    m = json.loads(rundir.manifest_path.read_text())["powder"]
+    assert m["placement_rules_isolation"] == "" and "placement rules" in m["replication_isolation_reply"]
+    pd2 = FakePD(spec)
+    pd2.reject_replication = True
+    with pytest.raises(InstallError, match="rejected"):  # no rules to carry the isolation: must fail loudly
+        install_powder(spec, RunDir(tmp_path / "x", spec.handle), pd2, hosts(spec), protocol=PROTOCOL,
+                       tarball=tarball, log=lambda m: None)
 
 
 def test_rollback_restores_stock_settings(tmp_path):

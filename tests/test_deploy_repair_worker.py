@@ -32,6 +32,7 @@ class FakeApi(PdApi):
             s["status"] = {"region_count": 1}
         self.regions = regions_doc(placements)
         self.posts, self.operators, self._statuses = [], [], list(statuses)
+        self.apply_moves = True
 
     def get(self, path):
         if path == "/pd/api/v1/stores":
@@ -47,6 +48,8 @@ class FakeApi(PdApi):
 
     def post(self, path, body):
         self.posts.append((path, body))
+        if not self.apply_moves:
+            return ""
         region = next(r for r in self.regions["regions"] if r["id"] == body["region_id"])
         for p in region["peers"]:
             if p["store_id"] == body["from_store_id"]:
@@ -119,8 +122,13 @@ def test_executor_skips_a_region_that_changed_and_stops_on_a_failed_operator():
     changed["regions"][0]["epoch"]["version"] += 1
     skipped = execute(decision, view, api_changed, sleep=lambda s: None, log=lambda m: None)
     assert skipped.skipped and not api_changed.posts
+    api.apply_moves = False  # the operator times out and the peer never moves
     failed = execute(decision, view, api, sleep=lambda s: None, log=lambda m: None)
     assert failed.failed and "did not succeed" in failed.stopped
+    # Seen live: the move finished but PD's follow-up operator on the Region reads CANCEL. The voters decide.
+    api2 = FakeApi(sp, [(n["tikv-2"], n["tikv-3"], n["tikv-5"])], statuses=("CANCEL",))
+    ok = execute(decision, cluster_view(sp, api2.stores, api2.regions), api2, sleep=lambda s: None, log=lambda m: None)
+    assert ok.submitted and not ok.failed
 
 
 def test_wave_monitor_waits_for_quiet():

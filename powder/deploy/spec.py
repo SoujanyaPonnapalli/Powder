@@ -391,6 +391,26 @@ def validate_spec(spec: ClusterSpec, lib: FaultLibrary | None = None, check_libr
     return p
 
 
+def _duration_s(text: str) -> float:
+    """``"90s"``, ``"1m"``, ``"1h30m"`` -> seconds (TiKV/PD duration strings); unparsable -> +inf."""
+    total, num = 0.0, ""
+    units = {"ms": 1e-3, "s": 1.0, "m": 60.0, "h": 3600.0}
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch.isdigit() or ch == ".":
+            num += ch
+            i += 1
+            continue
+        unit = "ms" if text[i:i + 2] == "ms" else ch
+        if unit not in units or not num:
+            return float("inf")
+        total += float(num) * units[unit]
+        num = ""
+        i += len(unit)
+    return total if not num else float("inf")
+
+
 def spec_warnings(spec: ClusterSpec, lib: FaultLibrary | None = None) -> list[str]:
     """Design smells that are legal but probably unintended."""
     w = []
@@ -406,6 +426,11 @@ def spec_warnings(spec: ClusterSpec, lib: FaultLibrary | None = None) -> list[st
         w.append("pd_config sets schedule.max-store-down-time, but re-replication of a dead store's peers is also gated "
                  "by TiKV's raftstore.max-peer-down-duration (default 10m, NOT changeable online; measured on v8.5.8: "
                  "replacement started 9 min after the kill with PD at 1m). Set it in tikv_config for a replica-timeout what-if")
+    pdd = spec.tikv_config.get("raftstore.max-peer-down-duration")
+    if (pdd and _duration_s(str(pdd)) < 300 and "raftstore.peer-stale-state-check-interval" not in spec.tikv_config):
+        w.append("TiKV silently keeps max-peer-down-duration at 10m unless it is >= raftstore.peer-stale-state-check-interval "
+                 "(default 5m) and peer-stale-state-check-interval < abnormal-leader-missing-duration < "
+                 "max-leader-missing-duration (measured on v8.5.8); set all four in tikv_config")
     try:
         lib = lib or FaultLibrary.load()
         dep = lib.get(spec.scenario, "scenario").get("deployment", {})

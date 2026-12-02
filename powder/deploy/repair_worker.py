@@ -153,15 +153,23 @@ def execute(decision: RepairDecision, view: ClusterView, api: PdApi, *, max_move
             api.post("/pd/api/v1/operators", {"name": "transfer-peer", "region_id": rid, "from_store_id": frm,
                                               "to_store_id": to})
             n += 1
+            # Success is judged from the Region itself: GET /operators/{region} reports the *latest* operator on the
+            # Region, and PD often follows a finished move with its own short-lived operator (seen live: the move
+            # finished, then a remove-orphan-peer was created and cancelled, and the status read CANCEL).
             deadline = clock() + timeout_s
-            status = None
+            status, moved = None, False
             while clock() < deadline:
+                now = api.get(f"/pd/api/v1/region/id/{rid}")
+                voters_now = {p["store_id"] for p in now.get("peers", []) if p.get("role_name", "Voter") == "Voter"}
+                if to in voters_now and frm not in voters_now:
+                    moved = True
+                    break
                 status = api.operator_status(rid)
-                if status in ("SUCCESS", "TIMEOUT", "CANCEL", "REPLACE"):
+                if status in ("TIMEOUT", "CANCEL", "REPLACE") and to not in voters_now:
                     break
                 sleep(poll_s)
-            if status != "SUCCESS":
-                out.failed.append((shard, f"operator {status or 'unknown'}"))
+            if not moved:
+                out.failed.append((shard, f"operator {status or 'unknown'}; peer not on store {to}"))
                 out.stopped = "an operator did not succeed"
                 return out
             out.submitted.append((shard, frm, to))
