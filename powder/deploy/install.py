@@ -164,7 +164,8 @@ def pin_system_data(spec: ClusterSpec, hosts: dict[str, Host], rundir: RunDir, r
     tidb = next(hosts[n.name].private_ip for n in plan_nodes(spec) if n.role == "tidb")
     r = runner.run("controller", f'mysql -h {tidb} -P {TIDB_PORT} -u root -N -e "{MAX_SYSTEM_ID_SQL}"', timeout=60)
     first_user = int(r.stdout.strip().splitlines()[-1]) + 1
-    rules = rule_bundles(first_user, spec.replication_factor, LOCATION_LABELS + ["machine_class"])
+    rules = rule_bundles(first_user, spec.replication_factor, LOCATION_LABELS + ["machine_class"],
+                         data_isolation="" if spec.oracle_enabled else "region")
     path = rundir.install_dir / "placement-rules.json"
     path.write_text(json.dumps(rules, indent=1))
     runner.put("controller", path, f"{CONTROLLER_HOME}/placement-rules.json")

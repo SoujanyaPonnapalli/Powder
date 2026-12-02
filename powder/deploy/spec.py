@@ -122,6 +122,16 @@ class ControlPlane:
 
 
 @dataclass
+class PowderConfig:
+    """Powder mode (docs/plans/tidb-pd-gradient-live.md); off = stock PD. Set under the spec's ``oracle:`` key."""
+    pd_tarball: str = ""                  # patched PD from infra/tidb/build_pd_powder.sh ("" = newest build)
+    table_path: str = "/tidb-deploy/powder/gradients.json"   # same path on every PD host
+    verify_execute: bool = False          # executor for the verification worker (tests only)
+    max_moves_per_wave: int = 10
+    local_search_budget_s: float = 120.0
+
+
+@dataclass
 class Limits:
     max_hourly_usd: float = 25.0
     max_hours: float = 3.0
@@ -141,7 +151,8 @@ class ClusterSpec:
     pd_config: dict[str, Any] = field(default_factory=dict)
     tikv_config: dict[str, Any] = field(default_factory=dict)
     tidb_config: dict[str, Any] = field(default_factory=dict)
-    oracle_enabled: bool = False
+    oracle_enabled: bool = False          # Powder mode
+    powder: PowderConfig = field(default_factory=PowderConfig)
     limits: Limits = field(default_factory=Limits)
     # Catalogue mode (docs/plans/tidb-pd-gradient-live.md §2): every TiKV slot, user and system, is a catalogue machine.
     catalogue: str = ""                 # path relative to the repo root; "" = library machine classes
@@ -166,6 +177,8 @@ class ClusterSpec:
         """Hash of everything that determines the deployment (not the handle or the free-text label)."""
         d = self.to_dict()
         d.pop("handle"), d.pop("label")
+        if not self.oracle_enabled:  # stock mode: Powder settings do not affect the deployment
+            d.pop("powder")
         if not self.uses_catalogue:  # keep hashes of library-machine specs unchanged
             for k in ("catalogue", "catalogue_sha256", "catalogue_price", "system_slots"):
                 d.pop(k)
@@ -251,8 +264,9 @@ def parse_spec(source: str | Path | dict, lib: FaultLibrary | None = None, check
     spec.limits = Limits(**{k: v for k, v in lim.items() if k in asdict(Limits())})
 
     oracle = data.get("oracle") or {}
-    _check_keys(oracle, {"enabled"}, "oracle", problems)
+    _check_keys(oracle, {"enabled"} | set(asdict(PowderConfig())), "oracle", problems)
     spec.oracle_enabled = bool(oracle.get("enabled", False))
+    spec.powder = PowderConfig(**{k: v for k, v in oracle.items() if k in asdict(PowderConfig())})
 
     catalogue = data.get("catalogue")
     machines: dict[str, dict] = {}
@@ -343,6 +357,13 @@ def validate_spec(spec: ClusterSpec, lib: FaultLibrary | None = None, check_libr
             p.append(f"slots.{s.name}: az {s.az!r} is not in region {s.region}")
     if isinstance(rf, int) and len(spec.slots) < rf:
         p.append(f"{len(spec.slots)} TiKV slots cannot hold {rf} replicas; need at least {rf}")
+    if spec.oracle_enabled and not spec.uses_catalogue:
+        p.append("oracle.enabled (Powder mode) needs a catalogue spec: the gradients come from each store's machine")
+    if spec.oracle_enabled and (not isinstance(spec.powder.max_moves_per_wave, int) or spec.powder.max_moves_per_wave < 0
+                                or not isinstance(spec.powder.local_search_budget_s, (int, float))
+                                or spec.powder.local_search_budget_s <= 0
+                                or not str(spec.powder.table_path).startswith("/")):
+        p.append("oracle: max_moves_per_wave >= 0, local_search_budget_s > 0 and an absolute table_path are required")
     if spec.uses_catalogue and cp.system_tikv_per_region and not spec.system_slots:
         p.append("catalogue specs name their system TiKV machines in system_slots (control_plane.system_tikv_per_region "
                  "only applies to library specs; set it to 0 for none)")
