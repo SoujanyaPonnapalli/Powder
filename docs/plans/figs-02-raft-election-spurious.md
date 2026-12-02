@@ -603,3 +603,71 @@ shortest timeouts but the curve is flat (4.74–4.79 nines for 5–20 ms).
 stall rate is uncertain to well beyond its Poisson CI; intra-Region links assumed silent-free; 1 kHz TCP
 recovers lost segments faster than sparse Raft traffic. A 1 h run under full CPU/memory/disk load (same doc,
 follow-up section) checks whether loaded hosts stay under 50 ms.
+
+## v6 plan (2026-12-02, awaiting approval): loaded-host silences plus one 1.5 s interruption per day
+
+User request: take the typical stalls from the 1 h loaded run (`outputs/pingpair/pingpair-va-oh-stress-20261202-041658`)
+and add one 1.5 s network interruption per day; plan how the interruptions change the what-if. Nothing below has
+been run except the estimates marked as such (a quick local calculation for this plan).
+
+**Inputs.**
+- *Failures and elections:* unchanged; v3's Monte Carlo (70 M runs, deployment row `x1-rho1`, 20 RF5 + 30 RF7 RSMs,
+  10 placements over 4 US Regions, at most 2 voters per Region) and the measured-scaled election law, reused via
+  `--reuse-mc` with v4/v5's checks. Same X axis (T = 5 ms … 60 s, 14 points).
+- *Typical events (from the loaded run, via `measured_gaps.load`):* leader-host stalls: 9,013 incidents in 1.05 h
+  (103,000 per host-day; durations median 3 ms, p99 8 ms, max 20.3 ms). Independent link silences: 475 (5,440 per
+  link-day; outages median 5 ms, max 12.4 ms; 2,962 more explained by sender stalls). No disruption in that hour.
+- *Interruption:* fixed D = 1.5 s (the 24 h run's worst gap, 1.57 s), rate 1 per RSM-day, replacing the v5
+  disruption term (which was 0 here: no placement has a quorum of followers in one Region, so a Region-pair outage
+  never silences a quorum).
+- *Assumed Pareto stall scenarios (low/high):* dropped from the headline (measurements replace them); kept in the
+  JSON as a sensitivity row.
+
+**Decisions needed.**
+1. *What the interruption cuts (recommended: the leader).* For 1.5 s the leader receives and sends nothing (host
+   network or leader-Region isolation). The followers outside the leader's Region (≥ 3 of 5, ≥ 5 of 7) still form a
+   quorum, so if detection U < 1.5 s they elect a new leader: blocked = U + 2RTT; else blocked = 1.5 s and the old
+   leader resumes. Same formula as the stall scenarios. Alternative: a Region-pair outage like v5's: 0 effect on
+   these placements.
+2. *How sub-timeout stalls count (recommended: only through the elections they cause).* Under load, 2–20 ms sender
+   lateness happens ~70 times a minute. v5 counted every stall's full duration as frozen commits; with the loaded
+   rate that is **325 s/day (2.42 nines) at every timeout**, which says more about the 2 ms detection threshold
+   than about Raft. Recommended rule: a stall shorter than the detection time is extra latency, not downtime; a stall
+   that outlasts U causes an election, blocked = U + 2RTT. The interruption counts in full either way. The v5-style
+   rule is reported as a sensitivity line.
+
+**Model** (`scripts/figs/measured_gaps.py`, `election_timeout.py`). Add an `interruption` term (D, rate per RSM-day,
+`overlay` treats it as a leader stall); add `stall_accounting = "elections-only" | "all"`; point `--measured-gaps`
+at the loaded run; add the loaded run's file hashes to the output. New output version
+`election_timeout-1x-loaded-interrupt-v6.{json,csv,png,svg}`; v3–v5 files untouched.
+
+**Estimated effect (rough, for this plan: per-placement means, recommended choices).**
+
+| T | Failures only | Loaded stalls: elections/day, s/day | Interruption s/day | Total (nines) |
+|---:|---:|---:|---:|---:|
+| 5 ms | 7.41 | 6,210, 204 | 0.03 | **2.63** |
+| 10 ms | 7.40 | 118, 4.5 | 0.04 | 4.28 |
+| 20 ms | 7.38 | 3.1, 0.15 | 0.05 | 5.63 |
+| 50 ms | 7.32 | 0, 0 | 0.08 | **5.99** |
+| 100 ms | 7.24 | 0 | 0.14 | 5.78 |
+| 1 s | 6.62 | 0 | 1.15 | 4.87 |
+| ≥ 2 s | ≤ 6.36 | 0 | 1.50 | 4.75 → 4.53 (60 s) |
+
+Reading (to confirm with the run): the interruption costs about min(U, 1.5 s) + 2RTT per day, so it dominates from
+T ≈ 100 ms up and caps long timeouts at ≈ 4.75 nines; loaded-host stalls make T ≤ 10 ms poor (thousands of elections
+a day at 5 ms); the optimum moves to T ≈ 50 ms at ≈ 6.0 nines. With v5-style accounting the whole curve sits near
+2.4 nines.
+
+**Validation.** Unit tests: interruption term against hand calculation (T ≥ 1.5 s gives exactly 1.5 s/day; T → 0
+gives 2RTT + U); elections-only rule equals zero load when every stall < U; reuse checks reject a mismatched MC.
+Recompute this table from the run and compare. Render and inspect the figure.
+
+**Run.** Local, no VM, no AWS: `python scripts/figs/election_timeout.py --reuse-mc
+outputs/figs/whatif/election_timeout-1x-measured-v3.json --measured-gaps
+outputs/pingpair/pingpair-va-oh-stress-20261202-041658 --interruption-s 1.5 --interruptions-per-day 1
+--stall-accounting elections-only` (exact flags to be finalized in code), then `scripts/figs/render.py`. About
+5 minutes of CPU (9,013 stall durations × detection samples per placement and timeout); $0.
+
+**Limits.** One loaded hour on two hosts (no hypervisor steal in that hour); stress-ng load is not TiKV's load;
+interruption duration and rate are user-chosen, not measured rates (one event seen in 24 h); 2RTT election cost
+ignores leader-change side effects (lease wait, Region-cache misses), which matters at thousands of elections a day.
