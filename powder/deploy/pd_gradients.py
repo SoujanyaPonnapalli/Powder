@@ -78,7 +78,8 @@ class RepairWaveCap:
     """Limits how many Regions of one repair wave the oracle sends to the same store (anti-herding).
 
     A wave is the decisions of the last ``window_s`` seconds. A store may take a new Region while its count is below
-    ``max(min_cap, ceil(fraction * (wave size + 1)))``. Repeated requests for the same Region replace its earlier pick,
+    ``max(min_cap, ceil(max(fraction, 1/candidates) * (wave size + 1)))``: never stricter than an even split over the
+    candidates allowed for this Region (same rule as PD's Go scorer). Repeated requests for the same Region replace its earlier pick,
     so PD's patrol re-asking does not inflate counts.
     """
 
@@ -104,10 +105,11 @@ class RepairWaveCap:
                 counts[store] = counts.get(store, 0) + 1
         return counts, sum(counts.values())
 
-    def allowed(self, region: int, store: int) -> bool:
+    def allowed(self, region: int, store: int, candidates: int = 0) -> bool:
         self._expire()
         counts, total = self._counts(region)
-        return counts.get(store, 0) < max(self.min_cap, math.ceil(self.fraction * (total + 1)))
+        fraction = max(self.fraction, 1.0 / candidates) if candidates > 0 else self.fraction
+        return counts.get(store, 0) < max(self.min_cap, math.ceil(fraction * (total + 1)))
 
     def record(self, region: int, store: int) -> None:
         now = self.clock()
@@ -258,26 +260,38 @@ class GradientTable:
             return self._defer("no_gradient_entry")
         if other_down and len(entries[0].placement) < 5:
             return self._defer("other_peer_unavailable")  # RF=3 with two down has no quorum (plan §0.4)
+        ranked, _, reason = self.rank(survivors, old, {s: region_scores[s] for s in cand_ids})
+        if not ranked:
+            return self._defer(reason)
+        for i, (sid, score, tie) in enumerate(ranked):
+            if self.cap.allowed(region_id, sid, len(ranked)):
+                self.cap.record(region_id, sid)
+                return {"version": 1, "model_id": self.model_id, "region_id": region_id, "epoch": epoch,
+                        "store_id": sid, "score": score, "tie": tie, "reason": "scored" if i == 0 else "scored_capped"}
+        return self._defer("store_cap")
+
+    def rank(self, survivors: Sequence[int], old: int | None,
+             region_scores: Mapping[int, float]) -> tuple[list[tuple[int, float, bool]], SlotEntry | None, str]:
+        """Candidates (``store -> PD region score``) best-first as ``(store, score, tie)``; the same ordering as PD's Go
+        scorer (``pkg/schedule/powder``): within ``tie_rel`` of the best by $/h, then region score, then store ID;
+        the rest by score, $/h, region score, store ID. Unknown stores are dropped. Empty list + reason if none."""
+        entries = self._by_survivors.get(tuple(sorted(survivors)))
+        if not entries:
+            return [], None, "no_gradient_entry"
+        cand_ids = [sid for sid in region_scores if sid in self.stores]
         entry = self._entry_for(entries, old, cand_ids)
         scored = {sid: entry.score(self.stores[sid].rates) for sid in cand_ids}
         if not scored:
-            return self._defer("no_scored_candidate")
-
+            return [], entry, "no_scored_candidate"
         best = min(scored.values())
-        ties = [s for s, u in scored.items() if u <= best * (1 + self.tie_rel)]
-        rest = [s for s in scored if s not in ties]
+        ties = [sid for sid, u in scored.items() if u <= best * (1 + self.tie_rel)]
+        rest = [sid for sid in scored if sid not in ties]
 
-        def tie_key(s):
-            return (self.stores[s].cost_per_hour, region_scores[s], s)
+        def tie_key(sid):
+            return (self.stores[sid].cost_per_hour, region_scores[sid], sid)
 
-        order = sorted(ties, key=tie_key) + sorted(rest, key=lambda s: (scored[s],) + tie_key(s))
-        for sid in order:
-            if self.cap.allowed(region_id, sid):
-                self.cap.record(region_id, sid)
-                return {"version": 1, "model_id": self.model_id, "region_id": region_id, "epoch": epoch,
-                        "store_id": sid, "score": scored[sid], "tie": sid in ties and len(ties) > 1,
-                        "reason": "scored" if sid == order[0] else "scored_capped"}
-        return self._defer("store_cap")
+        order = sorted(ties, key=tie_key) + sorted(rest, key=lambda sid: (scored[sid],) + tie_key(sid))
+        return [(sid, scored[sid], sid in ties and len(ties) > 1) for sid in order], entry, ""
 
     def _entry_for(self, entries: list[SlotEntry], old: int | None, cand_ids: list[int]) -> SlotEntry:
         for e in entries:
@@ -349,9 +363,12 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
                          store_labels: Mapping[int, StoreSignature], store_cost: Mapping[int, float], *,
                          protocol: Any, model_id: str, levels: Mapping[int, str] | None = None,
                          backend: str = "auto", workers: int = 1, tie_rel: float = DEFAULT_TIE_REL,
-                         cap: RepairWaveCap | None = None) -> GradientTable:
+                         cap: RepairWaveCap | None = None,
+                         store_group: Mapping[int, str] | None = None) -> GradientTable:
     """Precompute every (placement, slot) entry. ``store_rates`` maps PD store IDs to the ``ExtractedRates`` of the
-    physical machine behind each store; stores without rates cannot appear in placements or be scored."""
+    physical machine behind each store; stores without rates cannot appear in placements or be scored.
+    ``store_group`` (e.g. user vs system stores under the placement rules) limits each slot's typical-machine
+    reference to stores of the slot's own group; within it the reference is the most typical store of any region."""
     from powder.markov_builders.raft import SENSITIVITY_RATE_FLOOR
 
     distinct = sorted({tuple(sorted(int(s) for s in p)) for p in placements})
@@ -362,9 +379,12 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
     for p in distinct:
         level = (levels or {}).get(len(p), level_for(len(p)))
         for i, slot_store in enumerate(p):
-            region = store_labels[slot_store].region
+            # Candidates are any store of the slot's placement domain that the majority rule allows (live plan §3.1),
+            # not only the failed peer's region, and the Markov rates do not depend on the region: the reference is a
+            # typical machine of the whole domain.
+            group = (store_group or {}).get(slot_store)
             pool = {s: r for s, r in store_rates.items()
-                    if s not in p and s in store_labels and store_labels[s].region == region}
+                    if s not in p and s in store_labels and (store_group or {}).get(s) == group}
             ref = typical_store(pool) if pool else None
             rates = [store_rates[s] for s in p]
             if ref is not None:
@@ -389,7 +409,8 @@ def build_gradient_table(placements: Sequence[Sequence[int]], store_rates: Mappi
 
 def update_gradient_table(table: GradientTable, placements: Sequence[Sequence[int]], store_rates: Mapping[int, Any],
                           store_labels: Mapping[int, StoreSignature], store_cost: Mapping[int, float], *,
-                          protocol: Any, workers: int = 1, backend: str = "auto") -> tuple[GradientTable, int]:
+                          protocol: Any, workers: int = 1, backend: str = "auto",
+                          store_group: Mapping[int, str] | None = None) -> tuple[GradientTable, int]:
     """Add entries for placements the table does not cover yet (e.g. after a repair, plan §2), keeping the existing
     entries and the anti-herding state. Returns the new table and the number of placements computed."""
     have = {e.placement for e in table.slots}
@@ -402,7 +423,7 @@ def update_gradient_table(table: GradientTable, placements: Sequence[Sequence[in
     levels = {len(e.placement): e.level for e in table.slots}
     built = build_gradient_table(new, store_rates, store_labels, store_cost, protocol=protocol,
                                  model_id=table.model_id, levels=levels, backend=backend, workers=workers,
-                                 tie_rel=table.tie_rel, cap=table.cap)
+                                 tie_rel=table.tie_rel, cap=table.cap, store_group=store_group)
     stores = {**table.stores, **built.stores}
     return GradientTable(table.model_id, stores, table.slots + built.slots, table.tie_rel, table.cap), len(new)
 

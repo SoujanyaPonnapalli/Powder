@@ -1,0 +1,3398 @@
+diff --git a/pkg/mcs/scheduling/server/config/config.go b/pkg/mcs/scheduling/server/config/config.go
+index 22cb56b..4acfa79 100644
+--- a/pkg/mcs/scheduling/server/config/config.go
++++ b/pkg/mcs/scheduling/server/config/config.go
+@@ -630,6 +630,16 @@ func (o *PersistConfig) GetSchedulerMaxWaitingOperator() uint64 {
+ 	return o.getTTLUintOr(sc.SchedulerMaxWaitingOperatorKey, o.GetScheduleConfig().SchedulerMaxWaitingOperator)
+ }
+ 
++// GetPowderGradientTable returns the path of Powder's gradient table ("" = Powder placement off).
++func (o *PersistConfig) GetPowderGradientTable() string {
++	return o.GetScheduleConfig().PowderGradientTable
++}
++
++// IsPowderBetterLocationDisabled returns whether moving replicas to better-isolated stores is off.
++func (o *PersistConfig) IsPowderBetterLocationDisabled() bool {
++	return o.GetScheduleConfig().PowderDisableBetterLocation
++}
++
+ // IsLocationReplacementEnabled returns if location replace is enabled.
+ func (o *PersistConfig) IsLocationReplacementEnabled() bool {
+ 	return o.getTTLBoolOr(sc.EnableLocationReplacement, o.GetScheduleConfig().EnableLocationReplacement)
+diff --git a/pkg/schedule/checker/powder.go b/pkg/schedule/checker/powder.go
+new file mode 100644
+index 0000000..4ad6a85
+--- /dev/null
++++ b/pkg/schedule/checker/powder.go
+@@ -0,0 +1,111 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package checker
++
++import (
++	"github.com/pingcap/log"
++	"go.uber.org/zap"
++
++	"github.com/tikv/pd/pkg/core"
++	"github.com/tikv/pd/pkg/schedule/filter"
++	"github.com/tikv/pd/pkg/schedule/powder"
++)
++
++func storeIDs(stores []*core.StoreInfo) []uint64 {
++	out := make([]uint64, 0, len(stores))
++	for _, s := range stores {
++		out = append(out, s.GetID())
++	}
++	return out
++}
++
++// powderSelect chooses a repair target with the Powder gradient table: every store passing PD's hard filters
++// (excluded, storage threshold, special use, store state, placement-rule label constraints) and the majority rule,
++// ranked by predicted unavailability, the first one the per-wave store cap allows. ok is false when Powder is off or
++// cannot rank this Region; PD's native selection then runs (and the placement is reported to the table updater).
++// wait is true when no majority-safe store is available: the caller reports "filtered by temporary state" and PD
++// retries, rather than letting the native choice break the majority rule (Powder mode leaves isolation-level unset,
++// so the native choice is not constrained by location). Seen live: right after a PD leader change the new leader
++// had no heartbeat yet from the only same-region store, the native choice put a second replica in one region. If no
++// majority-safe store exists at all, the Region waits under-replicated, as stock PD does at isolation-level region.
++func (s *ReplicaStrategy) powderSelect(event string, old uint64, survivors []*core.StoreInfo, filters []filter.Filter,
++	strict filter.Filter) (target uint64, ok bool, wait bool) {
++	conf := s.cluster.GetCheckerConfig()
++	m := powder.Global()
++	t := m.Table(conf.GetPowderGradientTable())
++	if t == nil {
++		return 0, false, false
++	}
++	current := storeIDs(survivors)
++	if old != 0 {
++		current = append(current, old)
++	}
++	note := func(reason string, candidates int) {
++		m.NotePending(current)
++		if m.ShouldLog(s.region.GetID(), reason) {
++			log.Info("powder placement fallback", zap.String("event", event), zap.Uint64("region-id", s.region.GetID()),
++				zap.Uint64("old-store", old), zap.Uint64s("survivors", storeIDs(survivors)),
++				zap.Int("candidates", candidates), zap.String("reason", reason), zap.String("model-id", t.ModelID))
++		}
++	}
++	fallback := func(reason string, candidates int) (uint64, bool, bool) {
++		note(reason, candidates)
++		return 0, false, false
++	}
++	loose := filter.NewCandidates(s.r, s.cluster.GetStores()).FilterTarget(conf, nil, nil, filters...)
++	safe := 0
++	for _, c := range loose.Stores {
++		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
++			safe++
++		}
++	}
++	cands := loose.FilterTarget(conf, nil, nil, strict)
++	allowed := make([]*core.StoreInfo, 0, cands.Len())
++	for _, c := range cands.Stores {
++		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
++			allowed = append(allowed, c)
++		}
++	}
++	if len(allowed) == 0 {
++		if safe > 0 {
++			note("majority_store_busy", cands.Len())
++		} else {
++			note("no_majority_store", cands.Len())
++		}
++		return 0, false, true
++	}
++	regionScore := func(st *core.StoreInfo) float64 {
++		return st.RegionScore(conf.GetRegionScoreFormulaVersion(), conf.GetHighSpaceRatio(), conf.GetLowSpaceRatio(), 0)
++	}
++	ranked, _, reason := t.Rank(survivors, old, allowed, regionScore)
++	if ranked == nil {
++		return fallback(reason, len(allowed))
++	}
++	for i, r := range ranked {
++		id := r.Store.GetID()
++		if !m.CapAllows(t, s.region.GetID(), id, len(ranked)) {
++			continue
++		}
++		m.CapRecord(s.region.GetID(), id)
++		m.NotePending(append(storeIDs(survivors), id))
++		log.Info("powder placement", zap.String("event", event), zap.Uint64("region-id", s.region.GetID()),
++			zap.Uint64("conf-ver", s.region.GetRegionEpoch().GetConfVer()),
++			zap.Uint64("version", s.region.GetRegionEpoch().GetVersion()), zap.Uint64("old-store", old),
++			zap.Uint64s("candidates", storeIDs(allowed)), zap.Uint64("chosen", id), zap.Float64("score", r.Score),
++			zap.Bool("tie", r.Tie), zap.Bool("capped", i > 0), zap.String("model-id", t.ModelID))
++		return id, true, false
++	}
++	return fallback("store_cap", len(allowed))
++}
+diff --git a/pkg/schedule/checker/powder_test.go b/pkg/schedule/checker/powder_test.go
+new file mode 100644
+index 0000000..29bc48d
+--- /dev/null
++++ b/pkg/schedule/checker/powder_test.go
+@@ -0,0 +1,186 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package checker
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/pingcap/kvproto/pkg/pdpb"
++	"github.com/stretchr/testify/require"
++
++	"github.com/tikv/pd/pkg/cache"
++	"github.com/tikv/pd/pkg/core"
++	"github.com/tikv/pd/pkg/mock/mockcluster"
++	"github.com/tikv/pd/pkg/mock/mockconfig"
++	"github.com/tikv/pd/pkg/schedule/operator"
++	"github.com/tikv/pd/pkg/schedule/placement"
++	"github.com/tikv/pd/pkg/utils/operatorutil"
++	"github.com/tikv/pd/pkg/versioninfo"
++)
++
++type powderStore struct {
++	id      uint64
++	region  string
++	regions int     // Region count (drives PD's region score)
++	failure float64 // failure rate; recovery and data loss are equal for all
++}
++
++func powderLabels(s powderStore) map[string]string {
++	return map[string]string{"region": s.region, "zone": s.region + "a", "host": fmt.Sprintf("h%d", s.id),
++		"machine_class": fmt.Sprintf("m%d", s.id)}
++}
++
++// powderTable writes a table with one entry: replacing “slot“ of “placement“ scores U = 1e-6 + 1.0 * (failure -
++// reference failure), so the candidate with the lowest failure rate wins.
++func powderTable(t *testing.T, stores []powderStore, placement []uint64, slot, ref uint64) string {
++	type rates map[string]float64
++	rate := func(f float64) rates { return rates{"failure_rate": f, "recovery_rate": 7e-4, "data_loss_rate": 1e-8} }
++	byID := map[uint64]powderStore{}
++	doc := map[string]any{"version": 2, "model_id": "checker-test", "tie_rel": 0.01,
++		"cap": map[string]any{"fraction": 0.25, "min_cap": 4, "window_s": 600}}
++	var st []map[string]any
++	for _, s := range stores {
++		byID[s.id] = s
++		st = append(st, map[string]any{"store_id": s.id, "labels": powderLabels(s), "cost_per_hour": 0.5,
++			"rates": rate(s.failure)})
++	}
++	doc["stores"] = st
++	doc["placements"] = []map[string]any{{"store_ids": placement, "level": "NO_ORPHANS", "slots": []map[string]any{{
++		"store_id": slot, "reference_store_id": ref, "u_ref": 1e-6, "ref_rates": rate(byID[ref].failure),
++		"gradient": rates{"failure_rate": 1.0, "recovery_rate": 0, "data_loss_rate": 0}}}}}
++	data, err := json.Marshal(doc)
++	require.NoError(t, err)
++	path := filepath.Join(t.TempDir(), "gradients.json")
++	require.NoError(t, os.WriteFile(path, data, 0o644))
++	return path
++}
++
++func newPowderCluster(t *testing.T, stores []powderStore, voters int, isolation string) (*mockcluster.Cluster, *RuleChecker, *placement.Rule) {
++	ctx, cancel := context.WithCancel(context.Background())
++	t.Cleanup(cancel)
++	cluster := mockcluster.NewCluster(ctx, mockconfig.NewTestOptions())
++	cluster.SetClusterVersion(versioninfo.MinSupportedVersion(versioninfo.SwitchWitness))
++	cluster.SetEnablePlacementRules(true)
++	cluster.SetEnableUseJointConsensus(false)
++	for _, s := range stores {
++		cluster.AddLabelsStore(s.id, s.regions, powderLabels(s))
++	}
++	rule := &placement.Rule{GroupID: placement.DefaultGroupID, ID: "powder", Index: 100, Override: true,
++		Role: placement.Voter, Count: voters, LocationLabels: []string{"region", "zone", "host"}, IsolationLevel: isolation}
++	require.NoError(t, cluster.RuleManager.SetRule(rule))
++	rc := NewRuleChecker(ctx, cluster, cluster.RuleManager, cache.NewIDTTL(ctx, time.Minute, 3*time.Minute))
++	return cluster, rc, rule
++}
++
++func setPowder(cluster *mockcluster.Cluster, path string, disableBetterLocation bool) {
++	sc := cluster.GetScheduleConfig().Clone()
++	sc.PowderGradientTable = path
++	sc.PowderDisableBetterLocation = disableBetterLocation
++	cluster.SetScheduleConfig(sc)
++}
++
++func downRegion(cluster *mockcluster.Cluster, peers []uint64, down uint64) *core.RegionInfo {
++	cluster.AddLeaderRegion(1, peers[0], peers[1:]...)
++	cluster.SetStoreDown(down)
++	region := cluster.GetRegion(1)
++	return region.Clone(core.WithDownPeers([]*pdpb.PeerStats{{Peer: region.GetStorePeer(down), DownSeconds: 6000}}))
++}
++
++// Three regions, RF=3 on 1 (a), 4 (b), 7 (c); 7 is down. The majority rule allows only c and d; PD's native choice is
++// the lowest region score among the best-isolated stores (store 8), the table prefers the lowest failure rate (10).
++var powderStores = []powderStore{
++	{1, "a", 5, 2e-7}, {2, "a", 1, 1e-7}, {4, "b", 5, 2e-7}, {5, "b", 1, 1e-7},
++	{7, "c", 5, 2e-7}, {8, "c", 1, 3e-7}, {9, "c", 3, 2e-7}, {10, "d", 4, 1e-7},
++}
++
++func TestPowderRepairPicksTheMostAvailableAllowedStore(t *testing.T) {
++	re := require.New(t)
++	cluster, rc, _ := newPowderCluster(t, powderStores, 3, "")
++	region := downRegion(cluster, []uint64{1, 4, 7}, 7)
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 8) // stock: lowest region score
++
++	setPowder(cluster, powderTable(t, powderStores, []uint64{1, 4, 7}, 7, 9), true)
++	// 2 and 5 have the lowest failure rate but would put two replicas in one region: the majority rule excludes them.
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 10)
++}
++
++func TestPowderFallsBackToNativeWithoutAnEntry(t *testing.T) {
++	re := require.New(t)
++	cluster, rc, _ := newPowderCluster(t, powderStores, 3, "")
++	setPowder(cluster, powderTable(t, powderStores, []uint64{2, 5, 8}, 8, 9), true) // other placement only
++	region := downRegion(cluster, []uint64{1, 4, 7}, 7)
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 8)
++	setPowder(cluster, filepath.Join(t.TempDir(), "missing.json"), true)
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 8)
++}
++
++func TestPowderCanDisableMovesToBetterLocations(t *testing.T) {
++	re := require.New(t)
++	stores := []powderStore{{1, "a", 1, 1e-7}, {2, "a", 1, 1e-7}, {3, "b", 1, 1e-7}, {4, "c", 1, 1e-7}}
++	cluster, rc, _ := newPowderCluster(t, stores, 3, "")
++	cluster.AddLeaderRegion(1, 1, 2, 3) // two replicas in region a while c is free
++	op := rc.Check(cluster.GetRegion(1))
++	re.NotNil(op)
++	re.Equal("move-to-better-location", op.Desc())
++	setPowder(cluster, "", true)
++	re.Nil(rc.Check(cluster.GetRegion(1)))
++}
++
++// RF=5 over four regions: with isolation-level=region, once the survivors cover all four regions no store passes the
++// isolation filter and stock PD cannot place the replacement. Powder mode (isolation-level unset, majority rule)
++// places it.
++func TestIsolationLevelRegionDeadEndsAtRF5OverFourRegions(t *testing.T) {
++	re := require.New(t)
++	stores := []powderStore{{1, "a", 1, 2e-7}, {2, "a", 1, 2e-7}, {3, "a", 1, 1e-7}, {4, "b", 1, 2e-7},
++		{5, "b", 1, 2e-7}, {6, "c", 1, 2e-7}, {7, "c", 1, 2e-7}, {8, "d", 1, 2e-7}, {9, "d", 1, 2e-7}}
++	peers := []uint64{1, 2, 4, 6, 8}
++	cluster, rc, _ := newPowderCluster(t, stores, 5, "region")
++	re.Nil(rc.Check(downRegion(cluster, peers, 2))) // survivors 1, 4, 6, 8 cover a-d: dead end
++	// control: when the survivors leave region d uncovered, the same stock setup does repair (into d)
++	cluster, rc, _ = newPowderCluster(t, stores, 5, "region")
++	operatorutil.CheckTransferPeer(re, rc.Check(downRegion(cluster, peers, 8)), operator.OpRegion, 8, 9)
++
++	cluster, rc, _ = newPowderCluster(t, stores, 5, "")
++	setPowder(cluster, powderTable(t, stores, peers, 2, 3), true)
++	op := rc.Check(downRegion(cluster, peers, 2))
++	re.NotNil(op)
++	operatorutil.CheckTransferPeer(re, op, operator.OpRegion, 2, 3) // a now holds 2 of 5: allowed
++}
++
++// With the only majority-safe store temporarily unavailable, or with none at all, Powder waits instead of letting the
++// native choice put two replicas in one region.
++func TestPowderWaitsForABusyMajoritySafeStore(t *testing.T) {
++	re := require.New(t)
++	stores := []powderStore{{1, "a", 5, 2e-7}, {2, "a", 1, 1e-7}, {4, "b", 5, 2e-7}, {5, "b", 1, 1e-7},
++		{7, "c", 5, 2e-7}, {8, "c", 1, 3e-7}}
++	cluster, rc, _ := newPowderCluster(t, stores, 3, "")
++	setPowder(cluster, powderTable(t, stores, []uint64{1, 4, 7}, 7, 8), true)
++	region := downRegion(cluster, []uint64{1, 4, 7}, 7)
++	cluster.SetStoreBusy(8, true) // the only other store in region c
++	re.Nil(rc.Check(region))
++	cluster.SetStoreBusy(8, false)
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 8)
++
++	stores = stores[:4] // region c has no other store: no majority-safe target exists
++	cluster, rc, _ = newPowderCluster(t, append(stores, powderStore{7, "c", 5, 2e-7}), 3, "")
++	setPowder(cluster, powderTable(t, append(stores, powderStore{7, "c", 5, 2e-7}), []uint64{1, 4, 7}, 7, 2), true)
++	re.Nil(rc.Check(downRegion(cluster, []uint64{1, 4, 7}, 7))) // waits rather than breaking the majority rule
++}
+diff --git a/pkg/schedule/checker/replica_strategy.go b/pkg/schedule/checker/replica_strategy.go
+index 73f1f8b..fb2f2c9 100644
+--- a/pkg/schedule/checker/replica_strategy.go
++++ b/pkg/schedule/checker/replica_strategy.go
+@@ -51,6 +51,14 @@ type ReplicaStrategy struct {
+ // Meanwhile, we need to provide more constraints to ensure that the isolation
+ // level cannot be reduced after replacement.
+ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, extraFilters ...filter.Filter) (uint64, bool) {
++	return s.selectStoreToAdd(coLocationStores, "missing", 0, extraFilters...)
++}
++
++// selectStoreToAdd is SelectStoreToAdd for a repair “event“ ("missing", "replace") of peer “old“ (0 if none).
++// With a Powder gradient table configured, the most available candidate among those passing PD's hard filters and
++// the majority rule is chosen (see powderSelect); otherwise, or if the table cannot rank, PD's native selection runs.
++// An empty event (isolation improvement) always uses the native selection.
++func (s *ReplicaStrategy) selectStoreToAdd(coLocationStores []*core.StoreInfo, event string, old uint64, extraFilters ...filter.Filter) (uint64, bool) {
+ 	// The selection process uses a two-stage fashion. The first stage
+ 	// ignores the temporary state of the stores and selects the stores
+ 	// with the highest score according to the location label. The second
+@@ -69,18 +77,25 @@ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, e
+ 		filter.NewSpecialUseFilter(s.checkerName),
+ 		&filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowTemporaryStates: true, OperatorLevel: level},
+ 	}
+-	if len(s.locationLabels) > 0 && s.isolationLevel != "" {
+-		filters = append(filters, filter.NewIsolationFilter(s.checkerName, s.isolationLevel, s.locationLabels, coLocationStores))
+-	}
+ 	if len(extraFilters) > 0 {
+ 		filters = append(filters, extraFilters...)
+ 	}
+ 	if len(s.extraFilters) > 0 {
+ 		filters = append(filters, s.extraFilters...)
+ 	}
++	strictStateFilter := &filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowFastFailover: s.fastFailover, OperatorLevel: level}
++	if event != "" {
++		if target, ok, wait := s.powderSelect(event, old, coLocationStores, filters, strictStateFilter); ok {
++			return target, false
++		} else if wait {
++			return 0, true // majority-safe stores are temporarily unavailable: retry later
++		}
++	}
++	if len(s.locationLabels) > 0 && s.isolationLevel != "" {
++		filters = append(filters, filter.NewIsolationFilter(s.checkerName, s.isolationLevel, s.locationLabels, coLocationStores))
++	}
+ 
+ 	isolationComparer := filter.IsolationComparer(s.locationLabels, coLocationStores)
+-	strictStateFilter := &filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowFastFailover: s.fastFailover, OperatorLevel: level}
+ 	targetCandidate := filter.NewCandidates(s.r, s.cluster.GetStores()).
+ 		FilterTarget(s.cluster.GetCheckerConfig(), nil, nil, filters...).
+ 		KeepTheTopStores(isolationComparer, false) // greater isolation score is better
+@@ -108,7 +123,7 @@ func (s *ReplicaStrategy) SelectStoreToFix(coLocationStores []*core.StoreInfo, o
+ 	if len(coLocationStores) > 1 {
+ 		coLocationStores = coLocationStores[1:]
+ 	}
+-	return s.SelectStoreToAdd(coLocationStores)
++	return s.selectStoreToAdd(coLocationStores, "replace", old)
+ }
+ 
+ // SelectStoreToImprove returns a store to replace oldStore. The location
+diff --git a/pkg/schedule/checker/rule_checker.go b/pkg/schedule/checker/rule_checker.go
+index 0b5bf47..4158267 100644
+--- a/pkg/schedule/checker/rule_checker.go
++++ b/pkg/schedule/checker/rule_checker.go
+@@ -390,6 +390,10 @@ func (c *RuleChecker) allowLeader(fit *placement.RegionFit, peer *metapb.Peer) b
+ }
+ 
+ func (c *RuleChecker) fixBetterLocation(region *core.RegionInfo, fit *placement.RegionFit, rf *placement.RuleFit) (*operator.Operator, error) {
++	// Powder: replica layout is owned by the placement solver, so moving replicas to better-isolated stores is off.
++	if c.cluster.GetCheckerConfig().IsPowderBetterLocationDisabled() {
++		return nil, nil
++	}
+ 	if len(rf.Rule.LocationLabels) == 0 {
+ 		return nil, nil
+ 	}
+diff --git a/pkg/schedule/config/config.go b/pkg/schedule/config/config.go
+index 234b418..e841aef 100644
+--- a/pkg/schedule/config/config.go
++++ b/pkg/schedule/config/config.go
+@@ -283,6 +283,10 @@ type ScheduleConfig struct {
+ 	EnableLocationReplacement bool `toml:"enable-location-replacement" json:"enable-location-replacement,string"`
+ 	// EnableDebugMetrics is the option to enable debug metrics.
+ 	EnableDebugMetrics bool `toml:"enable-debug-metrics" json:"enable-debug-metrics,string"`
++	// PowderGradientTable is the path of Powder's gradient table; empty disables Powder placement (stock PD).
++	PowderGradientTable string `toml:"powder-gradient-table" json:"powder-gradient-table"`
++	// PowderDisableBetterLocation stops the rule checker from moving replicas to better-isolated stores.
++	PowderDisableBetterLocation bool `toml:"powder-disable-better-location" json:"powder-disable-better-location,string"`
+ 	// EnableJointConsensus is the option to enable using joint consensus as an operator step.
+ 	EnableJointConsensus bool `toml:"enable-joint-consensus" json:"enable-joint-consensus,string"`
+ 	// EnableTiKVSplitRegion is the option to enable tikv split region.
+diff --git a/pkg/schedule/config/config_provider.go b/pkg/schedule/config/config_provider.go
+index 1ee0ec7..c45ee38 100644
+--- a/pkg/schedule/config/config_provider.go
++++ b/pkg/schedule/config/config_provider.go
+@@ -121,6 +121,10 @@ type SharedConfigProvider interface {
+ 	GetStoreLimitByType(uint64, storelimit.Type) float64
+ 	IsWitnessAllowed() bool
+ 	IsPlacementRulesCacheEnabled() bool
++	// GetPowderGradientTable returns the path of Powder's gradient table ("" = Powder placement off).
++	GetPowderGradientTable() string
++	// IsPowderBetterLocationDisabled returns whether moving replicas to better-isolated stores is off.
++	IsPowderBetterLocationDisabled() bool
+ 	SetHaltScheduling(bool, string)
+ 	GetHotRegionCacheHitsThreshold() int
+ 
+diff --git a/pkg/schedule/filter/counter.go b/pkg/schedule/filter/counter.go
+index f75af39..947958e 100644
+--- a/pkg/schedule/filter/counter.go
++++ b/pkg/schedule/filter/counter.go
+@@ -68,6 +68,7 @@ const (
+ 	storeStateTooManyPendingPeer
+ 	storeStateRejectLeader
+ 	storeStateSlowTrend
++	powderMajority
+ 
+ 	filtersLen
+ )
+@@ -98,6 +99,7 @@ var filters = [filtersLen]string{
+ 	"store-state-too-many-pending-peers-filter",
+ 	"store-state-reject-leader-filter",
+ 	"store-state-slow-trend-filter",
++	"powder-majority-filter",
+ }
+ 
+ // String implements fmt.Stringer interface.
+diff --git a/pkg/schedule/filter/counter_test.go b/pkg/schedule/filter/counter_test.go
+index 05b94f6..4f68e37 100644
+--- a/pkg/schedule/filter/counter_test.go
++++ b/pkg/schedule/filter/counter_test.go
+@@ -28,7 +28,8 @@ func TestString(t *testing.T) {
+ 		expected   string
+ 	}{
+ 		{int(storeStateTombstone), "store-state-tombstone-filter"},
+-		{int(filtersLen - 1), "store-state-slow-trend-filter"},
++		{int(filtersLen - 2), "store-state-slow-trend-filter"},
++		{int(filtersLen - 1), "powder-majority-filter"},
+ 		{int(filtersLen), "unknown"},
+ 	}
+ 
+diff --git a/pkg/schedule/filter/powder.go b/pkg/schedule/filter/powder.go
+new file mode 100644
+index 0000000..c9343ec
+--- /dev/null
++++ b/pkg/schedule/filter/powder.go
+@@ -0,0 +1,52 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package filter
++
++import (
++	"github.com/tikv/pd/pkg/core"
++	"github.com/tikv/pd/pkg/schedule/config"
++	"github.com/tikv/pd/pkg/schedule/plan"
++	"github.com/tikv/pd/pkg/schedule/powder"
++)
++
++type powderMajorityFilter struct {
++	scope     string
++	survivors []*core.StoreInfo
++}
++
++// NewPowderMajorityFilter rejects target stores that would give one AWS region (the "region" label) a majority of
++// the Region's voters, given the voters that stay (Powder's majority rule).
++func NewPowderMajorityFilter(scope string, survivors []*core.StoreInfo) Filter {
++	return &powderMajorityFilter{scope: scope, survivors: survivors}
++}
++
++// Scope implements the Filter interface.
++func (f *powderMajorityFilter) Scope() string { return f.scope }
++
++// Type implements the Filter interface.
++func (*powderMajorityFilter) Type() filterType { return powderMajority }
++
++// Source implements the Filter interface.
++func (*powderMajorityFilter) Source(config.SharedConfigProvider, *core.StoreInfo) *plan.Status {
++	return statusOK
++}
++
++// Target implements the Filter interface.
++func (f *powderMajorityFilter) Target(_ config.SharedConfigProvider, store *core.StoreInfo) *plan.Status {
++	if powder.MajorityOK(powder.WithCandidate(f.survivors, store)) {
++		return statusOK
++	}
++	return statusStoreNotMatchIsolation
++}
+diff --git a/pkg/schedule/powder/manager.go b/pkg/schedule/powder/manager.go
+new file mode 100644
+index 0000000..5e4de13
+--- /dev/null
++++ b/pkg/schedule/powder/manager.go
+@@ -0,0 +1,240 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package powder
++
++import (
++	"math"
++	"os"
++	"sort"
++	"strconv"
++	"sync"
++	"time"
++
++	"github.com/pingcap/log"
++	"go.uber.org/zap"
++)
++
++const (
++	statInterval = time.Second
++	maxPending   = 10000
++)
++
++// Manager holds the table named by PD's `schedule.powder-gradient-table`, reloading it when the file changes, plus the
++// per-wave store cap for repairs and the placements the controller still has to compute.
++type Manager struct {
++	mu       sync.Mutex
++	path     string
++	mtime    time.Time
++	size     int64
++	lastStat time.Time
++	table    *Table
++	now      func() time.Time
++
++	capEvents []capEvent
++	capRegion map[uint64]capEvent
++	pending   map[string][]uint64
++	logged    map[string]time.Time
++	left      map[uint64]leftStore // Region -> store a Powder balance move took it off
++}
++
++type leftStore struct {
++	store uint64
++	at    time.Time
++}
++
++// BalanceCooldown is how long a Powder balance move keeps the Region off the store it left.
++const BalanceCooldown = 10 * time.Minute
++
++type capEvent struct {
++	at     time.Time
++	region uint64
++	store  uint64
++}
++
++var global = NewManager(time.Now)
++
++// Global is the process-wide manager used by PD's checkers and schedulers.
++func Global() *Manager { return global }
++
++// NewManager makes a manager with an injectable clock (tests).
++func NewManager(now func() time.Time) *Manager {
++	return &Manager{now: now, capRegion: map[uint64]capEvent{}, pending: map[string][]uint64{},
++		logged: map[string]time.Time{}, left: map[uint64]leftStore{}}
++}
++
++// RecordLeft notes that a balance move took "region" off "store".
++func (m *Manager) RecordLeft(region, store uint64) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if len(m.left) > maxPending {
++		m.left = map[uint64]leftStore{}
++	}
++	m.left[region] = leftStore{store: store, at: m.now()}
++}
++
++// RecentlyLeft reports whether a Powder balance move took "region" off "store" within BalanceCooldown, so that
++// balance does not move it straight back (seen locally: back-and-forth moves twice as often as stock PD).
++func (m *Manager) RecentlyLeft(region, store uint64) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	l, ok := m.left[region]
++	return ok && l.store == store && m.now().Sub(l.at) < BalanceCooldown
++}
++
++// ShouldLog rate-limits repeated fallback lines: true at most once a minute per Region and reason (PD's patrol
++// re-checks a waiting Region every few hundred milliseconds).
++func (m *Manager) ShouldLog(region uint64, reason string) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	key := reason + "/" + strconv.FormatUint(region, 10)
++	now := m.now()
++	if last, ok := m.logged[key]; ok && now.Sub(last) < time.Minute {
++		return false
++	}
++	if len(m.logged) > maxPending {
++		m.logged = map[string]time.Time{}
++	}
++	m.logged[key] = now
++	return true
++}
++
++// Table returns the table for "path" ("" = Powder off), or nil when there is none usable. A file that cannot be read
++// or parsed keeps the last good table for the same path; a new path drops the old table.
++func (m *Manager) Table(path string) *Table {
++	if path == "" {
++		return nil
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	now := m.now()
++	if path != m.path {
++		m.path, m.table, m.mtime, m.size, m.lastStat = path, nil, time.Time{}, 0, time.Time{}
++	}
++	if m.table != nil && now.Sub(m.lastStat) < statInterval {
++		return m.table
++	}
++	m.lastStat = now
++	info, err := os.Stat(path)
++	if err != nil {
++		if m.table == nil {
++			log.Debug("powder gradient table unavailable", zap.String("path", path), zap.Error(err))
++		}
++		return m.table
++	}
++	if m.table != nil && info.ModTime().Equal(m.mtime) && info.Size() == m.size {
++		return m.table
++	}
++	data, err := os.ReadFile(path)
++	if err == nil {
++		var t *Table
++		if t, err = Parse(data); err == nil {
++			if m.table == nil || m.table.ModelID != t.ModelID {
++				m.capEvents, m.capRegion = nil, map[uint64]capEvent{}
++			}
++			m.table, m.mtime, m.size = t, info.ModTime(), info.Size()
++			for k, p := range m.pending {
++				if t.Has(p) {
++					delete(m.pending, k)
++				}
++			}
++			log.Info("powder gradient table loaded", zap.String("path", path), zap.String("model-id", t.ModelID),
++				zap.Int("placements", len(t.placements)), zap.Int("stores", len(t.Stores)))
++			return m.table
++		}
++	}
++	log.Warn("powder gradient table rejected; keeping the last good one", zap.String("path", path), zap.Error(err))
++	return m.table
++}
++
++func (m *Manager) expireLocked(window time.Duration) {
++	cutoff := m.now().Add(-window)
++	i := 0
++	for ; i < len(m.capEvents) && m.capEvents[i].at.Before(cutoff); i++ {
++		e := m.capEvents[i]
++		if cur, ok := m.capRegion[e.region]; ok && cur == e {
++			delete(m.capRegion, e.region)
++		}
++	}
++	m.capEvents = m.capEvents[i:]
++}
++
++// CapAllows reports whether "store" may take another Region of the current repair wave: its count must stay below
++// max(min_cap, ceil(max(fraction, 1/candidates) * (wave size + 1))), so the cap is never stricter than an even split
++// over the "candidates" allowed for this Region. A repeated decision for the same Region replaces its earlier pick.
++func (m *Manager) CapAllows(t *Table, region, store uint64, candidates int) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	m.expireLocked(t.CapWindow)
++	counts, total := map[uint64]int{}, 0
++	for r, e := range m.capRegion {
++		if r != region {
++			counts[e.store]++
++			total++
++		}
++	}
++	fraction := t.CapFraction
++	if candidates > 0 {
++		fraction = math.Max(fraction, 1/float64(candidates))
++	}
++	limit := int(math.Max(float64(t.CapMin), math.Ceil(fraction*float64(total+1))))
++	return counts[store] < limit
++}
++
++// CapRecord records a repair decision.
++func (m *Manager) CapRecord(region, store uint64) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	e := capEvent{at: m.now(), region: region, store: store}
++	m.capRegion[region] = e
++	m.capEvents = append(m.capEvents, e)
++}
++
++// NotePending records a placement the table should cover (a miss, or the placement a Powder choice produces).
++func (m *Manager) NotePending(placement []uint64) {
++	if len(placement) == 0 {
++		return
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.table != nil && m.table.Has(placement) {
++		return
++	}
++	k := Key(placement)
++	if _, ok := m.pending[k]; !ok && len(m.pending) < maxPending {
++		p := append([]uint64(nil), placement...)
++		sort.Slice(p, func(i, j int) bool { return p[i] < p[j] })
++		m.pending[k] = p
++	}
++}
++
++// Pending lists placements not yet in the table, sorted; and the loaded model ID ("" if none).
++func (m *Manager) Pending() ([][]uint64, string) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	keys := make([]string, 0, len(m.pending))
++	for k := range m.pending {
++		keys = append(keys, k)
++	}
++	sort.Strings(keys)
++	out := make([][]uint64, 0, len(keys))
++	for _, k := range keys {
++		out = append(out, m.pending[k])
++	}
++	model := ""
++	if m.table != nil {
++		model = m.table.ModelID
++	}
++	return out, model
++}
+diff --git a/pkg/schedule/powder/powder_test.go b/pkg/schedule/powder/powder_test.go
+new file mode 100644
+index 0000000..cba09d3
+--- /dev/null
++++ b/pkg/schedule/powder/powder_test.go
+@@ -0,0 +1,206 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package powder
++
++import (
++	"encoding/json"
++	"math"
++	"os"
++	"path/filepath"
++	"strconv"
++	"testing"
++	"time"
++
++	"github.com/pingcap/kvproto/pkg/metapb"
++	"github.com/stretchr/testify/require"
++
++	"github.com/tikv/pd/pkg/core"
++)
++
++func storeFor(t *Table, id uint64) *core.StoreInfo {
++	labels := []*metapb.StoreLabel{}
++	if st := t.Stores[id]; st != nil {
++		for _, k := range LabelKeys {
++			labels = append(labels, &metapb.StoreLabel{Key: k, Value: st.Labels[k]})
++		}
++	}
++	return core.NewStoreInfo(&metapb.Store{Id: id, Labels: labels})
++}
++
++func labelled(id uint64, region string) *core.StoreInfo {
++	return core.NewStoreInfo(&metapb.Store{Id: id, Labels: []*metapb.StoreLabel{{Key: "region", Value: region}}})
++}
++
++func loadFixture(t *testing.T) *Table {
++	data, err := os.ReadFile(filepath.Join("testdata", "gradient_table.json"))
++	require.NoError(t, err)
++	tbl, err := Parse(data)
++	require.NoError(t, err)
++	return tbl
++}
++
++// TestRankMatchesPythonFixture checks that the Go scorer orders and scores every candidate menu exactly as
++// Powder's Python GradientTable.rank (tests/fixtures/powder, regenerated by scripts/make_powder_go_fixture.py).
++func TestRankMatchesPythonFixture(t *testing.T) {
++	re := require.New(t)
++	tbl := loadFixture(t)
++	data, err := os.ReadFile(filepath.Join("testdata", "expected_rankings.json"))
++	re.NoError(err)
++	var doc struct {
++		Cases []struct {
++			Survivors    []uint64           `json:"survivors"`
++			Old          uint64             `json:"old"`
++			RegionScores map[string]float64 `json:"region_scores"`
++			Expected     []struct {
++				StoreID uint64  `json:"store_id"`
++				Score   float64 `json:"score"`
++				Tie     bool    `json:"tie"`
++			} `json:"expected"`
++			Reason string `json:"reason"`
++		} `json:"cases"`
++	}
++	re.NoError(json.Unmarshal(data, &doc))
++	re.NotEmpty(doc.Cases)
++	for _, c := range doc.Cases {
++		survivors := make([]*core.StoreInfo, 0, len(c.Survivors))
++		for _, id := range c.Survivors {
++			survivors = append(survivors, storeFor(tbl, id))
++		}
++		scores := map[uint64]float64{}
++		cands := make([]*core.StoreInfo, 0, len(c.RegionScores))
++		for k, v := range c.RegionScores {
++			id, err := strconv.ParseUint(k, 10, 64)
++			re.NoError(err)
++			scores[id] = v
++			cands = append(cands, storeFor(tbl, id))
++		}
++		ranked, _, reason := tbl.Rank(survivors, c.Old, cands, func(s *core.StoreInfo) float64 { return scores[s.GetID()] })
++		re.Equal(c.Reason, reason)
++		re.Len(ranked, len(c.Expected))
++		for i, e := range c.Expected {
++			re.Equal(e.StoreID, ranked[i].Store.GetID(), "case old=%d position %d", c.Old, i)
++			re.InDelta(e.Score, ranked[i].Score, 1e-12*math.Abs(e.Score))
++			re.Equal(e.Tie, ranked[i].Tie)
++		}
++	}
++}
++
++func TestLabelChangeAndUnknownStoresAreNotScored(t *testing.T) {
++	re := require.New(t)
++	tbl := loadFixture(t)
++	survivors := []*core.StoreInfo{storeFor(tbl, 1), storeFor(tbl, 5)}
++	moved := core.NewStoreInfo(&metapb.Store{Id: 2, Labels: []*metapb.StoreLabel{{Key: "region", Value: "elsewhere"}}})
++	ranked, _, reason := tbl.Rank(survivors, 9, []*core.StoreInfo{moved, storeFor(tbl, 99)},
++		func(*core.StoreInfo) float64 { return 0 })
++	re.Nil(ranked)
++	re.Equal("no_scored_candidate", reason)
++	ranked, _, reason = tbl.Rank([]*core.StoreInfo{moved, storeFor(tbl, 5)}, 9, []*core.StoreInfo{storeFor(tbl, 3)},
++		func(*core.StoreInfo) float64 { return 0 })
++	re.Nil(ranked)
++	re.Equal("store_labels_changed", reason)
++}
++
++func TestMajorityRule(t *testing.T) {
++	re := require.New(t)
++	re.True(MajorityOK([]*core.StoreInfo{labelled(1, "a"), labelled(2, "b"), labelled(3, "c")}))
++	re.False(MajorityOK([]*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "c")}))
++	five := []*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "b"), labelled(4, "b"), labelled(5, "c")}
++	re.True(MajorityOK(five))
++	five[4] = labelled(5, "a")
++	re.False(MajorityOK(five))
++	re.True(MajorityOK([]*core.StoreInfo{labelled(1, "a")}))
++}
++
++func TestParseRejectsBadTables(t *testing.T) {
++	re := require.New(t)
++	data, err := os.ReadFile(filepath.Join("testdata", "gradient_table.json"))
++	re.NoError(err)
++	var doc map[string]any
++	re.NoError(json.Unmarshal(data, &doc))
++	doc["version"] = 1
++	bad, _ := json.Marshal(doc)
++	_, err = Parse(bad)
++	re.Error(err)
++	_, err = Parse([]byte("{broken"))
++	re.Error(err)
++}
++
++func TestManagerReloadsKeepsLastGoodAndTracksPending(t *testing.T) {
++	re := require.New(t)
++	now := time.Unix(1000, 0)
++	m := NewManager(func() time.Time { return now })
++	re.Nil(m.Table(""))
++	dir := t.TempDir()
++	path := filepath.Join(dir, "t.json")
++	re.Nil(m.Table(path)) // no file yet
++	data, err := os.ReadFile(filepath.Join("testdata", "gradient_table.json"))
++	re.NoError(err)
++	re.NoError(os.WriteFile(path, data, 0o644))
++	now = now.Add(2 * time.Second)
++	tbl := m.Table(path)
++	re.NotNil(tbl)
++	re.Equal("fixture-v1", tbl.ModelID)
++
++	m.NotePending([]uint64{9, 5, 1}) // already covered
++	m.NotePending([]uint64{4, 3, 2})
++	pending, model := m.Pending()
++	re.Equal([][]uint64{{2, 3, 4}}, pending)
++	re.Equal("fixture-v1", model)
++
++	re.NoError(os.WriteFile(path, []byte("{broken"), 0o644))
++	future := now.Add(5 * time.Second)
++	re.NoError(os.Chtimes(path, future, future))
++	now = now.Add(2 * time.Second)
++	re.Same(tbl, m.Table(path)) // keeps the last good table
++}
++
++func TestCapSpreadsAWaveAndIgnoresRepeats(t *testing.T) {
++	re := require.New(t)
++	tbl := loadFixture(t)
++	tbl.CapFraction, tbl.CapMin = 0.25, 2
++	now := time.Unix(0, 0)
++	m := NewManager(func() time.Time { return now })
++	for region := uint64(1); region <= 2; region++ {
++		re.True(m.CapAllows(tbl, region, 7, 8))
++		m.CapRecord(region, 7)
++	}
++	re.False(m.CapAllows(tbl, 3, 7, 8))
++	re.True(m.CapAllows(tbl, 1, 7, 8)) // re-asking for region 1 does not count twice
++	now = now.Add(tbl.CapWindow + time.Second)
++	re.True(m.CapAllows(tbl, 3, 7, 8)) // a new wave
++
++	// With two allowed candidates the cap is an even split, not 25% each: every Region still gets a pick.
++	m2 := NewManager(func() time.Time { return now })
++	for region := uint64(1); region <= 8; region++ {
++		store := uint64(7)
++		if !m2.CapAllows(tbl, region, store, 2) {
++			store = 8
++		}
++		re.True(m2.CapAllows(tbl, region, store, 2))
++		m2.CapRecord(region, store)
++	}
++}
++
++func TestBalanceCooldownBlocksImmediateReturn(t *testing.T) {
++	re := require.New(t)
++	now := time.Unix(0, 0)
++	m := NewManager(func() time.Time { return now })
++	m.RecordLeft(7, 3)
++	re.True(m.RecentlyLeft(7, 3))
++	re.False(m.RecentlyLeft(7, 4))
++	re.False(m.RecentlyLeft(8, 3))
++	now = now.Add(BalanceCooldown + time.Second)
++	re.False(m.RecentlyLeft(7, 3))
++}
+diff --git a/pkg/schedule/powder/rank.go b/pkg/schedule/powder/rank.go
+new file mode 100644
+index 0000000..fe40d17
+--- /dev/null
++++ b/pkg/schedule/powder/rank.go
+@@ -0,0 +1,147 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package powder
++
++import (
++	"math"
++	"sort"
++
++	"github.com/tikv/pd/pkg/core"
++)
++
++// MajorityOK reports whether no AWS region (the "region" label) holds a majority of these voters, so that losing any
++// one region leaves a quorum: at most (n-1)/2 per region. Groups smaller than three are always allowed.
++func MajorityOK(stores []*core.StoreInfo) bool {
++	n := len(stores)
++	if n < 3 {
++		return true
++	}
++	counts := map[string]int{}
++	for _, s := range stores {
++		r := s.GetLabelValue("region")
++		counts[r]++
++		if counts[r] > (n-1)/2 {
++			return false
++		}
++	}
++	return true
++}
++
++// WithCandidate returns survivors plus the candidate.
++func WithCandidate(survivors []*core.StoreInfo, c *core.StoreInfo) []*core.StoreInfo {
++	out := make([]*core.StoreInfo, 0, len(survivors)+1)
++	return append(append(out, survivors...), c)
++}
++
++// Ranked is a candidate with its predicted unavailability.
++type Ranked struct {
++	Store *core.StoreInfo
++	Score float64
++	Tie   bool // within the tie threshold of the best candidate (and not alone there)
++}
++
++// Rank orders candidates best-first: those within TieRel of the best score by cost, then regionScore (lower first),
++// then store ID; the rest by score, cost, regionScore, store ID. Candidates the table does not know (or whose labels
++// changed) are dropped. It returns nil and a reason when the table cannot rank: no entry for the survivors, a
++// survivor whose labels changed, or no scorable candidate.
++func (t *Table) Rank(survivors []*core.StoreInfo, old uint64, candidates []*core.StoreInfo,
++	regionScore func(*core.StoreInfo) float64) ([]Ranked, *Slot, string) {
++	ids := make([]uint64, 0, len(survivors))
++	for _, s := range survivors {
++		if !t.Matches(s.GetID(), s.GetLabelValue) {
++			return nil, nil, "store_labels_changed"
++		}
++		ids = append(ids, s.GetID())
++	}
++	regions := make([]string, 0, len(candidates))
++	for _, c := range candidates {
++		if t.Matches(c.GetID(), c.GetLabelValue) {
++			regions = append(regions, t.Stores[c.GetID()].Labels["region"])
++		}
++	}
++	entry := t.Lookup(ids, old, regions)
++	if entry == nil {
++		return nil, nil, "no_gradient_entry"
++	}
++	out := make([]Ranked, 0, len(candidates))
++	for _, c := range candidates {
++		if !t.Matches(c.GetID(), c.GetLabelValue) {
++			continue
++		}
++		out = append(out, Ranked{Store: c, Score: entry.Score(t.Stores[c.GetID()].Rates)})
++	}
++	if len(out) == 0 {
++		return nil, entry, "no_scored_candidate"
++	}
++	best := math.Inf(1)
++	for _, r := range out {
++		best = math.Min(best, r.Score)
++	}
++	ties := 0
++	for i := range out {
++		if out[i].Score <= best*(1+t.TieRel) {
++			out[i].Tie = true
++			ties++
++		}
++	}
++	if ties == 1 {
++		for i := range out {
++			out[i].Tie = false
++		}
++	}
++	cost := func(r Ranked) float64 { return t.Stores[r.Store.GetID()].Cost }
++	inTie := func(r Ranked) bool { return r.Score <= best*(1+t.TieRel) }
++	sort.SliceStable(out, func(i, j int) bool {
++		a, b := out[i], out[j]
++		if inTie(a) != inTie(b) {
++			return inTie(a)
++		}
++		if !inTie(a) && a.Score != b.Score {
++			return a.Score < b.Score
++		}
++		if cost(a) != cost(b) {
++			return cost(a) < cost(b)
++		}
++		if ra, rb := regionScore(a.Store), regionScore(b.Store); ra != rb {
++			return ra < rb
++		}
++		return a.Store.GetID() < b.Store.GetID()
++	})
++	return out, entry, ""
++}
++
++// Change is the predicted relative change in a Region's unavailability when the peer on "from" moves to "to",
++// for comparing moves of different Regions (hot-region). ok is false if the table cannot score the move.
++func (t *Table) Change(survivors []*core.StoreInfo, from, to *core.StoreInfo) (delta float64, ok bool) {
++	ids := make([]uint64, 0, len(survivors))
++	for _, s := range survivors {
++		if !t.Matches(s.GetID(), s.GetLabelValue) {
++			return 0, false
++		}
++		ids = append(ids, s.GetID())
++	}
++	if !t.Matches(from.GetID(), from.GetLabelValue) || !t.Matches(to.GetID(), to.GetLabelValue) {
++		return 0, false
++	}
++	entry := t.Lookup(ids, from.GetID(), nil)
++	if entry == nil {
++		return 0, false
++	}
++	cur := entry.Score(t.Stores[from.GetID()].Rates)
++	if cur <= 0 {
++		return 0, false
++	}
++	return (entry.Score(t.Stores[to.GetID()].Rates) - cur) / cur, true
++}
+diff --git a/pkg/schedule/powder/table.go b/pkg/schedule/powder/table.go
+new file mode 100644
+index 0000000..b27defc
+--- /dev/null
++++ b/pkg/schedule/powder/table.go
+@@ -0,0 +1,270 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++// Package powder ranks PD's placement candidates by a precomputed first-order model of each Region's steady-state
++// unavailability (the "gradient table", version 2, written by Powder's powder/deploy/pd_gradients.py).
++//
++// For a Region placement P and a peer slot s the table stores U_ref, the reference machine's rates theta_ref and
++// the gradient g of the unavailability of P - {s} + {c} with respect to c's rates. A candidate store c with rates
++// theta_c scores U_ref + g . (theta_c - theta_ref); lower is better. Scores rank candidates; they are not
++// availability estimates.
++package powder
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"sort"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// Params are the rates a score depends on, in table order.
++var Params = [3]string{"failure_rate", "recovery_rate", "data_loss_rate"}
++
++// LabelKeys are the store labels a table entry is bound to.
++var LabelKeys = [4]string{"machine_class", "region", "zone", "host"}
++
++// Rates of one machine, in Params order (events per second).
++type Rates [3]float64
++
++// Store is one PD store as the table knows it.
++type Store struct {
++	Labels map[string]string
++	Rates  Rates
++	Cost   float64
++}
++
++// Slot is the first-order model for replacing one peer of one placement.
++type Slot struct {
++	Placement []uint64
++	SlotStore uint64
++	RefStore  uint64 // 0 when the reference is the slot's own machine
++	Level     string
++	URef      float64
++	RefRates  Rates
++	Grad      Rates
++}
++
++// Score is the predicted unavailability of the placement with a machine of rates r in the slot.
++func (s *Slot) Score(r Rates) float64 {
++	u := s.URef
++	for i := range r {
++		u += s.Grad[i] * (r[i] - s.RefRates[i])
++	}
++	return u
++}
++
++// Table is a loaded gradient table.
++type Table struct {
++	ModelID     string
++	TieRel      float64
++	CapFraction float64
++	CapMin      int
++	CapWindow   time.Duration
++	Stores      map[uint64]*Store
++
++	bySurvivors map[string][]*Slot
++	placements  map[string]struct{}
++}
++
++type tableDoc struct {
++	Version int     `json:"version"`
++	ModelID string  `json:"model_id"`
++	TieRel  float64 `json:"tie_rel"`
++	Cap     struct {
++		Fraction float64 `json:"fraction"`
++		MinCap   int     `json:"min_cap"`
++		WindowS  float64 `json:"window_s"`
++	} `json:"cap"`
++	Stores []struct {
++		StoreID     uint64             `json:"store_id"`
++		Labels      map[string]string  `json:"labels"`
++		CostPerHour float64            `json:"cost_per_hour"`
++		Rates       map[string]float64 `json:"rates"`
++	} `json:"stores"`
++	Placements []struct {
++		StoreIDs []uint64 `json:"store_ids"`
++		Level    string   `json:"level"`
++		Slots    []struct {
++			StoreID          uint64             `json:"store_id"`
++			ReferenceStoreID *uint64            `json:"reference_store_id"`
++			URef             float64            `json:"u_ref"`
++			RefRates         map[string]float64 `json:"ref_rates"`
++			Gradient         map[string]float64 `json:"gradient"`
++		} `json:"slots"`
++	} `json:"placements"`
++}
++
++func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
++
++func rates(m map[string]float64, what string, nonnegative bool) (Rates, error) {
++	var r Rates
++	if len(m) != len(Params) {
++		return r, fmt.Errorf("%s needs exactly %v", what, Params)
++	}
++	for i, p := range Params {
++		v, ok := m[p]
++		if !ok || !finite(v) || (nonnegative && v < 0) {
++			return r, fmt.Errorf("%s.%s missing or invalid", what, p)
++		}
++		r[i] = v
++	}
++	return r, nil
++}
++
++// Key is the canonical key of a set of store IDs.
++func Key(ids []uint64) string {
++	s := append([]uint64(nil), ids...)
++	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	parts := make([]string, len(s))
++	for i, id := range s {
++		parts[i] = strconv.FormatUint(id, 10)
++	}
++	return strings.Join(parts, ",")
++}
++
++// Parse validates a version-2 table.
++func Parse(data []byte) (*Table, error) {
++	var doc tableDoc
++	if err := json.Unmarshal(data, &doc); err != nil {
++		return nil, err
++	}
++	if doc.Version != 2 || doc.ModelID == "" {
++		return nil, fmt.Errorf("gradient table must have version 2 and a model_id")
++	}
++	if !finite(doc.TieRel) || doc.TieRel < 0 || doc.TieRel >= 1 {
++		return nil, fmt.Errorf("tie_rel must be in [0, 1)")
++	}
++	t := &Table{ModelID: doc.ModelID, TieRel: doc.TieRel, CapFraction: doc.Cap.Fraction, CapMin: doc.Cap.MinCap,
++		CapWindow: time.Duration(doc.Cap.WindowS * float64(time.Second)), Stores: map[uint64]*Store{},
++		bySurvivors: map[string][]*Slot{}, placements: map[string]struct{}{}}
++	if t.CapFraction <= 0 || t.CapFraction > 1 || t.CapMin < 1 || t.CapWindow <= 0 {
++		return nil, fmt.Errorf("cap needs 0 < fraction <= 1, min_cap >= 1 and window_s > 0")
++	}
++	for _, s := range doc.Stores {
++		if s.StoreID == 0 || t.Stores[s.StoreID] != nil {
++			return nil, fmt.Errorf("invalid or duplicate store %d", s.StoreID)
++		}
++		for _, k := range LabelKeys {
++			if s.Labels[k] == "" {
++				return nil, fmt.Errorf("store %d lacks label %s", s.StoreID, k)
++			}
++		}
++		r, err := rates(s.Rates, "rates", true)
++		if err != nil {
++			return nil, err
++		}
++		if !finite(s.CostPerHour) || s.CostPerHour < 0 {
++			return nil, fmt.Errorf("store %d cost_per_hour invalid", s.StoreID)
++		}
++		t.Stores[s.StoreID] = &Store{Labels: s.Labels, Rates: r, Cost: s.CostPerHour}
++	}
++	for _, p := range doc.Placements {
++		if len(p.StoreIDs) == 0 {
++			return nil, fmt.Errorf("placement needs store_ids")
++		}
++		key := Key(p.StoreIDs)
++		members := map[uint64]bool{}
++		for _, id := range p.StoreIDs {
++			if t.Stores[id] == nil || members[id] {
++				return nil, fmt.Errorf("placement %s references an unknown or duplicate store", key)
++			}
++			members[id] = true
++		}
++		t.placements[key] = struct{}{}
++		for _, sl := range p.Slots {
++			if !members[sl.StoreID] || !finite(sl.URef) || sl.URef < 0 {
++				return nil, fmt.Errorf("placement %s has an invalid slot %d", key, sl.StoreID)
++			}
++			ref, err := rates(sl.RefRates, "ref_rates", true)
++			if err != nil {
++				return nil, err
++			}
++			grad, err := rates(sl.Gradient, "gradient", false)
++			if err != nil {
++				return nil, err
++			}
++			slot := &Slot{Placement: append([]uint64(nil), p.StoreIDs...), SlotStore: sl.StoreID, Level: p.Level,
++				URef: sl.URef, RefRates: ref, Grad: grad}
++			if sl.ReferenceStoreID != nil {
++				slot.RefStore = *sl.ReferenceStoreID
++			}
++			survivors := make([]uint64, 0, len(p.StoreIDs)-1)
++			for _, id := range p.StoreIDs {
++				if id != sl.StoreID {
++					survivors = append(survivors, id)
++				}
++			}
++			sk := Key(survivors)
++			t.bySurvivors[sk] = append(t.bySurvivors[sk], slot)
++		}
++	}
++	return t, nil
++}
++
++// Has reports whether the table has entries for this exact placement.
++func (t *Table) Has(placement []uint64) bool {
++	_, ok := t.placements[Key(placement)]
++	return ok
++}
++
++// Lookup returns the entry for replacing "old" (0 for a missing peer) given the surviving peers. With several
++// entries for the same survivors, the one for "old" wins, then the one whose reference is in the region most
++// candidates are in (as the Python oracle does).
++func (t *Table) Lookup(survivors []uint64, old uint64, candidateRegions []string) *Slot {
++	entries := t.bySurvivors[Key(survivors)]
++	if len(entries) == 0 {
++		return nil
++	}
++	for _, e := range entries {
++		if old != 0 && e.SlotStore == old {
++			return e
++		}
++	}
++	best, bestVotes := entries[0], -1
++	for _, e := range entries {
++		ref := e.RefStore
++		if ref == 0 {
++			ref = e.SlotStore
++		}
++		votes := 0
++		if st := t.Stores[ref]; st != nil {
++			for _, r := range candidateRegions {
++				if r == st.Labels["region"] {
++					votes++
++				}
++			}
++		}
++		if votes > bestVotes || (votes == bestVotes && e.SlotStore < best.SlotStore) {
++			best, bestVotes = e, votes
++		}
++	}
++	return best
++}
++
++// Matches reports whether a PD store's labels are the ones the table was built for.
++func (t *Table) Matches(storeID uint64, label func(string) string) bool {
++	st := t.Stores[storeID]
++	if st == nil {
++		return false
++	}
++	for _, k := range LabelKeys {
++		if label(k) != st.Labels[k] {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/pkg/schedule/powder/testdata/expected_rankings.json b/pkg/schedule/powder/testdata/expected_rankings.json
+new file mode 100644
+index 0000000..31a4ee0
+--- /dev/null
++++ b/pkg/schedule/powder/testdata/expected_rankings.json
+@@ -0,0 +1,1022 @@
++{
++ "cases": [
++  {
++   "survivors": [
++    5,
++    9
++   ],
++   "old": 1,
++   "region_scores": {
++    "2": 40.0,
++    "3": 10.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "13": 10.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 13,
++     "score": 1.0769733886331803e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.1366785426092974e-06,
++     "tie": false
++    },
++    {
++     "store_id": 2,
++     "score": 1.1366785426092974e-06,
++     "tie": false
++    },
++    {
++     "store_id": 6,
++     "score": 1.1526704906545317e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.1686624386997661e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.1694048456548573e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.2292680985404525e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.2361504621304327e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.2681343582209014e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.2841263062661357e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.3438314602422526e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.359823408287487e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.3758153563327216e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.3918073043779558e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    9
++   ],
++   "old": 5,
++   "region_scores": {
++    "2": 40.0,
++    "3": 10.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "13": 10.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 13,
++     "score": 1.039822674230709e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.0955752994207454e-06,
++     "tie": false
++    },
++    {
++     "store_id": 2,
++     "score": 1.0955752994207454e-06,
++     "tie": false
++    },
++    {
++     "store_id": 6,
++     "score": 1.110477394576021e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.1253794897312966e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.1260574498217977e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.1817315582510777e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.1881656656929638e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.2179698560035151e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.2328719511587906e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.288624576348827e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.3035266715041027e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.3184287666593782e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.3333308618146539e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    5
++   ],
++   "old": 9,
++   "region_scores": {
++    "2": 40.0,
++    "3": 10.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "13": 10.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 13,
++     "score": 1.010285570575949e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.0629324526028077e-06,
++     "tie": false
++    },
++    {
++     "store_id": 2,
++     "score": 1.0629324526028077e-06,
++     "tie": false
++    },
++    {
++     "store_id": 6,
++     "score": 1.076989296292891e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.0910461399829743e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.091678895651896e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.1441419634662013e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.1502212518078601e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.178334939188027e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.19239178287811e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.2450386649049687e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.2590955085950522e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.2731523522851353e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.2872091959752186e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    6,
++    13
++   ],
++   "old": 2,
++   "region_scores": {
++    "1": 20.0,
++    "3": 10.0,
++    "4": 30.0,
++    "5": 0.0,
++    "7": 40.0,
++    "8": 10.0,
++    "9": 30.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 1,
++     "score": 1.2747236884493338e-06,
++     "tie": false
++    },
++    {
++     "store_id": 5,
++     "score": 1.2925634148828755e-06,
++     "tie": false
++    },
++    {
++     "store_id": 9,
++     "score": 1.3104031413164173e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.3960490371263474e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.4317284899934306e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.4321605403128493e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.497936294028314e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.5062080817659567e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.5418875346330401e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.5597272610665816e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.62753343044297e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.6453731568765118e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.6632128833100535e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.6810526097435952e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    2,
++    13
++   ],
++   "old": 6,
++   "region_scores": {
++    "1": 20.0,
++    "3": 10.0,
++    "4": 30.0,
++    "5": 0.0,
++    "7": 40.0,
++    "8": 10.0,
++    "9": 30.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 1,
++     "score": 1.253487353850813e-06,
++     "tie": false
++    },
++    {
++     "store_id": 5,
++     "score": 1.2706775280381573e-06,
++     "tie": false
++    },
++    {
++     "store_id": 9,
++     "score": 1.2878677022255017e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.3704153324442412e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.40479568081893e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.4052087011786098e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.4685710413724583e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.4765465979266105e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.5109269463012993e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.5281171204886437e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.5934745765200386e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.610664750707383e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.6278549248947273e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.6450450990820717e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    2,
++    6
++   ],
++   "old": 13,
++   "region_scores": {
++    "1": 20.0,
++    "3": 10.0,
++    "4": 30.0,
++    "5": 0.0,
++    "7": 40.0,
++    "8": 10.0,
++    "9": 30.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 1,
++     "score": 1.3840562344098757e-06,
++     "tie": false
++    },
++    {
++     "store_id": 5,
++     "score": 1.4053972980289847e-06,
++     "tie": false
++    },
++    {
++     "store_id": 9,
++     "score": 1.4267383616480935e-06,
++     "tie": false
++    },
++    {
++     "store_id": 17,
++     "score": 1.5290020424594835e-06,
++     "tie": false
++    },
++    {
++     "store_id": 10,
++     "score": 1.5716841696977012e-06,
++     "tie": false
++    },
++    {
++     "store_id": 14,
++     "score": 1.57223220726268e-06,
++     "tie": false
++    },
++    {
++     "store_id": 7,
++     "score": 1.6510935484312254e-06,
++     "tie": false
++    },
++    {
++     "store_id": 3,
++     "score": 1.6609420238933116e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.7036241511315293e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.7249652147506379e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.8058878319429191e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.8272288955620281e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.8485699591811369e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.8699110228002456e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    5,
++    9,
++    13,
++    3
++   ],
++   "old": 1,
++   "region_scores": {
++    "2": 40.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 17,
++     "score": 1.2377081472849582e-06,
++     "tie": true
++    },
++    {
++     "store_id": 10,
++     "score": 1.2468615791370954e-06,
++     "tie": true
++    },
++    {
++     "store_id": 6,
++     "score": 1.2422848632110268e-06,
++     "tie": true
++    },
++    {
++     "store_id": 14,
++     "score": 1.2472229889467013e-06,
++     "tie": true
++    },
++    {
++     "store_id": 2,
++     "score": 1.2377081472849582e-06,
++     "tie": true
++    },
++    {
++     "store_id": 7,
++     "score": 1.2655416801285385e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.2764413552293013e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.2810180711553699e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.296844044514244e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.3014207604403126e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.3059974763663812e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.3105741922924497e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    9,
++    13,
++    3
++   ],
++   "old": 5,
++   "region_scores": {
++    "2": 40.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 17,
++     "score": 1.2075502765677456e-06,
++     "tie": true
++    },
++    {
++     "store_id": 10,
++     "score": 1.2162417396727244e-06,
++     "tie": true
++    },
++    {
++     "store_id": 6,
++     "score": 1.211896008120235e-06,
++     "tie": true
++    },
++    {
++     "store_id": 14,
++     "score": 1.216584961521309e-06,
++     "tie": true
++    },
++    {
++     "store_id": 2,
++     "score": 1.2075502765677456e-06,
++     "tie": true
++    },
++    {
++     "store_id": 7,
++     "score": 1.2339798417456793e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.2443293378540262e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.2486750694065156e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.2637015649015237e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.268047296454013e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.2723930280065025e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.276738759558992e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    5,
++    13,
++    3
++   ],
++   "old": 9,
++   "region_scores": {
++    "2": 40.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 17,
++     "score": 1.1833425600274542e-06,
++     "tie": true
++    },
++    {
++     "store_id": 10,
++     "score": 1.1916726698773862e-06,
++     "tie": true
++    },
++    {
++     "store_id": 6,
++     "score": 1.1875076149524203e-06,
++     "tie": true
++    },
++    {
++     "store_id": 14,
++     "score": 1.1920016653230988e-06,
++     "tie": true
++    },
++    {
++     "store_id": 2,
++     "score": 1.1833425600274542e-06,
++     "tie": true
++    },
++    {
++     "store_id": 7,
++     "score": 1.2086739383632478e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.218593082507094e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.2227581374320601e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.2371592786063e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.241324333531266e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.2454893884562319e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.249654443381198e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    5,
++    9,
++    3
++   ],
++   "old": 13,
++   "region_scores": {
++    "2": 40.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 17,
++     "score": 1.163482340747585e-06,
++     "tie": true
++    },
++    {
++     "store_id": 10,
++     "score": 1.1715222489362752e-06,
++     "tie": true
++    },
++    {
++     "store_id": 6,
++     "score": 1.16750229484193e-06,
++     "tie": true
++    },
++    {
++     "store_id": 14,
++     "score": 1.1718398195921235e-06,
++     "tie": true
++    },
++    {
++     "store_id": 2,
++     "score": 1.163482340747585e-06,
++     "tie": true
++    },
++    {
++     "store_id": 7,
++     "score": 1.1879317716093716e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.1975053008614619e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.201525254955807e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.2154241733182232e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.2194441274125684e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.2234640815069135e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.2274840356012586e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    1,
++    5,
++    9,
++    13
++   ],
++   "old": 3,
++   "region_scores": {
++    "2": 40.0,
++    "4": 30.0,
++    "6": 20.0,
++    "7": 40.0,
++    "8": 10.0,
++    "10": 0.0,
++    "11": 20.0,
++    "12": 40.0,
++    "14": 30.0,
++    "15": 0.0,
++    "16": 20.0,
++    "17": 40.0
++   },
++   "expected": [
++    {
++     "store_id": 17,
++     "score": 1.068643218673103e-06,
++     "tie": true
++    },
++    {
++     "store_id": 10,
++     "score": 1.0753740654196897e-06,
++     "tie": true
++    },
++    {
++     "store_id": 6,
++     "score": 1.0720086420463963e-06,
++     "tie": true
++    },
++    {
++     "store_id": 14,
++     "score": 1.0756401129188075e-06,
++     "tie": true
++    },
++    {
++     "store_id": 2,
++     "score": 1.068643218673103e-06,
++     "tie": true
++    },
++    {
++     "store_id": 7,
++     "score": 1.0891144308125423e-06,
++     "tie": false
++    },
++    {
++     "store_id": 11,
++     "score": 1.0971289179970986e-06,
++     "tie": false
++    },
++    {
++     "store_id": 15,
++     "score": 1.1004943413703918e-06,
++     "tie": false
++    },
++    {
++     "store_id": 4,
++     "score": 1.112127675026798e-06,
++     "tie": false
++    },
++    {
++     "store_id": 8,
++     "score": 1.1154930984000913e-06,
++     "tie": false
++    },
++    {
++     "store_id": 12,
++     "score": 1.1188585217733847e-06,
++     "tie": false
++    },
++    {
++     "store_id": 16,
++     "score": 1.122223945146678e-06,
++     "tie": false
++    }
++   ],
++   "reason": ""
++  },
++  {
++   "survivors": [
++    3,
++    4
++   ],
++   "old": 0,
++   "region_scores": {
++    "8": 0.0
++   },
++   "expected": [],
++   "reason": "no_gradient_entry"
++  }
++ ]
++}
+diff --git a/pkg/schedule/powder/testdata/gradient_table.json b/pkg/schedule/powder/testdata/gradient_table.json
+new file mode 100644
+index 0000000..df03e26
+--- /dev/null
++++ b/pkg/schedule/powder/testdata/gradient_table.json
+@@ -0,0 +1,466 @@
++{
++ "version": 2,
++ "model_id": "fixture-v1",
++ "tie_rel": 0.01,
++ "cap": {
++  "fraction": 0.25,
++  "min_cap": 4,
++  "window_s": 600.0
++ },
++ "stores": [
++  {
++   "store_id": 1,
++   "labels": {
++    "machine_class": "m00001",
++    "region": "us-east-1",
++    "zone": "us-east-1_az1",
++    "host": "tikv-1"
++   },
++   "cost_per_hour": 0.5,
++   "rates": {
++    "failure_rate": 1.65e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 7.6e-09
++   }
++  },
++  {
++   "store_id": 2,
++   "labels": {
++    "machine_class": "m00002",
++    "region": "us-east-1",
++    "zone": "us-east-1_az2",
++    "host": "tikv-2"
++   },
++   "cost_per_hour": 0.55,
++   "rates": {
++    "failure_rate": 2.6400000000000003e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 1.52e-08
++   }
++  },
++  {
++   "store_id": 3,
++   "labels": {
++    "machine_class": "m00003",
++    "region": "us-east-1",
++    "zone": "us-east-1_az3",
++    "host": "tikv-3"
++   },
++   "cost_per_hour": 0.6,
++   "rates": {
++    "failure_rate": 3.6300000000000006e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 2.28e-08
++   }
++  },
++  {
++   "store_id": 4,
++   "labels": {
++    "machine_class": "m00004",
++    "region": "us-east-1",
++    "zone": "us-east-1_az1",
++    "host": "tikv-4"
++   },
++   "cost_per_hour": 0.65,
++   "rates": {
++    "failure_rate": 4.62e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 3.04e-08
++   }
++  },
++  {
++   "store_id": 5,
++   "labels": {
++    "machine_class": "m00005",
++    "region": "us-east-2",
++    "zone": "us-east-2_az1",
++    "host": "tikv-5"
++   },
++   "cost_per_hour": 0.5,
++   "rates": {
++    "failure_rate": 1.8150000000000003e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 7.6e-09
++   }
++  },
++  {
++   "store_id": 6,
++   "labels": {
++    "machine_class": "m00006",
++    "region": "us-east-2",
++    "zone": "us-east-2_az2",
++    "host": "tikv-6"
++   },
++   "cost_per_hour": 0.55,
++   "rates": {
++    "failure_rate": 2.8050000000000006e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 1.52e-08
++   }
++  },
++  {
++   "store_id": 7,
++   "labels": {
++    "machine_class": "m00007",
++    "region": "us-east-2",
++    "zone": "us-east-2_az3",
++    "host": "tikv-7"
++   },
++   "cost_per_hour": 0.6,
++   "rates": {
++    "failure_rate": 3.795000000000001e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 0.0
++   }
++  },
++  {
++   "store_id": 8,
++   "labels": {
++    "machine_class": "m00008",
++    "region": "us-east-2",
++    "zone": "us-east-2_az1",
++    "host": "tikv-8"
++   },
++   "cost_per_hour": 0.65,
++   "rates": {
++    "failure_rate": 4.785000000000001e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 3.04e-08
++   }
++  },
++  {
++   "store_id": 9,
++   "labels": {
++    "machine_class": "m00009",
++    "region": "us-west-1",
++    "zone": "us-west-1_az1",
++    "host": "tikv-9"
++   },
++   "cost_per_hour": 0.5,
++   "rates": {
++    "failure_rate": 1.98e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 7.6e-09
++   }
++  },
++  {
++   "store_id": 10,
++   "labels": {
++    "machine_class": "m00010",
++    "region": "us-west-1",
++    "zone": "us-west-1_az2",
++    "host": "tikv-10"
++   },
++   "cost_per_hour": 0.55,
++   "rates": {
++    "failure_rate": 2.97e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 1.52e-08
++   }
++  },
++  {
++   "store_id": 11,
++   "labels": {
++    "machine_class": "m00011",
++    "region": "us-west-1",
++    "zone": "us-west-1_az3",
++    "host": "tikv-11"
++   },
++   "cost_per_hour": 0.6,
++   "rates": {
++    "failure_rate": 3.960000000000001e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 2.28e-08
++   }
++  },
++  {
++   "store_id": 12,
++   "labels": {
++    "machine_class": "m00012",
++    "region": "us-west-1",
++    "zone": "us-west-1_az1",
++    "host": "tikv-12"
++   },
++   "cost_per_hour": 0.65,
++   "rates": {
++    "failure_rate": 4.95e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 3.04e-08
++   }
++  },
++  {
++   "store_id": 13,
++   "labels": {
++    "machine_class": "m00013",
++    "region": "us-west-2",
++    "zone": "us-west-2_az1",
++    "host": "tikv-13"
++   },
++   "cost_per_hour": 0.5,
++   "rates": {
++    "failure_rate": 2.1450000000000002e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 7.6e-09
++   }
++  },
++  {
++   "store_id": 14,
++   "labels": {
++    "machine_class": "m00014",
++    "region": "us-west-2",
++    "zone": "us-west-2_az2",
++    "host": "tikv-14"
++   },
++   "cost_per_hour": 0.55,
++   "rates": {
++    "failure_rate": 3.1350000000000005e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 0.0
++   }
++  },
++  {
++   "store_id": 15,
++   "labels": {
++    "machine_class": "m00015",
++    "region": "us-west-2",
++    "zone": "us-west-2_az3",
++    "host": "tikv-15"
++   },
++   "cost_per_hour": 0.6,
++   "rates": {
++    "failure_rate": 4.125e-07,
++    "recovery_rate": 0.00074,
++    "data_loss_rate": 2.28e-08
++   }
++  },
++  {
++   "store_id": 16,
++   "labels": {
++    "machine_class": "m00016",
++    "region": "us-west-2",
++    "zone": "us-west-2_az1",
++    "host": "tikv-16"
++   },
++   "cost_per_hour": 0.65,
++   "rates": {
++    "failure_rate": 5.115e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 3.04e-08
++   }
++  },
++  {
++   "store_id": 17,
++   "labels": {
++    "machine_class": "m00017",
++    "region": "us-east-1",
++    "zone": "us-east-1_az2",
++    "host": "tikv-17"
++   },
++   "cost_per_hour": 0.3,
++   "rates": {
++    "failure_rate": 2.6400000000000003e-07,
++    "recovery_rate": 0.0004933333333333334,
++    "data_loss_rate": 1.52e-08
++   }
++  }
++ ],
++ "placements": [
++  {
++   "store_ids": [
++    1,
++    3,
++    5,
++    9,
++    13
++   ],
++   "level": "COLLAPSED_PIPELINE",
++   "slots": [
++    {
++     "store_id": 1,
++     "reference_store_id": 4,
++     "u_ref": 1.296844044514244e-06,
++     "ref_rates": {
++      "failure_rate": 4.62e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 3.04e-08
++     },
++     "gradient": {
++      "failure_rate": 0.2773767227920353,
++      "recovery_rate": 4.794923336312316e-08,
++      "data_loss_rate": 0.2773227708199177
++     }
++    },
++    {
++     "store_id": 3,
++     "reference_store_id": 4,
++     "u_ref": 1.112127675026798e-06,
++     "ref_rates": {
++      "failure_rate": 4.62e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 3.04e-08
++     },
++     "gradient": {
++      "failure_rate": 0.20396505292686692,
++      "recovery_rate": 5.118000227598584e-08,
++      "data_loss_rate": 0.20390630751153696
++     }
++    },
++    {
++     "store_id": 5,
++     "reference_store_id": 4,
++     "u_ref": 1.2637015649015237e-06,
++     "ref_rates": {
++      "failure_rate": 4.62e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 3.04e-08
++     },
++     "gradient": {
++      "failure_rate": 0.2633776698478447,
++      "recovery_rate": 4.84622205913839e-08,
++      "data_loss_rate": 0.26332300683584636
++     }
++    },
++    {
++     "store_id": 9,
++     "reference_store_id": 4,
++     "u_ref": 1.2371592786063e-06,
++     "ref_rates": {
++      "failure_rate": 4.62e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 3.04e-08
++     },
++     "gradient": {
++      "failure_rate": 0.2524275712100614,
++      "recovery_rate": 4.8864893047184947e-08,
++      "data_loss_rate": 0.2523723341614156
++     }
++    },
++    {
++     "store_id": 13,
++     "reference_store_id": 4,
++     "u_ref": 1.2154241733182232e-06,
++     "ref_rates": {
++      "failure_rate": 4.62e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 3.04e-08
++     },
++     "gradient": {
++      "failure_rate": 0.24363358147546138,
++      "recovery_rate": 4.9198540003629e-08,
++      "data_loss_rate": 0.24357785779584654
++     }
++    }
++   ]
++  },
++  {
++   "store_ids": [
++    1,
++    5,
++    9
++   ],
++   "level": "NO_ORPHANS",
++   "slots": [
++    {
++     "store_id": 1,
++     "reference_store_id": 14,
++     "u_ref": 1.1694048456558607e-06,
++     "ref_rates": {
++      "failure_rate": 3.1350000000000005e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 0.9692089724384467,
++      "recovery_rate": -1.6640024170307374e-05,
++      "data_loss_rate": 1.0032592822462525
++     }
++    },
++    {
++     "store_id": 5,
++     "reference_store_id": 14,
++     "u_ref": 1.1260574498227335e-06,
++     "ref_rates": {
++      "failure_rate": 3.1350000000000005e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 0.9031572821379155,
++      "recovery_rate": -1.594975212900969e-05,
++      "data_loss_rate": 0.9357983595246379
++     }
++    },
++    {
++     "store_id": 9,
++     "reference_store_id": 14,
++     "u_ref": 1.0916788956527793e-06,
++     "ref_rates": {
++      "failure_rate": 3.1350000000000005e-07,
++      "recovery_rate": 0.0004933333333333334,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 0.8519299206111093,
++      "recovery_rate": -1.526070383524894e-05,
++      "data_loss_rate": 0.8831636856027276
++     }
++    }
++   ]
++  },
++  {
++   "store_ids": [
++    2,
++    6,
++    13
++   ],
++   "level": "NO_ORPHANS",
++   "slots": [
++    {
++     "store_id": 2,
++     "reference_store_id": 7,
++     "u_ref": 1.4979362940294592e-06,
++     "ref_rates": {
++      "failure_rate": 3.795000000000001e-07,
++      "recovery_rate": 0.00074,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 1.081195541426767,
++      "recovery_rate": -2.263440007581901e-05,
++      "data_loss_rate": 1.145241849613354
++     }
++    },
++    {
++     "store_id": 6,
++     "reference_store_id": 7,
++     "u_ref": 1.468571041373562e-06,
++     "ref_rates": {
++      "failure_rate": 3.795000000000001e-07,
++      "recovery_rate": 0.00074,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 1.0418287386269343,
++      "recovery_rate": -2.1885229279173356e-05,
++      "data_loss_rate": 1.103760120241084
++     }
++    },
++    {
++     "store_id": 13,
++     "reference_store_id": 7,
++     "u_ref": 1.6510935484325933e-06,
++     "ref_rates": {
++      "failure_rate": 3.795000000000001e-07,
++      "recovery_rate": 0.00074,
++      "data_loss_rate": 1e-18
++     },
++     "gradient": {
++      "failure_rate": 1.2933977950975033,
++      "recovery_rate": -2.6363162059012892e-05,
++      "data_loss_rate": 1.3679622404032916
++     }
++    }
++   ]
++  }
++ ]
++}
+diff --git a/pkg/schedule/schedulers/balance_region.go b/pkg/schedule/schedulers/balance_region.go
+index 20139aa..2bfdcb0 100644
+--- a/pkg/schedule/schedulers/balance_region.go
++++ b/pkg/schedule/schedulers/balance_region.go
+@@ -224,6 +224,9 @@ func (s *balanceRegionScheduler) transferPeer(solver *solver, collector *plan.Co
+ 			solver.Region, solver.Source, solver.fit),
+ 	}
+ 	candidates := filter.NewCandidates(s.R, dstStores).FilterTarget(conf, collector, s.filterCounter, filters...)
++	if op, handled := s.powderTransferPeer(solver, candidates.Stores); handled {
++		return op
++	}
+ 	if len(candidates.Stores) != 0 {
+ 		solver.Step++
+ 	}
+diff --git a/pkg/schedule/schedulers/hot_region.go b/pkg/schedule/schedulers/hot_region.go
+index dd99daf..c12c4cb 100644
+--- a/pkg/schedule/schedulers/hot_region.go
++++ b/pkg/schedule/schedulers/hot_region.go
+@@ -627,7 +627,7 @@ func (bs *balanceSolver) solve() []*operator.Operator {
+ 			bs.skipCounter(label).Inc()
+ 			return
+ 		}
+-		if bs.rank.isAvailable(bs.cur) && bs.rank.betterThan(bs.best) {
++		if bs.rank.isAvailable(bs.cur) && bs.betterThan(bs.best) {
+ 			if !bs.isReadyToBuild() {
+ 				return
+ 			}
+@@ -1005,6 +1005,10 @@ func (bs *balanceSolver) filterDstStores() map[uint64]*statistics.StoreLoadDetai
+ 			filter.NewSpecialUseFilter(bs.sche.GetName(), filter.SpecialUseHotRegion),
+ 			filter.NewPlacementSafeguard(bs.sche.GetName(), bs.GetSchedulerConfig(), bs.GetBasicCluster(), bs.GetRuleManager(), bs.cur.region, srcStore, nil),
+ 		}
++		if bs.powderTable() != nil {
++			filters = append(filters, filter.NewPowderMajorityFilter(bs.sche.GetName(),
++				powderSurvivors(bs.GetBasicCluster().GetRegionStores(bs.cur.region), srcStore.GetID())))
++		}
+ 		for _, detail := range bs.stLoadDetail {
+ 			candidates = append(candidates, detail)
+ 		}
+diff --git a/pkg/schedule/schedulers/powder.go b/pkg/schedule/schedulers/powder.go
+new file mode 100644
+index 0000000..51dc1c7
+--- /dev/null
++++ b/pkg/schedule/schedulers/powder.go
+@@ -0,0 +1,162 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package schedulers
++
++import (
++	"math"
++	"strconv"
++
++	"github.com/pingcap/kvproto/pkg/metapb"
++	"github.com/pingcap/log"
++	"go.uber.org/zap"
++
++	"github.com/tikv/pd/pkg/core"
++	"github.com/tikv/pd/pkg/schedule/operator"
++	"github.com/tikv/pd/pkg/schedule/powder"
++)
++
++func powderSurvivors(stores []*core.StoreInfo, leaving uint64) []*core.StoreInfo {
++	out := make([]*core.StoreInfo, 0, len(stores))
++	for _, s := range stores {
++		if s.GetID() != leaving {
++			out = append(out, s)
++		}
++	}
++	return out
++}
++
++func powderIDs(stores []*core.StoreInfo) []uint64 {
++	out := make([]uint64, 0, len(stores))
++	for _, s := range stores {
++		out = append(out, s.GetID())
++	}
++	return out
++}
++
++// powderTransferPeer is balance-region's target choice in Powder mode: among the targets PD itself would accept
++// (hard filters, shouldBalance) that also satisfy the majority rule and whose region score is within PD's
++// tolerance of the lowest-score acceptable target (PD's own pick), the one with the lowest predicted
++// unavailability; ties keep PD's lowest-region-score order. Restricting to that band matters: choosing among *all*
++// acceptable targets sent Regions to fuller stores, which then became sources, and balance oscillated (measured
++// locally: 931 balance operators and 87 back-and-forth moves vs 21 and 0 for stock PD under the same load).
++// handled is false when Powder is off or the table has no entry for this Region, so PD's native loop runs.
++// "candidates" are sorted by region score, highest first.
++func (s *balanceRegionScheduler) powderTransferPeer(solver *solver, candidates []*core.StoreInfo) (*operator.Operator, bool) {
++	conf := solver.GetSchedulerConfig()
++	m := powder.Global()
++	t := m.Table(conf.GetPowderGradientTable())
++	if t == nil {
++		return nil, false
++	}
++	regionStores := solver.GetBasicCluster().GetRegionStores(solver.Region)
++	survivors := powderSurvivors(regionStores, solver.Source.GetID())
++	var passing []*core.StoreInfo
++	targetScore := map[uint64]float64{}
++	for i := range candidates {
++		target := candidates[len(candidates)-i-1]
++		solver.Target = target
++		solver.targetScore = solver.targetStoreScore(s.GetName())
++		if !solver.shouldBalance(s.GetName()) {
++			continue
++		}
++		if !powder.MajorityOK(powder.WithCandidate(survivors, target)) {
++			continue
++		}
++		if m.RecentlyLeft(solver.Region.GetID(), target.GetID()) {
++			continue // no ping-pong: a Powder balance move just took this Region off that store
++		}
++		targetScore[target.GetID()] = solver.targetScore
++		passing = append(passing, target)
++	}
++	if len(passing) == 0 {
++		return nil, true // nothing PD and the majority rule both accept: no move
++	}
++	lowest := math.Inf(1)
++	for _, t := range passing {
++		lowest = math.Min(lowest, targetScore[t.GetID()])
++	}
++	band := float64(solver.getTolerantResource())
++	acceptable := make([]*core.StoreInfo, 0, len(passing))
++	order := map[uint64]float64{} // PD's preference: position from the low-score end
++	for _, t := range passing {
++		if targetScore[t.GetID()] <= lowest+band {
++			order[t.GetID()] = float64(len(acceptable))
++			acceptable = append(acceptable, t)
++		}
++	}
++	ranked, _, reason := t.Rank(survivors, solver.Source.GetID(), acceptable,
++		func(st *core.StoreInfo) float64 { return order[st.GetID()] })
++	if ranked == nil {
++		m.NotePending(powderIDs(regionStores))
++		log.Debug("powder balance fallback", zap.Uint64("region-id", solver.Region.GetID()), zap.String("reason", reason))
++		return nil, false
++	}
++	best := ranked[0]
++	solver.Target = best.Store
++	solver.targetScore = solver.targetStoreScore(s.GetName())
++	oldPeer := solver.Region.GetStorePeer(solver.Source.GetID())
++	newPeer := &metapb.Peer{StoreId: best.Store.GetID(), Role: oldPeer.Role}
++	op, err := operator.CreateMovePeerOperator(s.GetName(), solver, solver.Region, operator.OpRegion, oldPeer.GetStoreId(), newPeer)
++	if err != nil {
++		balanceRegionCreateOpFailCounter.Inc()
++		return nil, true
++	}
++	op.FinishedCounters = append(op.FinishedCounters,
++		balanceDirectionCounter.WithLabelValues(s.GetName(), solver.sourceMetricLabel(), "out"),
++		balanceDirectionCounter.WithLabelValues(s.GetName(), solver.targetMetricLabel(), "in"),
++	)
++	op.SetAdditionalInfo("sourceScore", strconv.FormatFloat(solver.sourceScore, 'f', 2, 64))
++	op.SetAdditionalInfo("targetScore", strconv.FormatFloat(solver.targetScore, 'f', 2, 64))
++	op.SetAdditionalInfo("powderScore", strconv.FormatFloat(best.Score, 'g', 6, 64))
++	m.NotePending(append(powderIDs(survivors), best.Store.GetID()))
++	m.RecordLeft(solver.Region.GetID(), solver.Source.GetID())
++	log.Info("powder balance", zap.Uint64("region-id", solver.Region.GetID()), zap.Uint64("source", solver.Source.GetID()),
++		zap.Uint64s("acceptable", powderIDs(acceptable)), zap.Uint64("chosen", best.Store.GetID()),
++		zap.Float64("score", best.Score), zap.Bool("tie", best.Tie), zap.String("model-id", t.ModelID))
++	return op, true
++}
++
++// powderTable is the gradient table for hot-region peer moves, or nil.
++func (bs *balanceSolver) powderTable() *powder.Table {
++	if bs.opTy != movePeer {
++		return nil
++	}
++	return powder.Global().Table(bs.GetSchedulerConfig().GetPowderGradientTable())
++}
++
++// powderChange is the predicted relative change in unavailability of solution s's Region (source -> destination).
++func (bs *balanceSolver) powderChange(t *powder.Table, s *solution) (float64, bool) {
++	if s == nil || s.region == nil || s.srcStore == nil || s.dstStore == nil {
++		return 0, false
++	}
++	stores := bs.GetBasicCluster().GetRegionStores(s.region)
++	return t.Change(powderSurvivors(stores, s.srcStore.GetID()), s.srcStore.StoreInfo, s.dstStore.StoreInfo)
++}
++
++// betterThan is hot-region's solution comparison. In Powder mode, two peer-move solutions in the same progressive
++// rank tier and with the same revert status are compared by predicted availability first (lower relative change is
++// better, beyond the table's tie threshold); otherwise, and in stock mode, PD's own comparison decides. The rank tier
++// is never traded for availability, so a hotspot is relieved as much as stock PD relieves it.
++func (bs *balanceSolver) betterThan(old *solution) bool {
++	if t := bs.powderTable(); t != nil && old != nil && bs.cur.progressiveRank < splitProgressiveRank &&
++		bs.cur.progressiveRank == old.progressiveRank && (bs.cur.revertRegion == nil) == (old.revertRegion == nil) {
++		if a, ok := bs.powderChange(t, bs.cur); ok {
++			if b, ok := bs.powderChange(t, old); ok && math.Abs(a-b) > t.TieRel {
++				return a < b
++			}
++		}
++	}
++	return bs.rank.betterThan(old)
++}
+diff --git a/pkg/schedule/schedulers/powder_test.go b/pkg/schedule/schedulers/powder_test.go
+new file mode 100644
+index 0000000..d4224ab
+--- /dev/null
++++ b/pkg/schedule/schedulers/powder_test.go
+@@ -0,0 +1,141 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package schedulers
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++
++	"github.com/tikv/pd/pkg/mock/mockcluster"
++	"github.com/tikv/pd/pkg/schedule/operator"
++	"github.com/tikv/pd/pkg/schedule/types"
++	"github.com/tikv/pd/pkg/statistics"
++	"github.com/tikv/pd/pkg/storage"
++	"github.com/tikv/pd/pkg/utils/operatorutil"
++	"github.com/tikv/pd/pkg/versioninfo"
++)
++
++type pStore struct {
++	id      uint64
++	region  string
++	regions int
++	failure float64
++}
++
++func pLabels(s pStore) map[string]string {
++	return map[string]string{"region": s.region, "zone": s.region + "a", "host": fmt.Sprintf("h%d", s.id),
++		"machine_class": fmt.Sprintf("m%d", s.id)}
++}
++
++// pTable writes a gradient table whose entries (one per placement and slot) score U = 1e-6 + (failure - ref failure).
++func pTable(t *testing.T, stores []pStore, placements [][]uint64) string {
++	type rates map[string]float64
++	rate := func(f float64) rates { return rates{"failure_rate": f, "recovery_rate": 7e-4, "data_loss_rate": 1e-8} }
++	byID := map[uint64]pStore{}
++	var st []map[string]any
++	for _, s := range stores {
++		byID[s.id] = s
++		st = append(st, map[string]any{"store_id": s.id, "labels": pLabels(s), "cost_per_hour": 0.5, "rates": rate(s.failure)})
++	}
++	var ps []map[string]any
++	for _, p := range placements {
++		var slots []map[string]any
++		for _, slot := range p {
++			slots = append(slots, map[string]any{"store_id": slot, "reference_store_id": slot, "u_ref": 1e-6,
++				"ref_rates": rate(byID[slot].failure), "gradient": rates{"failure_rate": 1, "recovery_rate": 0, "data_loss_rate": 0}})
++		}
++		ps = append(ps, map[string]any{"store_ids": p, "level": "NO_ORPHANS", "slots": slots})
++	}
++	data, err := json.Marshal(map[string]any{"version": 2, "model_id": "sched-test", "tie_rel": 0.01,
++		"cap": map[string]any{"fraction": 0.25, "min_cap": 4, "window_s": 600}, "stores": st, "placements": ps})
++	require.NoError(t, err)
++	path := filepath.Join(t.TempDir(), "gradients.json")
++	require.NoError(t, os.WriteFile(path, data, 0o644))
++	return path
++}
++
++func pSetTable(tc *mockcluster.Cluster, path string) {
++	sc := tc.GetScheduleConfig().Clone()
++	sc.PowderGradientTable = path
++	tc.SetScheduleConfig(sc)
++}
++
++// Store 1 (region a) is the most loaded. PD accepts moving its peer to 2 or 3 (both region a, lower score); stores
++// in b or c would put two replicas in one region. PD picks the lowest score (2); Powder picks the most available (3).
++func TestPowderBalanceRegionPicksTheMostAvailableAcceptableTarget(t *testing.T) {
++	re := require.New(t)
++	cancel, _, tc, oc := prepareSchedulersTest()
++	defer cancel()
++	tc.SetClusterVersion(versioninfo.MinSupportedVersion(versioninfo.Version4_0))
++	tc.SetEnablePlacementRules(true)
++	stores := []pStore{{1, "a", 16, 2e-7}, {2, "a", 2, 3e-7}, {3, "a", 2, 1e-7}, {4, "b", 10, 2e-7},
++		{5, "c", 10, 2e-7}, {6, "b", 1, 1e-8}, {7, "a", 9, 1e-9}}
++	for _, s := range stores {
++		tc.AddLabelsStore(s.id, s.regions, pLabels(s))
++	}
++	tc.AddLeaderRegion(1, 4, 1, 5)
++	sb, err := CreateScheduler(types.BalanceRegionScheduler, oc, storage.NewStorageWithMemoryBackend(),
++		ConfigSliceDecoder(types.BalanceRegionScheduler, []string{"", ""}))
++	re.NoError(err)
++	ops, _ := sb.Schedule(tc, false)
++	re.NotEmpty(ops)
++	stockTarget := ops[0].Step(0).(operator.AddLearner).ToStore
++	re.Equal(uint64(6), stockTarget) // stock PD ignores the majority rule and picks the lowest score
++
++	pSetTable(tc, pTable(t, stores, [][]uint64{{1, 4, 5}}))
++	ops, _ = sb.Schedule(tc, false)
++	re.NotEmpty(ops)
++	// 2 and 3 are equally loaded (within PD's tolerance of the lowest): availability picks 3. 7 is the most available
++	// store but much fuller: PD's balance test accepts it, the band does not (choosing it is what oscillated).
++	operatorutil.CheckTransferPeer(re, ops[0], operator.OpKind(0), 1, 3)
++	re.NotEmpty(ops[0].GetAdditionalInfo("powderScore"))
++}
++
++type fixedRank struct{ rankV2 }
++
++func (*fixedRank) betterThan(*solution) bool { return false }
++
++// Within one progressive-rank tier the more available move wins; across tiers PD's rank decides.
++func TestPowderHotRegionComparesAvailabilityWithinARankTier(t *testing.T) {
++	re := require.New(t)
++	cancel, _, tc, _ := prepareSchedulersTest()
++	defer cancel()
++	stores := []pStore{{1, "a", 1, 2e-7}, {2, "b", 1, 2e-7}, {3, "c", 1, 2e-7}, {4, "c", 1, 1e-7}, {5, "c", 1, 4e-7}}
++	for _, s := range stores {
++		tc.AddLabelsStore(s.id, s.regions, pLabels(s))
++	}
++	tc.AddLeaderRegion(1, 1, 2, 3)
++	detail := func(id uint64) *statistics.StoreLoadDetail {
++		return &statistics.StoreLoadDetail{StoreSummaryInfo: &statistics.StoreSummaryInfo{StoreInfo: tc.GetStore(id)}}
++	}
++	region := tc.GetRegion(1)
++	toGood := &solution{region: region, srcStore: detail(3), dstStore: detail(4), progressiveRank: 3}
++	toBad := &solution{region: region, srcStore: detail(3), dstStore: detail(5), progressiveRank: 3}
++	bs := &balanceSolver{SchedulerCluster: tc, opTy: movePeer, rank: &fixedRank{}}
++
++	bs.cur = toGood
++	re.False(bs.betterThan(toBad)) // Powder off: PD's comparison (stubbed to false)
++	pSetTable(tc, pTable(t, stores, [][]uint64{{1, 2, 3}}))
++	re.True(bs.betterThan(toBad))
++	bs.cur = toBad
++	re.False(bs.betterThan(toGood))
++	bs.cur = &solution{region: region, srcStore: detail(3), dstStore: detail(4), progressiveRank: 2}
++	re.False(bs.betterThan(toBad)) // a lower tier is never preferred for availability
++}
+diff --git a/server/api/powder.go b/server/api/powder.go
+new file mode 100644
+index 0000000..b1c6c12
+--- /dev/null
++++ b/server/api/powder.go
+@@ -0,0 +1,45 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package api
++
++import (
++	"net/http"
++
++	"github.com/unrolled/render"
++
++	"github.com/tikv/pd/pkg/schedule/powder"
++	"github.com/tikv/pd/server"
++)
++
++type powderHandler struct {
++	svr *server.Server
++	rd  *render.Render
++}
++
++func newPowderHandler(svr *server.Server, rd *render.Render) *powderHandler {
++	return &powderHandler{svr: svr, rd: rd}
++}
++
++// GetPendingPlacements lists the Region placements Powder's gradient table does not cover yet: placements a
++// placement choice looked up without an entry, and placements a Powder choice produced. Powder's table updater polls
++// this and computes entries only for them.
++// The configured table is (re)loaded first, so model_id shows the table this PD serves ("" = none usable).
++func (h *powderHandler) GetPendingPlacements(w http.ResponseWriter, _ *http.Request) {
++	if h.svr != nil {
++		powder.Global().Table(h.svr.GetScheduleConfig().PowderGradientTable)
++	}
++	pending, model := powder.Global().Pending()
++	h.rd.JSON(w, http.StatusOK, map[string]any{"model_id": model, "pending": pending})
++}
+diff --git a/server/api/powder_test.go b/server/api/powder_test.go
+new file mode 100644
+index 0000000..d3ebd40
+--- /dev/null
++++ b/server/api/powder_test.go
+@@ -0,0 +1,42 @@
++// Copyright 2026 Powder contributors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package api
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++	"github.com/unrolled/render"
++
++	"github.com/tikv/pd/pkg/schedule/powder"
++)
++
++func TestPowderPendingPlacements(t *testing.T) {
++	re := require.New(t)
++	powder.Global().NotePending([]uint64{7, 3, 5})
++	rec := httptest.NewRecorder()
++	newPowderHandler(nil, render.New(render.Options{IndentJSON: true})).GetPendingPlacements(rec,
++		httptest.NewRequest(http.MethodGet, "/pd/api/v1/powder/pending-placements", nil))
++	re.Equal(http.StatusOK, rec.Code)
++	var body struct {
++		ModelID string     `json:"model_id"`
++		Pending [][]uint64 `json:"pending"`
++	}
++	re.NoError(json.Unmarshal(rec.Body.Bytes(), &body))
++	re.Contains(body.Pending, []uint64{3, 5, 7})
++}
+diff --git a/server/api/router.go b/server/api/router.go
+index 147d341..e388918 100644
+--- a/server/api/router.go
++++ b/server/api/router.go
+@@ -268,6 +268,8 @@ func createRouter(prefix string, svr *server.Server) *mux.Router {
+ 	registerFunc(regionReadRouter, "/regions/size", regionsHandler.GetTopSizeRegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
+ 	registerFunc(regionReadRouter, "/regions/keys", regionsHandler.GetTopKeysRegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
+ 	registerFunc(regionReadRouter, "/regions/cpu", regionsHandler.GetTopCPURegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
++	powderHandler := newPowderHandler(svr, rd)
++	registerFunc(clusterRouter, "/powder/pending-placements", powderHandler.GetPendingPlacements, setMethods(http.MethodGet), setAuditBackend(prometheus))
+ 	registerFunc(clusterRouter, "/regions/check/miss-peer", regionsHandler.GetMissPeerRegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
+ 	registerFunc(clusterRouter, "/regions/check/extra-peer", regionsHandler.GetExtraPeerRegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
+ 	registerFunc(clusterRouter, "/regions/check/pending-peer", regionsHandler.GetPendingPeerRegions, setMethods(http.MethodGet), setAuditBackend(prometheus))
+diff --git a/server/config/persist_options.go b/server/config/persist_options.go
+index 0a63e09..05687c1 100644
+--- a/server/config/persist_options.go
++++ b/server/config/persist_options.go
+@@ -653,6 +653,16 @@ func (o *PersistOptions) IsRemoveExtraReplicaEnabled() bool {
+ 	return o.GetScheduleConfig().EnableRemoveExtraReplica
+ }
+ 
++// GetPowderGradientTable returns the path of Powder's gradient table ("" = Powder placement off).
++func (o *PersistOptions) GetPowderGradientTable() string {
++	return o.GetScheduleConfig().PowderGradientTable
++}
++
++// IsPowderBetterLocationDisabled returns whether moving replicas to better-isolated stores is off.
++func (o *PersistOptions) IsPowderBetterLocationDisabled() bool {
++	return o.GetScheduleConfig().PowderDisableBetterLocation
++}
++
+ // IsLocationReplacementEnabled returns if location replace is enabled.
+ func (o *PersistOptions) IsLocationReplacementEnabled() bool {
+ 	return o.getTTLBoolOr(sc.EnableLocationReplacement, o.GetScheduleConfig().EnableLocationReplacement)

@@ -231,3 +231,11 @@ def test_server_serves_v2_advice_and_logs_decisions():
         worker.join()
     line = json.loads(log.getvalue().splitlines()[0])
     assert line["store_id"] == 12 and line["reason"] == "scored" and line["candidates"] == [10, 11, 12, 13]
+
+
+def test_cap_is_never_stricter_than_an_even_split():
+    cap = RepairWaveCap(fraction=0.25, min_cap=1, window_s=600, clock=Clock())
+    for region in range(1, 9):
+        store = 10 if cap.allowed(region, 10, 2) else 11
+        assert cap.allowed(region, store, 2)
+        cap.record(region, store)

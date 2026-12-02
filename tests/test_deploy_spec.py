@@ -181,3 +181,13 @@ def test_warns_when_only_pd_down_time_is_tuned():
     assert any("max-peer-down-duration" in w for w in S.spec_warnings(S.parse_spec(d)))
     d["tikv_config"] = {"raftstore.max-peer-down-duration": "10m"}
     assert not any("max-peer-down-duration" in w for w in S.spec_warnings(S.parse_spec(d)))
+
+
+def test_short_peer_down_duration_needs_the_stale_state_companions():
+    d = S.load_yaml(SMOKE)
+    d["tikv_config"] = {"raftstore.max-peer-down-duration": "1m"}
+    assert any("silently keeps" in w for w in S.spec_warnings(S.parse_spec(d)))
+    d["tikv_config"].update({"raftstore.peer-stale-state-check-interval": "30s",
+                             "raftstore.abnormal-leader-missing-duration": "40s",
+                             "raftstore.max-leader-missing-duration": "50s"})
+    assert not any("silently keeps" in w for w in S.spec_warnings(S.parse_spec(d)))

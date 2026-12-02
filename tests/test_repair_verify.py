@@ -194,3 +194,12 @@ def test_joint_timeline_provider_reuses_the_stored_trajectory():
     fix = repair_plan(s, FleetTargets(capacity=1, budget=None, min_full_access=0.9), {"r1"}, cert, stored(BEFORE),
                       same_region, max_moves=1, timeline_for=provider)
     assert fix.status == "local_fix" and "a1" not in fix.moves["r1"][1]
+
+
+def test_restricted_ilp_prefers_the_fewest_moves():
+    # Both Regions changed; one move (r1: a1 -> a2) already meets the target, so r2 must not move as well.
+    after = {"r1": ("a1", "b3", "c3"), "r2": ("a4", "b2", "c2")}
+    s = state(after)
+    targets = FleetTargets(capacity=1, budget=None, max_unavailability_ppm=95)
+    decision = repair_plan(s, targets, {"r1", "r2"}, Certifier(fake_sampler([]), CONFIG), stored(BEFORE), same_region)
+    assert decision.status == "local_fix" and list(decision.moves) == ["r1"]

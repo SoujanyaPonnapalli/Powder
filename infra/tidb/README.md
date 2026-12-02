@@ -95,62 +95,37 @@ where traffic goes; conflicts excluded from numerator and denominator). `summary
 (`low_coverage`, `late_records`, `other_rate_above_threshold`, `low_sample_rsms`) that say when a number should not be
 trusted.
 
-## Powder PD repair oracle (off-cloud prototype)
+## Powder mode: PD places replicas with Markov gradients
 
-The opt-in PD patch and loopback-only Python oracle implement **missing/down/offline peer destination
-ranking**. PD still filters eligible TiKV stores, builds and throttles the operators, and falls back to
-its stock ranking on a timeout, invalid response, model mismatch, or missing score. Raft leader election,
-physical node provisioning, post-split moves, and merge decisions are **not** changed by this patch.
-The score file is *per deployment*: PD store IDs are not interchangeable with sampled catalogue
-machine IDs. `POWDER_ORACLE_URL` and `POWDER_ORACLE_MODEL_ID` must both be set on the **PD process** to enable
-advice; without them, the patched binary acts like stock PD. The URL must be an HTTP loopback endpoint
-ending in `/v1/recommend`; the client has a 200 ms deadline.
+Plan: `docs/plans/tidb-pd-gradient-live.md`. Two modes: **stock** (official PD v8.5.8) and **Powder** (patched PD
+reading a gradient table). Powder mode needs a catalogue spec (every TiKV slot, user and system, is a catalogue machine)
+and `oracle: {enabled: true}`.
 
-To prepare a score file, supply a JSON `{ "candidates": [{ "candidate_id": "c1", "machine_ids":
-["m1", "m2", "m3"], "availability": 0.999, "cost_per_hour": 1.2 }, ...] }` of **already
-scored** `PlacementCandidate`s, a JSON `{ "m1": 123, ... }` mapping the exact optimizer physical
-machine IDs to this deployment's PD store IDs, and a captured PD `/pd/api/v1/stores` JSON document.
-`--model-id` must identify the immutable model/scoring input for that run. Missing candidates are
-not scored online: PD falls back to native placement. Reject a store map that pairs a sampled
-machine with an unrelated TiKV store; the label consistency check only detects changes to the PD
-stores *after* the score file is built. The example numeric values above describe the input shape,
-**not** measured results.
+- **Patched PD.** `infra/tidb/patches/pd-powder-gradients.patch` against the pinned `third_party/pd`. Each PD loads
+  the table named by `schedule.powder-gradient-table` (reloaded when the file changes) and, for every placement choice,
+  picks the most available candidate among those PD's own rules accept plus the **majority rule** (no AWS region holds
+  more than (RF-1)/2 of a Region's voters): repair of a missing/down/offline peer (no longer only PD's top isolation
+  tier), balance-region (targets `shouldBalance` accepts) and hot-region peer moves (inside PD's best rank tier).
+  `schedule.powder-disable-better-location` turns off `fixBetterLocation`. Without a table, or without an entry for a
+  Region's placement, PD makes its native choice. Every choice and fallback is one `powder placement` /
+  `powder balance` log line; `GET /pd/api/v1/powder/pending-placements` lists placements the table lacks.
+- **Build.** `bash infra/tidb/build_pd_powder.sh` exports the pinned commit (the submodule is never modified), applies
+  the patch, checks the Go fixture against `tests/fixtures/powder`, runs the Go tests and writes
+  `outputs/tidb/pd-builds/<stamp>/` (v8.5.8-stamped `pd-server`, a TiUP tarball, `build.json`). It is built
+  `without_dashboard`. Four PD scheduler tests that need PD's failpoints are skipped; they fail the same way on
+  unmodified PD.
+- **Install** (`powder.deploy.powder_install.install_powder`, after the health gate): `tiup cluster patch -R pd`,
+  build the table from the live cluster (`powder.deploy.live_table`), copy it to every PD host (checksummed), set the
+  table path, `fixBetterLocation` off and `isolation-level` unset through PD's config API, and check that PD serves the
+  table's model. `rollback_powder` returns to stock. Powder-mode specs render no `isolation-level`: with `region`,
+  RF=5/7 over four regions can leave a Region with no allowed replacement (Go test on stock PD).
+- **During a run.** `python -m powder.deploy.powder_agent --handle NAME --targets targets.json` runs the table updater
+  (computes only pending placements and pushes the file) and the verification worker (MC re-certification, fleet check,
+  local search, restricted ILP; with `oracle.verify_execute: true` it submits `transfer-peer` operators with guards).
+- **Evidence.** `python -m powder.deploy.powder_report --pd-log pd.log` joins PD's choice lines with its operator log.
 
-```bash
-python3 scripts/export_pd_oracle_scores.py --candidates scored.json --machine-map machine-to-store.json \
-  --stores pd-stores.json --model-id <immutable-model-id> --output scores.json
-python3 infra/tidb/oracle_server.py --scores scores.json  # binds only 127.0.0.1:8650
-bash infra/tidb/apply_pd_oracle_patch.sh --check  # pinned clean v8.5.8 submodule
-bash infra/tidb/apply_pd_oracle_patch.sh          # opt-in source patch; no deployment
-(cd third_party/pd && go test ./pkg/schedule/checker)
-# Local build without Dashboard UI assets (for build validation only):
-(cd third_party/pd && go build -tags without_dashboard -o /tmp/pd-powder-check ./cmd/pd-server)
-```
-
-**Version-2 gradient table** (`docs/plans/tidb-pd-gradient-repair.md`). Instead of scored placements, the table
-stores, for every Region placement and peer slot, a first-order model of the replacement's steady-state
-unavailability around a typical machine of the slot's region; the oracle ranks PD's filtered candidates with it in
-microseconds (scores rank, they are not availability estimates), breaks 1% ties by $/h, caps how many Regions of one
-repair wave go to one store, and ranks a second down peer at RF >= 5. The request/response format is unchanged.
-`--placements` lists each Region's physical machines; rates come from the fault catalogue:
-
-```bash
-python3 scripts/export_pd_oracle_scores.py --placements regions.json --machine-map machine-to-store.json \
-  --stores pd-stores.json --catalogue data/fault_library/catalogue/<catalogue>.json.gz \
-  --model-id <immutable-model-id> --workers 8 --output gradients.json
-python3 infra/tidb/oracle_server.py --scores gradients.json --decision-log decisions.jsonl
-```
-
-A plain `go build ./cmd/pd-server` fails on this checkout until the upstream Dashboard UI
-assets are generated (`make dashboard-ui`); `without_dashboard` is only the local build
-check, not a claim of parity with the pinned production binary.
-
-The patch is stored in the **parent repository** so the upstream submodule commit remains pinned
-and reproducible; the apply script refuses a dirty or wrong-revision checkout. Building/patching a
-running PD or installing this service is deliberately not automatic. First validate a local TiUP
-cluster with at least four eligible TiKV stores for RF=3, then wire a systemd oracle service and
-PD environment into the install path before any authorized live experiment. See
-`docs/plans/tidb-pd-ilp-integration.md` for the remaining split/merge and benchmarking gates.
+The earlier HTTP oracle (`infra/tidb/oracle_server.py`, score tables v1/v2 served over loopback) is superseded by the
+in-PD table and kept only for its tests.
 
 ## Testing without AWS
 

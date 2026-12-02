@@ -142,11 +142,12 @@ def joint_timeline_provider(stored_job: Mapping, replay: Callable[[dict], dict] 
 
 
 def _solve(state: FleetState, targets: FleetTargets, menus: Mapping[str, set[Placement]],
-           availability: Mapping[Placement, float], *, timeline_for: TimelineProvider | None, time_limit: float):
+           availability: Mapping[Placement, float], *, timeline_for: TimelineProvider | None, time_limit: float,
+           max_moves: int | None = None):
     candidates = [PlacementCandidate("|".join(p), p, availability[p], 0.0)
                   for p in sorted({p for menu in menus.values() for p in menu})]
     problem = TransitionProblem(state.shards, state.locations, state.traffic_price, state.region_price,
-                                state.horizon_h)
+                                state.horizon_h, max_moves)
     kwargs = dict(capacity=targets.capacity, budget=targets.budget, transition=problem, shard_menus=menus,
                   time_limit=time_limit)
     if targets.composed:
@@ -281,7 +282,18 @@ def repair_plan(state: FleetState, targets: FleetTargets, affected: Iterable[str
             availability.setdefault(c.placement, c.availability)
     alternatives = {s: [c.placement for c in certs] for s, certs in search.alternatives.items()}
     menus = local_repair_menus(state.shards, alternatives)
-    result = _solve(state, targets, menus, availability, timeline_for=timeline_for, time_limit=ilp_time_limit)
+    # Fewest replica moves first: same-region moves cost nothing in the transition model, so without this the ILP
+    # returns an arbitrary feasible set of free moves (seen live: 21 moves where one sufficed, then balance-region
+    # moved them back). Each solve is tiny; stop at the first feasible move budget.
+    result = None
+    most = sum(len(state.current()[s]) for s in alternatives) if alternatives else 0
+    for budget in range(1, most + 1):
+        result = _solve(state, targets, menus, availability, timeline_for=timeline_for, time_limit=ilp_time_limit,
+                        max_moves=budget)
+        if result.selected:
+            break
+    if result is None:
+        result = _solve(state, targets, menus, availability, timeline_for=timeline_for, time_limit=ilp_time_limit)
     if result.selected:
         current = state.current()
         chosen = {s: _key(p) for s, p in result.shard_placements}
