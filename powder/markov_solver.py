@@ -364,6 +364,91 @@ def steady_state(
     return pi
 
 
+@dataclass(frozen=True)
+class SteadyStateSensitivity:
+    """Steady-state unavailability and its gradient with respect to the model's parameters.
+
+    Attributes:
+        unavailability: Sum of the stationary probability over non-live states (computed directly, not as 1 - A).
+        gradient: ``dU/dtheta_k`` for each matrix in ``model.rate_derivatives``, in the same order.
+        residual: Diagnostics of the forward solve.
+    """
+
+    unavailability: float
+    gradient: np.ndarray
+    residual: SteadyStateResidual
+
+
+def steady_state_sensitivity(
+    model: MarkovModel,
+    *,
+    backend: Literal["auto", "scipy", "pardiso"] = "auto",
+    residual_threshold: float = DEFAULT_RESIDUAL_THRESHOLD,
+) -> SteadyStateSensitivity:
+    """Unavailability U = pi . rbar and dU/dtheta_k by the adjoint method, from one factorization.
+
+    With pi Q = 0, sum(pi) = 1 and rbar the non-live indicator, ``dU = pi dQ h`` where h solves the Poisson equation
+    ``Q h = -(rbar - U 1)``. The forward system is Q^T with the initial state's row replaced by e_j (as
+    ``steady_state(normalization="pin")``); its transpose, Q with column j replaced by e_j, is solved for h with
+    h_j = 0 using the same factorization. Rows of each dQ/dtheta sum to zero, so the free constant in h cancels.
+
+    Requires ``model.rate_derivatives`` (see :func:`powder.markov_builders.raft.build_raft_sensitivity_model`).
+    ``backend="pardiso"`` uses MKL Pardiso (thread count from ``MKL_NUM_THREADS``); ``"scipy"`` uses SuperLU, whose
+    fill-in makes it ~4x slower at 2.3k states and ~25x at 7k (RF=7 SIMPLIFIED, measured single-threaded).
+    ``"auto"`` uses Pardiso when it is installed.
+    """
+    if model.rate_derivatives is None:
+        raise ValueError("model has no rate_derivatives; build it with build_raft_sensitivity_model")
+    if backend == "auto":
+        try:
+            _load_pardiso_spsolve()
+            backend = "pardiso"
+        except SparseSolverUnavailable:
+            backend = "scipy"
+    if backend not in ("scipy", "pardiso"):
+        raise ValueError("backend must be 'auto', 'scipy' or 'pardiso'")
+    n = model.num_states
+    j = model.initial_state_id
+    keep = np.ones(n)
+    keep[j] = 0.0
+    A = (sparse.diags(keep) @ model.Q.T.tocsr() + sparse.csr_matrix(([1.0], ([j], [j])), shape=(n, n))).tocsr()
+    A.sum_duplicates()
+    A.sort_indices()
+    b = np.zeros(n)
+    b[j] = 1.0
+    not_live = (~model.live_mask).astype(np.float64)
+
+    if backend == "scipy":
+        lu = splinalg.splu(A.tocsc())
+        x = lu.solve(b)
+        pi = x / x.sum()
+        U = float(pi @ not_live)
+        h = lu.solve(-(not_live - U), trans="T")
+    else:
+        _load_pardiso_spsolve()
+        import pypardiso
+
+        solver = pypardiso.PyPardisoSolver()
+        try:
+            solver.factorize(A)
+            x = np.asarray(solver.solve(A, b), dtype=np.float64)
+            pi = x / x.sum()
+            U = float(pi @ not_live)
+            # The CSC matrix with A's CSR arrays is A^T; pypardiso recognises the factorized arrays and solves the
+            # transposed system with the existing factors.
+            At = sparse.csc_matrix((A.data, A.indices, A.indptr), shape=A.shape)
+            h = np.asarray(solver.solve(At, -(not_live - U)), dtype=np.float64)
+        finally:
+            solver.free_memory(everything=True)
+
+    residual = compute_steady_state_residual(model, pi)
+    if residual.worst > residual_threshold:
+        _logger.warning("Sensitivity forward solve residual %.3e exceeded %g (num_states=%d)",
+                        residual.worst, residual_threshold, n)
+    gradient = np.array([float(pi @ (dQ @ h)) for dQ in model.rate_derivatives])
+    return SteadyStateSensitivity(unavailability=U, gradient=gradient, residual=residual)
+
+
 def mean_first_passage(
     model: MarkovModel,
     absorbing_state_ids: np.ndarray | list[int],

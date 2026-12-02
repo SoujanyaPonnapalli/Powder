@@ -37,6 +37,9 @@ class MarkovModel:
         state_costs: Cost rate in dollars per second for each state,
             shape (n,). Defaults to zeros if not provided.
         state_names: Human-readable labels (debug only), length n.
+        rate_derivatives: Optional ``dQ/dtheta_k`` for each parameter k, when the model was built from
+            :class:`~powder.markov_builders.dual.DualRate` rates (see
+            :func:`powder.markov_builders.raft.build_raft_sensitivity_model`).
     """
 
     Q: sparse.csr_matrix
@@ -44,6 +47,7 @@ class MarkovModel:
     live_mask: np.ndarray
     state_costs: np.ndarray
     state_names: list[str] = field(default_factory=list)
+    rate_derivatives: tuple[sparse.csr_matrix, ...] | None = None
 
     @property
     def num_states(self) -> int:
