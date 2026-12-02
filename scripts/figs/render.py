@@ -309,9 +309,11 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
     rs = dep["results"]
     T = [r["timeout_s"] for r in rs]
     jitter = d.get("jitter_model")
-    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 7.4 if jitter else 6.5), sharex=True,
+    gaps = d.get("measured_gaps_model")
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 7.4 if jitter else 7.0 if gaps else 6.5), sharex=True,
                                   gridspec_kw={"height_ratios": [1.3, 1]})
-    fig.subplots_adjust(top=0.78 if jitter else 0.82, bottom=0.19, hspace=0.30 if jitter else 0.23, right=0.95)
+    fig.subplots_adjust(top=0.78 if jitter else 0.80 if gaps else 0.82, bottom=0.20 if gaps else 0.19,
+                        hspace=0.30 if (jitter or gaps) else 0.23, right=0.95)
 
     def number(value):
         return math.nan if value is None else value
@@ -336,7 +338,12 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
         scenario = d["scenarios"][name]
         values = [r["network"][name] for r in rs]
         label = f"1x + {name} stalls ({_per(scenario['rate_per_h'])} per leader)"
-        if jitter:
+        if gaps:
+            availability_curve(values, color, None, ":", f"{label}, v3 (no measured events)", linewidth=1.0,
+                               band=False)
+            availability_curve([r["network"][f"{name}+measured"] for r in rs], color, marker, "-",
+                               f"{name.capitalize()} stalls + measured host stalls & link gaps")
+        elif jitter:
             availability_curve(values, color, None, ":", f"{label}, no jitter", linewidth=1.0, band=False)
             for fit, style in zip(fits, ("-", "--")):
                 availability_curve([r["network"][f"{name}+jitter-{fit}"] for r in rs], color, marker, style,
@@ -353,9 +360,18 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
             i = min(label_i, len(positive) - 1)
             ax2.annotate(f"{name.capitalize()} stalls", positive[i], xytext=(6, 6), textcoords="offset points",
                          fontsize=7, color=INK2)
-        if values[label_i]["nines"] is not None and not jitter:
+        if values[label_i]["nines"] is not None and not jitter and not gaps:
             ax.annotate(f"{name.capitalize()} stalls", (T[label_i], values[label_i]["nines"]), xytext=(6, 6),
                         textcoords="offset points", fontsize=7, color=INK2)
+    if gaps:
+        rates = [(t, r["network"]["low+measured"]["measured_stall_elections_per_day"]
+                  + r["network"]["low+measured"]["measured_link_elections_per_day"]
+                  + r["network"]["low+measured"]["measured_disruption_elections_per_day"]) for t, r in zip(T, rs)]
+        rates = [(t, v) for t, v in rates if v > 1e-9]   # log axis: omit (near-)zero rates, never invent a floor
+        if rates:
+            tx, ry = zip(*rates)
+            ax2.plot(tx, ry, color=AQUA, marker="D", markersize=5, markeredgecolor="white", markeredgewidth=1.2,
+                     linestyle="-", linewidth=1.6, label="Elections from measured host stalls & link gaps")
     for fit, style in zip(fits, ("-", "--")):
         rates = [(t, r["network"][f"low+jitter-{fit}"]["jitter_spurious_per_day"]) for t, r in zip(T, rs)]
         rates = [(t, v) for t, v in rates if v > 1e-9]   # log axis: omit (near-)zero rates, never invent a floor
@@ -381,12 +397,12 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
                 fontsize=7, color=INK2, va="top")
     ax.set_ylabel("Protocol availability (nines)")
     ax.margins(y=0.13)
-    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2 if jitter else 3, columnspacing=1)
+    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2 if (jitter or gaps) else 3, columnspacing=1)
     model_note = ("measured TiKV elections scaled to T" + (" + lognormal heartbeat jitter" if jitter else "")
-                  if measured else "Uniform(T,2T) + fixed vote round")
+                  + (" + measured heartbeat silences" if gaps else "") if measured else "Uniform(T,2T) + fixed vote round")
     ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n({model_note})\n"
                  f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
-                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=58 if jitter else 31)
+                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=58 if (jitter or gaps) else 31)
     ax2.set_yscale("log")
     ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
     ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
@@ -408,7 +424,10 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
              "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
              "Independent packet-loss contribution is included in availability, not plotted.\n"
              + (f"Jitter: per-heartbeat lognormal, median {jitter['median_s'] * 1e6:.0f} \u00b5s (Pingmesh RTT P50), "
-                "independent per link, in-order delivery; election needs a silent quorum; 2RTT each.\n" if jitter else "") +
+                "independent per link, in-order delivery; election needs a silent quorum; 2RTT each.\n" if jitter else "")
+             + (f"Measured (24 h Virginia-Ohio): {gaps['leader_stalls']['rate_per_host_day']:.0f} leader-host stalls/day "
+                f"(<= {gaps['leader_stalls']['max_s'] * 1e3:.0f} ms), {gaps['link_silences']['rate_per_link_day']:.0f} "
+                "independent link gaps/day, Region disruptions only if a quorum shares a Region.\n" if gaps else "") +
              "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."
                                                               if measured else "not calibrated measurements."),
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)

@@ -215,7 +215,7 @@ def test_main_json_csv_smoke_without_real_mc(monkeypatch, tmp_path):
     monkeypatch.setattr(E.K, "mc_stats", fake_mc)
     assert E.main(["--row", str(row_path), "--output", str(output), "--timeouts-s", "60", "0.005",
                    "--stall-rates-per-h", "0", "1", "--packet-loss", "0", "--runs", "2", "--threads", "1",
-                   "--election-model", "uniform", "--jitter-sigmas"]) == 0
+                   "--election-model", "uniform", "--jitter-sigmas", "--no-measured-gaps"]) == 0
     assert len(calls) == 4  # Two timeouts times two UNIQUE placements, not three RSMs.
     assert {kw["proto"] for _, kw in calls} == {(0.005, 0.1), (60, 0.1)}
     assert all(kw["runs"] == 2 and kw["horizon_s"] == 86400 for _, kw in calls)
@@ -330,7 +330,10 @@ def test_main_measured_default_records_model_and_uses_scaled_laws(monkeypatch, t
     row_path.write_text(json.dumps({"rate_scale": 1, "price": "on-demand", "placements": placements}))
     monkeypatch.setattr(E.K, "load_row", lambda p: json.loads(p.read_text()))
     monkeypatch.setattr(E.K, "deployment", lambda row, budget: [tuple(p) for p in row["placements"]])
-    monkeypatch.setattr(E.K, "machines", lambda *args: {m: SimpleNamespace(node_config=m) for m in "abcdefg"})
+    regions = dict(zip("abcdefg", ["us-east-1", "us-east-1", "us-east-2", "us-east-2", "us-west-2", "us-west-1",
+                                   "us-west-2"]))
+    monkeypatch.setattr(E.K, "machines", lambda *args: {m: SimpleNamespace(node_config=SimpleNamespace(region=r))
+                                                        for m, r in regions.items()})
     monkeypatch.setattr(E.K, "placement_seed", lambda p: len(p))
     calls = []
 
@@ -456,7 +459,7 @@ def test_main_reuses_matching_mc_and_refuses_mismatches(monkeypatch, tmp_path):
     row, prev = _write_prev(tmp_path, placements)
     out = tmp_path / "v4.json"
     args = ["--row", str(row), "--output", str(out), "--timeouts-s", "2", "0.005", "--runs", "2",
-            "--threads", "1", "--reuse-mc", str(prev)]
+            "--threads", "1", "--jitter-sigmas", "body", "tail", "--no-measured-gaps", "--reuse-mc", str(prev)]
     assert E.main(args) == 0
     doc = json.loads(out.read_text())
     assert doc["mc_reused_from"]["sha256"] == hashlib.sha256(prev.read_bytes()).hexdigest()
@@ -471,3 +474,83 @@ def test_main_reuses_matching_mc_and_refuses_mismatches(monkeypatch, tmp_path):
         _, prev_bad = _write_prev(tmp_path, placements, **bad)
         with pytest.raises(ValueError, match="cannot reuse"):
             E.main(args[:-1] + [str(prev_bad)])
+
+
+# --- measured heartbeat silences from the 24 h ping-pair run (v5) -------------------------------
+import measured_gaps as MG  # noqa: E402
+
+
+def test_measured_inputs_extracted_from_the_committed_run():
+    m = MG.load()
+    st, ls, ds = m["leader_stalls"], m["link_silences"], m["disruptions"]
+    assert m["days"] == pytest.approx(1.0017, abs=1e-3)
+    assert st["per_host"] == {"pp-a": 4, "pp-b": 84} and max(st["durations_s"]) == pytest.approx(0.0313, abs=1e-4)
+    assert len(ls["outages_s"]) == 112 and ls["excluded_as_sender_stall"] == 46
+    assert ds["count"] == 1 and max(ds["silences_s"]) == pytest.approx(1.5745, abs=1e-3)
+    lo, hi = st["rate_ci95_per_host_day"]
+    assert lo < st["rate_per_host_day"] < hi
+
+
+def test_stall_term_matches_the_stall_formula_by_hand():
+    d, u, w, vote = [0.004, 0.02], np.array([0.01]), np.array([1.0]), 0.03
+    load, elections = MG._stall_terms(d, 86400.0, u, w, vote)        # one event per second
+    assert load == pytest.approx(((0.004) + (0.01 + vote)) / 2)        # D if D <= U, else U + vote
+    assert elections == pytest.approx(0.5)
+
+
+def _model(**over):
+    base = {"leader_stalls": {"durations_s": [], "rate_per_host_day": 0.0},
+            "link_silences": {"outages_s": [], "rate_per_link_day": 0.0},
+            "disruptions": {"silences_s": [0.5], "rate_per_region_pair_day": 1.0}}
+    base.update(over)
+    return base
+
+
+def test_region_disruption_needs_a_quorum_of_followers_in_one_region():
+    T, u, w = 0.1, np.array([0.12]), np.array([1.0])
+    spread = MG.overlay(T, ["r1", "r1", "r2", "r2", "r3"], _model(), u, w, 0.03)
+    assert spread["measured_disruption_exposed_pairs"] == 0 and spread["measured_unavailability"] == 0
+    packed = MG.overlay(T, ["r1", "r2", "r2", "r2", "r3"], _model(), u, w, 0.03)
+    # 3 of 5 voters in r2 form a quorum; leaders outside r2 (2 of 5) are exposed to r1->r2 / r3->r2.
+    assert packed["measured_disruption_exposed_pairs"] == pytest.approx(2 / 5)
+    assert packed["measured_disruption_elections_per_day"] == pytest.approx(2 / 5)
+    assert packed["measured_unavailability"] > 0
+
+
+def test_link_elections_need_enough_cross_region_followers():
+    T, u, w = 0.005, np.array([0.006]), np.array([1.0])
+    links = _model(link_silences={"outages_s": [0.02] * 10, "rate_per_link_day": 1e4},
+                   disruptions={"silences_s": [], "rate_per_region_pair_day": 0.0})
+    wide = MG.overlay(T, ["r1", "r2", "r3", "r4", "r5"], links, u, w, 0.03)["measured_link_elections_per_day"]
+    narrow = MG.overlay(T, ["r1", "r1", "r1", "r1", "r2"], links, u, w, 0.03)["measured_link_elections_per_day"]
+    assert wide > 0 and narrow < wide       # mostly same-Region followers never go silent together
+    with pytest.raises(ValueError):
+        MG.overlay(T, ["r1", "r2"], links, u, w, 0.03)
+
+
+def test_main_v5_records_measured_model_and_regions(monkeypatch, tmp_path):
+    placements = [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "f", "g"]]
+    regions = dict(zip("abcdefg", ["us-east-1", "us-east-1", "us-east-2", "us-east-2", "us-west-2", "us-west-1",
+                                   "us-west-2"]))
+    monkeypatch.setattr(E.K, "load_row", lambda p: json.loads(p.read_text()))
+    monkeypatch.setattr(E.K, "deployment", lambda row, budget: [tuple(p) for p in row["placements"]])
+    monkeypatch.setattr(E.K, "machines", lambda *args: {m: SimpleNamespace(node_config=SimpleNamespace(region=r))
+                                                        for m, r in regions.items()})
+    monkeypatch.setattr(E.K, "placement_seed", lambda p: len(p))
+    monkeypatch.setattr(E.K, "mc_stats", lambda *a, **k: pytest.fail("MC must be reused"))
+    row, prev = _write_prev(tmp_path, placements)
+    out = tmp_path / "v5.json"
+    assert E.main(["--row", str(row), "--output", str(out), "--timeouts-s", "2", "0.005", "--runs", "2",
+                   "--threads", "1", "--reuse-mc", str(prev)]) == 0
+    doc = json.loads(out.read_text())
+    assert set(doc["scenarios"]) == {"low", "high", "low+measured", "high+measured"}
+    assert doc["measured_gaps_model"]["leader_stalls"]["n"] == 88
+    assert doc["measured_gaps_model"]["placement_regions"]["a|b|c|d|e"] == ["us-east-1", "us-east-1", "us-east-2",
+                                                                            "us-east-2", "us-west-2"]
+    r = {x["timeout_s"]: x for x in doc["deployments"]["1x"]["results"]}
+    assert r[0.005]["network"]["low+measured"]["measured_stall_elections_per_day"] > 1
+    assert r[2.0]["network"]["low+measured"]["measured_stall_elections_per_day"] == 0
+    assert r[2.0]["network"]["low+measured"]["measured_unavailability"] > 0
+    assert r[2.0]["network"]["low"]["measured_unavailability"] == 0
+    for t in (0.005, 2.0):
+        assert r[t]["network"]["low+measured"]["mean_availability"] < r[t]["network"]["low"]["mean_availability"]

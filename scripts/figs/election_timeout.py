@@ -49,6 +49,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as K  # noqa: E402
 import heartbeat_jitter as HJ  # noqa: E402
+import measured_gaps as MG  # noqa: E402
 
 VOTE_S = 0.1
 ELECTION_MODELS = ("measured-scaled", "uniform")
@@ -62,6 +63,7 @@ DEFAULT_STALL_RATES_PER_H = (1 / 24, 1.0)
 DEFAULT_ROW = K.ROOT / "outputs/figs/deployments/rows/x1-rho1.json"
 DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json"
 JITTER_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.json"
+GAPS_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-gaps-v5.json"
 LEGACY_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
 
 
@@ -168,7 +170,7 @@ def loss_elections_per_s(T: float, n: int, p_loss: float) -> float:
 
 
 def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int = 2001,
-                  vote_s: float = VOTE_S, detection=None, weights=None) -> dict:
+                  vote_s: float = VOTE_S, detection=None, weights=None, regions=None) -> dict:
     """Additional stall/loss downtime and elections for one otherwise healthy RSM.
 
     Poisson interval coverage gives A_overlay = exp(-rate * E[blocked]). Combining
@@ -203,6 +205,14 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
     jitter = scen.get("jitter")
     jitter_rate_s = (HJ.jitter_elections_per_s(T, n, jitter["median_s"], jitter["sigma"]) if jitter else 0.0)
     jitter_load = jitter_rate_s * vote_s
+    measured = {"measured_stall_elections_per_day": 0.0, "measured_link_elections_per_day": 0.0,
+                "measured_disruption_elections_per_day": 0.0, "measured_unavailability": 0.0, "measured_load": 0.0}
+    if scen.get("measured"):
+        if regions is None or len(regions) != n:
+            raise ValueError("the measured-gap model needs each voter's Region")
+        mu, mw = (u, w) if detection is not None else (np.linspace(T, 2 * T, grid), np.full(grid, 1 / grid))
+        measured = MG.overlay(T, list(regions), MG.load(scen["measured"]["run"]), mu, mw, vote_s)
+        measured.pop("measured_disruption_exposed_pairs", None)
     stall_load = rate_s * blocked
     loss_load = loss_rate_s * vote_s
     return {
@@ -212,11 +222,12 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
         "mean_blocked_s_per_stall": blocked,
         "mean_vote_s_per_stall": vote_s * exceedance,
         "jitter_spurious_per_day": jitter_rate_s * K.DAY_S,
+        **{k: v for k, v in measured.items() if k != "measured_load"},
         "stall_unavailability": -math.expm1(-stall_load),
         "loss_unavailability": -math.expm1(-loss_load),
         "jitter_unavailability": -math.expm1(-jitter_load),
-        "spurious_unavailability": -math.expm1(-stall_load - loss_load - jitter_load),
-        "uptime_factor": math.exp(-stall_load - loss_load - jitter_load),
+        "spurious_unavailability": -math.expm1(-stall_load - loss_load - jitter_load - measured["measured_load"]),
+        "uptime_factor": math.exp(-stall_load - loss_load - jitter_load - measured["measured_load"]),
     }
 
 
@@ -234,7 +245,8 @@ def availability_summary(mean: float, se: float) -> dict:
 
 
 def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *, horizon_h: float,
-                      vote_s: float = VOTE_S, p_loss: float = 1e-3, election_model: str = "uniform") -> dict:
+                      vote_s: float = VOTE_S, p_loss: float = 1e-3, election_model: str = "uniform",
+                      regions: dict | None = None) -> dict:
     """Weight repeated placements, applying each placement's overlay before averaging.
 
     Repeated placements share an MC estimate, so their SE coefficient is their
@@ -248,7 +260,8 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
     timing = {p: election_timing(election_model, T, len(p), vote_s) for p in counts}
     for name, scenario in scenarios.items():
         per = [(c, stats[(T, p)], network_model(T, len(p), scenario, p_loss=p_loss, vote_s=timing[p][2],
-                                                 detection=timing[p][0], weights=timing[p][1]))
+                                                 detection=timing[p][0], weights=timing[p][1],
+                                                 **({"regions": regions[p]} if regions else {})))
                for p, c in counts.items()]
         diagnostics = {key: sum(c * model[key] for c, _, model in per) / n_rsm for key in per[0][2]}
         combined = sum(c * st.mean * model["uptime_factor"] for c, st, model in per) / n_rsm
@@ -256,7 +269,10 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
         network[name] = {
             **diagnostics, **availability_summary(combined, combined_se),
             "total_elections_per_rsm_day": elections + diagnostics["spurious_per_day"]
-            + diagnostics["loss_spurious_per_day"] + diagnostics["jitter_spurious_per_day"],
+            + diagnostics["loss_spurious_per_day"] + diagnostics["jitter_spurious_per_day"]
+            + diagnostics.get("measured_stall_elections_per_day", 0.0)
+            + diagnostics.get("measured_link_elections_per_day", 0.0)
+            + diagnostics.get("measured_disruption_elections_per_day", 0.0),
         }
     # Idealized region: the timeout is no longer than the vote rounds it must precede.
     vote_max = max(t[2] for t in timing.values())
@@ -269,8 +285,9 @@ def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
     fields = ["timeout_s", "scenario", "stall_rate_per_h", "failure_only_availability", "failure_only_nines",
               "mean_availability", "downtime_s_per_day", "se", "nines", "nines_ci95_low", "nines_ci95_high", "stall_unavailability",
               "loss_unavailability", "jitter_unavailability", "failure_elections_per_rsm_day", "spurious_per_day",
-              "loss_spurious_per_day", "jitter_spurious_per_day", "jitter_sigma", "total_elections_per_rsm_day",
-              "below_vote_round"]
+              "loss_spurious_per_day", "jitter_spurious_per_day", "jitter_sigma", "measured_unavailability",
+              "measured_stall_elections_per_day", "measured_link_elections_per_day",
+              "measured_disruption_elections_per_day", "total_elections_per_rsm_day", "below_vote_round"]
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -286,6 +303,9 @@ def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
                                             "loss_spurious_per_day", "jitter_spurious_per_day",
                                             "total_elections_per_rsm_day")},
                     "jitter_sigma": (scenario.get("jitter") or {}).get("sigma"),
+                    **{k: model.get(k, 0.0) for k in ("measured_unavailability", "measured_stall_elections_per_day",
+                                                       "measured_link_elections_per_day",
+                                                       "measured_disruption_elections_per_day")},
                     "nines_ci95_low": model["nines_ci95"][0], "nines_ci95_high": model["nines_ci95"][1],
                     "failure_elections_per_rsm_day": row["failure_elections_per_rsm_day"],
                     "below_vote_round": row["below_vote_round"],
@@ -308,9 +328,11 @@ def parse_args(argv=None):
                          "uniform: legacy Uniform(T,2T) + --vote-round-s")
     ap.add_argument("--vote-round-s", type=float, default=VOTE_S, help="uniform model only")
     ap.add_argument("--packet-loss", type=float, default=1e-3, help="independent per-heartbeat loss assumption")
-    ap.add_argument("--jitter-sigmas", nargs="*", choices=sorted(HJ.JITTER_SIGMAS), default=["body", "tail"],
-                    help="lognormal heartbeat-jitter scenarios from Pingmesh: body (P50-P99 fit) and/or tail "
-                         "(P50-P99.9 fit); pass none for the v3 no-jitter study")
+    ap.add_argument("--jitter-sigmas", nargs="*", choices=sorted(HJ.JITTER_SIGMAS), default=[],
+                    help="legacy v4 lognormal heartbeat-jitter scenarios from Pingmesh (body and/or tail); off by default")
+    ap.add_argument("--measured-gaps", type=Path, default=MG.DEFAULT_RUN,
+                    help="ping-pair run whose measured stalls/gaps/disruptions replace the lognormal (v5)")
+    ap.add_argument("--no-measured-gaps", action="store_true", help="omit the measured-gap scenarios")
     ap.add_argument("--jitter-median-s", type=float, default=HJ.JITTER_MEDIAN_S)
     ap.add_argument("--reuse-mc", type=Path, default=None,
                     help="reuse failure-only MC per-placement results from a previous run with identical inputs")
@@ -321,8 +343,8 @@ def parse_args(argv=None):
                     help=f"default {DEFAULT_OUTPUT.name} (measured-scaled) or {LEGACY_OUTPUT.name} (uniform)")
     a = ap.parse_args(argv)
     if a.output is None:
-        a.output = (LEGACY_OUTPUT if a.election_model == "uniform"
-                    else JITTER_OUTPUT if a.jitter_sigmas else DEFAULT_OUTPUT)
+        a.output = (LEGACY_OUTPUT if a.election_model == "uniform" else JITTER_OUTPUT if a.jitter_sigmas
+                    else DEFAULT_OUTPUT if a.no_measured_gaps else GAPS_OUTPUT)
     if a.jitter_sigmas and (not math.isfinite(a.jitter_median_s) or a.jitter_median_s <= 0):
         ap.error("jitter median must be positive and finite")
     if a.runs < 2 or a.threads < 1 or not math.isfinite(a.horizon_h) or a.horizon_h <= 0:
@@ -387,6 +409,8 @@ def main(argv=None) -> int:
         for jname in a.jitter_sigmas:
             scenarios[f"{name}+jitter-{jname}"] = {**stall, "jitter": {
                 "median_s": a.jitter_median_s, "sigma": HJ.JITTER_SIGMAS[jname], "fit": jname}}
+        if not a.no_measured_gaps:
+            scenarios[f"{name}+measured"] = {**stall, "measured": {"run": str(a.measured_gaps.resolve())}}
     row = K.load_row(a.row)
     scale, price = float(row["rate_scale"]), row["price"]
     if scale != 1.0:
@@ -421,14 +445,16 @@ def main(argv=None) -> int:
                 stats[job] = st
                 if i % len(counts) == 0:
                     print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
+    regions = {p: [by[m].node_config.region for m in p] for p in counts} if not a.no_measured_gaps else None
     rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h, vote_s=a.vote_round_s,
-                              p_loss=a.packet_loss, election_model=a.election_model) for T in a.timeouts_s]
+                              p_loss=a.packet_loss, election_model=a.election_model, regions=regions)
+            for T in a.timeouts_s]
     for r in rows:
         values = []
         for name, model in r["network"].items():
             nines = "unbounded" if model["nines"] is None else f"{model['nines']:.3f}"
             values.append(f"{name} {nines} nines, {model['spurious_per_day']:.4g} stall + "
-                          f"{model['jitter_spurious_per_day']:.4g} jitter elections/day")
+                          f"{model['jitter_spurious_per_day'] + model.get('measured_stall_elections_per_day', 0) + model.get('measured_link_elections_per_day', 0):.4g} measured/jitter elections/day")
         print(f"[1x] T={r['timeout_s']:g}s: {', '.join(values)}", flush=True)
     measured = a.election_model == "measured-scaled"
     if measured:
@@ -510,6 +536,21 @@ def main(argv=None) -> int:
                 "datacenter jitter applied to inter-Region links; WAN backbone jitter not added",
                 "TiKV tick quantization (100 ms at T = 1 s) ignored in the silence threshold",
             ],
+        }
+    if not a.no_measured_gaps:
+        m = MG.load(str(a.measured_gaps.resolve()))
+        out["measured_gaps_model"] = {
+            "source_run": m["run"], "days": m["days"], "event_files_sha256": m["event_files_sha256"],
+            "leader_stalls": {k: m["leader_stalls"][k] for k in ("per_host", "rate_per_host_day", "rate_ci95_per_host_day")}
+            | {"n": len(m["leader_stalls"]["durations_s"]), "max_s": max(m["leader_stalls"]["durations_s"])},
+            "link_silences": {k: m["link_silences"][k] for k in ("rate_per_link_day", "rate_ci95_per_link_day",
+                                                                 "excluded_as_sender_stall")}
+            | {"n": len(m["link_silences"]["outages_s"]), "max_s": max(m["link_silences"]["outages_s"])},
+            "disruptions": {k: m["disruptions"][k] for k in ("count", "rate_per_region_pair_day",
+                                                             "rate_ci95_per_region_pair_day", "window_utc")}
+            | {"max_silence_s": max(m["disruptions"]["silences_s"]) if m["disruptions"]["silences_s"] else None},
+            "description": MG.__doc__.strip().split("\n\n")[0],
+            "placement_regions": {"|".join(p): r for p, r in regions.items()},
         }
     if reused is not None:
         out["mc_reused_from"] = reused
