@@ -38,6 +38,7 @@ class CentroidTable:
         self.cache_path = cache_path
         self.memo: dict[str, float] = load_cache(cache_path) if cache_path else {}
         self.computed = 0
+        self.touched: set[str] = set()   # keys this run used (cached or not): its cold-start table work
 
     @staticmethod
     def key(cluster_ids: Sequence[int], pattern: Sequence[int]) -> str:
@@ -48,6 +49,7 @@ class CentroidTable:
 
     def availability(self, cluster_ids: Sequence[int], pattern: Sequence[int]) -> float:
         k = self.key(cluster_ids, pattern)
+        self.touched.add(k)
         if k not in self.memo:
             cids = sorted(cluster_ids)
             cfgs, i = [], 0

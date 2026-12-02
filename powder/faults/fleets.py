@@ -135,16 +135,22 @@ def _knapsack(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *,
 
 def fleets_for_budget(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *, num_rsms: int,
                       capacity: int, sizes: int = 4, repeats: int = 2, alpha: float = 0.9,
-                      thresholds: Sequence[int] = (3, 5, 7)) -> list[frozenset]:
+                      thresholds: Sequence[int] = (3, 5, 7), single: bool = False) -> list[frozenset]:
     """Fleets that use the budget: fixed-size min-downtime knapsacks over sizes from the fewest- to the
     most-machines fleet, always including the all-RF3/5/7 capacity sizes in range; ``repeats`` fleets per
-    size, each sharing at most 70% of the machines of the earlier ones."""
+    size, each sharing at most 70% of the machines of the earlier ones.
+
+    ``single`` (ablation): one fleet only, at the all-RF5 capacity size clamped to [fewest, most]."""
     min_k = math.ceil(min(thresholds) * num_rsms / capacity)
     fmin = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, objective="min_count")
     fmax = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, objective="max_count")
     if fmin is None or fmax is None:
         return []
     kmin, kmax = len(fmin), len(fmax)
+    if single:
+        f = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k,
+                      k=min(kmax, max(kmin, math.ceil(5 * num_rsms / capacity))))
+        return [f] if f is not None else []
     ks = {kmin, kmax} | {round(x) for x in np.linspace(kmin, kmax, sizes)}
     ks |= {math.ceil(r * num_rsms / capacity) for r in thresholds} & set(range(kmin, kmax + 1))
     out: list[frozenset] = []

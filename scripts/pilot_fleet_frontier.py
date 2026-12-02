@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import resource
 import sys
 import time
 from collections import Counter
@@ -197,10 +198,14 @@ class Exact:
     ``runs`` (batch b uses seed + b x runs; batch 0 is the original single score). Each time the ILP selects an
     under-sampled placement it gets one more batch, so a lucky first draw regresses toward its mean instead of
     being kept (selection on noise). ``is_beta`` > 1: importance-sampled batches (powder.faults.is_scoring).
-    Defaults (1, 1.0) reproduce the original single fixed-seed score exactly."""
+    Defaults (1, 1.0) reproduce the original single fixed-seed score exactly.
+
+    ``private`` (ablations sharing one cache): disk entries only save compute. A placement counts as exactly
+    scored only once this run asks for it; its disk value is then used instead of re-running the identical
+    seeded batch. ``touched`` holds every placement this run scored (its cold-start exact-MC work)."""
 
     def __init__(self, by_id, protocol, strategy, horizon_s, network, runs, threads, cache_path: Path | None = None,
-                 min_batches: int = 1, is_beta: float = 1.0, threshold_s: float | None = None):
+                 min_batches: int = 1, is_beta: float = 1.0, threshold_s: float | None = None, private: bool = False):
         if threshold_s is not None and is_beta != 1.0:
             raise ValueError("thresholded (gate) scoring is plain MC only")
         self.threshold_s = threshold_s   # gate scoring: 1 - post-threshold tail / horizon
@@ -212,9 +217,15 @@ class Exact:
         self.sums: dict[tuple[str, ...], float] = {}
         self.counts: dict[tuple[str, ...], int] = {}
         self.memo: dict[tuple[str, ...], float] = {}
+        self.touched: set[tuple[str, ...]] = set()
+        self.disk: dict[tuple[str, ...], float] = {}
+        if private and (min_batches != 1 or is_beta != 1.0):
+            raise ValueError("private caches support plain single-batch scoring only")
         for k, v in (load_cache(cache_path).items() if cache_path else ()):
             ids = tuple(k.split("|"))
-            if isinstance(v, dict):
+            if private:
+                self.disk[ids] = float(v)
+            elif isinstance(v, dict):
                 self.sums[ids], self.counts[ids] = float(v["sum"]), int(v["n"])
                 self.memo[ids] = self.sums[ids] / self.counts[ids]
             else:
@@ -237,6 +248,10 @@ class Exact:
         placements need scoring (the engine seeds run i with base_seed + i, so chunking is bit-identical)."""
         t = time.time()
         todo = list(dict.fromkeys(tuple(sorted(p)) for p in placements if self.needs(p)))
+        self.touched.update(todo)
+        for ids in [i for i in todo if i in self.disk]:
+            self._record(ids, self.disk[ids])
+        todo = [i for i in todo if i not in self.disk]
         if todo:
             chunks = max(1, min(32, -(-self.threads // len(todo)), self.runs // 5_000))
             jobs = [(ids, j, chunks) for ids in todo for j in range(chunks)]
@@ -276,7 +291,11 @@ class Exact:
     def __call__(self, ids) -> float:
         ids = tuple(sorted(ids))
         if ids not in self.memo:
-            self._add_batch(ids)
+            self.touched.add(ids)
+            if ids in self.disk:
+                self._record(ids, self.disk[ids])
+            else:
+                self._add_batch(ids)
         return self.memo[ids]
 
 
@@ -698,8 +717,19 @@ def validation_runs(a: argparse.Namespace, k: float) -> int:
     return int(round(a.validate_runs * exact_runs(k) / exact_runs(1)))
 
 
+def cpu_s() -> float:
+    """User+sys CPU of this process (all threads) plus its reaped children (Rust MC, solvers)."""
+    s, c = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    return s.ru_utime + s.ru_stime + c.ru_utime + c.ru_stime
+
+
+#: transient (re)placement time used by the ``downtime`` machine score: the strategy's failure timeout
+REPLACE_S = 600.0
+
+
 def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
-    t0 = time.time()
+    t0, c0 = time.time(), cpu_s()
+    simple = getattr(a, "simple", False)
     lib = FaultLibrary.load()
     cat = C.load(ROOT / CATALOGUE)
     cat = filter_tier(cat, a.tier)   # e.g. on-demand only: every stage (baselines, candidates, ILPs) sees that tier
@@ -723,7 +753,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     mode = "" if (a.min_batches == 1 and a.is_beta == 1.0) else f"-b{a.min_batches}-is{a.is_beta:g}"
     exact = Exact(by_id, protocol, strategy, horizon_s, network, exact_runs(k), a.mc_threads,
                   cache_path=Path(a.cache_dir) / f"exact-x{k:g}{mode}.json",
-                  min_batches=a.min_batches, is_beta=a.is_beta)
+                  min_batches=a.min_batches, is_beta=a.is_beta, private=a.private_exact)
     gate_specs = [parse_gate(g) for g in a.gate]
     gate_exact = {}   # one thresholded scorer per threshold (gates with equal T share scores)
     for g in gate_specs:
@@ -745,10 +775,13 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                           REGIONS, {f.machine_id: f.region for f in feats}, protocol, strategy,
                           horizon_s=horizon_s, network=network, runs=max(2_000, exact_runs(k) // 5),
                           cache_path=Path(a.cache_dir) / f"table-x{k:g}.json")
-    with ThreadPoolExecutor(a.mc_threads) as tp:
-        u_c = [1 - x for x in tp.map(lambda j: table.availability([j, j, j], (1, 1, 1)), range(len(cent)))]
-    lam = np.array([f.lam_t + f.lam_p for f in feats])
-    u = np.array([u_c[l] * lam[i] / lam[med[l]] for i, l in enumerate(labels)])
+    if a.u_score == "table":
+        with ThreadPoolExecutor(a.mc_threads) as tp:
+            u_c = [1 - x for x in tp.map(lambda j: table.availability([j, j, j], (1, 1, 1)), range(len(cent)))]
+        lam = np.array([f.lam_t + f.lam_p for f in feats])
+        u = np.array([u_c[l] * lam[i] / lam[med[l]] for i, l in enumerate(labels)])
+    else:  # "downtime": the machine's own expected down fraction (no clusters, no MC)
+        u = np.array([(f.lam_t * f.recovery_s + f.lam_p * REPLACE_S) / 3600.0 for f in feats])
     u_of = {f.machine_id: float(x) for f, x in zip(feats, u)}
     # gate templates; unscored gate placements use the table's plain availability (all downtime counts, so it
     # never overstates a thresholded gate)
@@ -821,6 +854,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 fracs.append(f)
         budgets = [f * free_cost for f in fracs]
     log("baselines scored")
+    cpu_setup = cpu_s() - c0
 
     # old ILP at each budget, exact-rescored
     if rsm_cost is None:
@@ -838,7 +872,13 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         for r in old_rows.values():
             r["gates_not_modeled"] = True
     exact.save()
+    if vruns and a.validate_variants:   # the random-menu ILP (ablation arm OLD), independently re-scored
+        for r in old_rows.values():
+            if r.get("feasible"):
+                r["validated"] = validate_row(r)
     log("old ILP rescored")
+    cpu_old = cpu_s() - c0 - cpu_setup
+    touched0 = set(exact.touched)   # baselines + random-menu ILP: not part of the new pipeline's work
 
     # new candidates: fleets per budget, packing passes, dominance
     feat_of = {f.machine_id: f for f in feats}
@@ -846,7 +886,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     def fleet_raw(job):
         """Covering + randomized passes on the per-machine score (own RNG, so results are reproducible)."""
         seed, fl = job
-        rng = random.Random(seed)
+        rng = random.Random(seed + 100_000 * a.seed)
         ff = [feat_of[m] for m in sorted(fl)]
         cover, rand, full = set(), set(), []
         rfs = [r for r in (3, 5, 7) if F.pack_pass(ff, r, 1, a.capacity, u_of, rng)]
@@ -858,7 +898,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
             cover.update(c)
             if len(c) == a.num_rsms:
                 full.append(c)          # a complete deployment inside the fleet: the ILP fallback
-            for _ in range(n_pass):
+            for _ in range(0 if a.no_random_passes else n_pass):
                 rand.update(F.pack_pass(ff, r, a.num_rsms, a.capacity, u_of, rng, noise=0.5, near=0.1))
         return ff, cover, rand, full
 
@@ -880,30 +920,38 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         log("least replication $/h per RF: " + ", ".join(f"RF{r} ${t:.2f}" for r, t in traffic_floor.items()))
     new_rows, fleet_counts, pools, gate_menus_by = {}, [], {}, {}
     for bi, (f, b) in enumerate(zip(fracs, budgets)):
-        t_budget = time.time()
+        t_budget, c_budget = time.time(), cpu_s()
         machine_budgets = sorted({b - t for t in traffic_floor.values() if b > t} if traffic_floor else {b})
         fleets = list(dict.fromkeys(fl for mb in machine_budgets for fl in F.fleets_for_budget(
             feats, u, mb, num_rsms=a.num_rsms, capacity=a.capacity, sizes=a.fleet_sizes,
-            repeats=a.fleet_repeats, alpha=a.alpha)))
+            repeats=a.fleet_repeats, alpha=a.alpha, single=a.single_fleet)))
         fleet_counts.append(len(fleets))
         raw = [fleet_raw((1000 * bi + i, fl)) for i, fl in enumerate(fleets)]
         # improvement swaps step by step over all placements, each step's table entries in one parallel batch
         items = [(p, ff) for ff, _, rand, _ in raw for p in sorted(rand)]
-        placements: set = set(F.improve_many(items, table.score, prefetch=table_batch))
+        if a.no_improve or simple:
+            placements: set = {p for p, _ in items}
+        else:
+            placements = set(F.improve_many(items, table.score, prefetch=table_batch))
         for ff, cover, rand, _ in raw:
             placements |= cover
         log(f"budget ${b:.2f}: {len(fleets)} fleets, {len(placements)} placements, table {len(table.memo)}")
         # this budget's fleets + the baselines; Gurobi starts from the best full covering
         pool = list(dict.fromkeys([*placements, *base_pl]))
         pools[f"{f:g}"] = pool
-        table_batch(pool)  # every candidate's estimate up front, in parallel, before the ILP reads them
-        table.save()
+        if simple:   # exact MC on every candidate; no table estimates anywhere
+            exact.batch(pool)
+            estimate = exact
+        else:
+            table_batch(pool)  # every candidate's estimate up front, in parallel, before the ILP reads them
+            table.save()
+            estimate = table.score
         gm = gate_menus(gate_tpl, pool, size=a.gate_candidates) if gate_specs else None
         gate_menus_by[f"{f:g}"] = gm
         row_f, rounds, times = {"feasible": False}, 0, {}
         covers = [c for *_, full in raw for c in full]
         if fleets:
-            best_cover = max(covers, key=lambda c: sum(map(table.score, c))) if covers else []
+            best_cover = max(covers, key=lambda c: sum(map(estimate, c))) if covers else []
             if a.compare_highs:
                 cands = [PlacementCandidate(f"c{i}", ids, exact.memo.get(ids, table.score(ids)),
                                             sum(price[m] for m in ids)) for i, ids in enumerate(pool)]
@@ -919,18 +967,22 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                     f"({'incumbent' if hs.selected else 'no incumbent'}), Gurobi {gs.solver_runtime_seconds:.1f}s "
                     f"({gs.status})")
             sol, rounds, t_ilp, t_mc, consolidated = solve_exact(
-                pool, price, exact, table.score, a.num_rsms, a.capacity, b, warm=best_cover, threads=a.gurobi_threads,
-                feat_of=feat_of if a.consolidate else None, seed=bi, u_of=u_of, prefetch=table_batch,
-                rounds=a.rounds, rsm_cost=rsm_cost, gates=gm)
+                pool, price, exact, estimate, a.num_rsms, a.capacity, b, warm=best_cover, threads=a.gurobi_threads,
+                feat_of=feat_of if (a.consolidate and not simple) else None, seed=bi + 1000 * a.seed, u_of=u_of,
+                prefetch=table_batch, rounds=a.rounds, rsm_cost=rsm_cost, gates=gm)
             main = summarize(sol, price, exact, a.num_rsms, rsm_cost, gm)
-            asc, a_rounds, a_ilp, a_mc, a_pool = lattice_ascent(
-                sol, [feat_of[m] for m in {m for ids in pool for m in ids}], u_of, exact, price, a.num_rsms,
-                a.capacity, b, threads=a.gurobi_threads, seed=bi, rounds=a.rounds, rsm_cost=rsm_cost, gates=gm)
+            if a.no_lattice or simple:
+                asc, a_rounds, a_ilp, a_mc, a_pool = sol, 0, 0.0, 0.0, 0
+            else:
+                asc, a_rounds, a_ilp, a_mc, a_pool = lattice_ascent(
+                    sol, [feat_of[m] for m in {m for ids in pool for m in ids}], u_of, exact, price, a.num_rsms,
+                    a.capacity, b, threads=a.gurobi_threads, seed=bi + 1000 * a.seed, rounds=a.rounds,
+                    rsm_cost=rsm_cost, gates=gm)
             row_f = summarize(asc, price, exact, a.num_rsms, rsm_cost, gm)
             if not row_f["feasible"] or (main["feasible"] and main["mean_availability"] > row_f["mean_availability"]):
                 row_f = {**main, "source": "main ILP (lattice ascent found nothing better)"}
             row_f["main_ilp"] = main
-            if a.tiebreak_nines > 0 and row_f["feasible"]:
+            if a.tiebreak_nines > 0 and row_f["feasible"] and not simple:
                 tb, tb_rounds, tb_ilp, tb_mc = cost_tiebreak(
                     pool, row_f["placements"], price, exact, table.score, a.num_rsms, a.capacity, b,
                     tolerance_nines=a.tiebreak_nines, threads=a.gurobi_threads, rsm_cost=rsm_cost,
@@ -951,8 +1003,13 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 f"+{consolidated} consolidation columns) -> lattice "
                 f"{row_f.get('max_availability', row_f).get('nines', float('nan')):.3f} ({a_rounds} rounds on {a_pool} columns, ILP {a_ilp:.0f}s, MC {a_mc:.0f}s)")
         times["budget_wall_s"] = time.time() - t_budget          # optimization only (excludes validation)
+        times["budget_cpu_s"] = cpu_s() - c_budget
         if vruns and not a.min_cost_anchors and row_f.get("feasible"):  # anchors: validated after carry-forward
             row_f["validated"] = validate_row(row_f)
+            if a.validate_variants:   # the deployments before the tie-break and before lattice ascent
+                for key in ("max_availability", "main_ilp"):
+                    if row_f.get(key, {}).get("feasible"):
+                        row_f[key]["validated"] = validate_row(row_f[key])
             times["validate_s"] = row_f["validated"]["seconds"]
             log(f"validated {f:.0%}: believed {row_f['nines']:.3f} -> independent {row_f['validated']['nines']:.3f} nines")
         exact.save()
@@ -1017,7 +1074,13 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
            **({"transfer": TRANSFER, "cost": "machines + replication"} if rsm_cost is not None else {}),
            "free_cost_old": free_cost, "exact_runs": exact.runs, "table_runs": table.runs,
            "table_entries": len(table.memo), "exact_scored": len(exact.memo), "fleets_per_budget": fleet_counts,
-           "new_ilp": new_rows, "old_ilp": old_rows, "baselines": baselines, "seconds": time.time() - t0}
+           "new_ilp": new_rows, "old_ilp": old_rows, "baselines": baselines, "seconds": time.time() - t0,
+           "setup_cpu_s": cpu_setup, "old_ilp_cpu_s": cpu_old, "total_cpu_s": cpu_s() - c0,
+           "exact_touched_new": len(exact.touched - touched0), "table_touched": len(table.touched),
+           "ablation": {key: getattr(a, key) for key in ("seed", "simple", "no_improve", "no_random_passes",
+                                                         "single_fleet", "no_lattice", "u_score", "consolidate",
+                                                         "rounds", "tiebreak_nines", "private_exact")}}
+    row["new_ilp_raw"] = json.loads(json.dumps(new_rows, default=str))   # per-budget results before carry-forward
     carry_forward(new_rows)
     if anchored and vruns:  # validate the plotted ILP points only (grid-only budgets are search aids)
         def check(r):
@@ -1098,6 +1161,22 @@ def main() -> int:
                          "budget and reported cost total $/h = machines + replication traffic (0 = machine-only)")
     ap.add_argument("--no-consolidate", dest="consolidate", action="store_false",
                     help="skip consolidation columns from machines with free slots")
+    # ablation switches (docs/plans/ilp-ablation.md); defaults reproduce the pipeline
+    ap.add_argument("--seed", type=int, default=0, help="candidate-generation seed (packing and consolidation RNGs)")
+    ap.add_argument("--no-improve", action="store_true", help="skip the table-scored same-AZ swap ascent")
+    ap.add_argument("--no-random-passes", action="store_true", help="deterministic coverings only")
+    ap.add_argument("--single-fleet", action="store_true", help="one knapsack fleet per budget (all-RF5 size)")
+    ap.add_argument("--no-lattice", action="store_true", help="skip dominance-lattice ascent")
+    ap.add_argument("--u-score", choices=["table", "downtime"], default="table",
+                    help="machine downtime score for fleets/packing: centroid-table MC (default) or the machine's "
+                         "own expected down fraction (no MC)")
+    ap.add_argument("--simple", action="store_true",
+                    help="knapsack fleets + covering + randomized passes, exact MC on every candidate, one ILP "
+                         "(no swaps, table estimates, consolidation, lattice or tie-break)")
+    ap.add_argument("--private-exact", action="store_true",
+                    help="shared exact cache saves compute only; a placement counts as scored once this run asks")
+    ap.add_argument("--validate-variants", action="store_true",
+                    help="also validate the pre-tie-break, pre-lattice and random-menu ILP deployments")
     a = ap.parse_args()
     if a.min_cost_anchors and not a.baseline_budgets:
         ap.error("--min-cost-anchors needs --baseline-budgets (the max-availability point sits at each baseline's cost)")

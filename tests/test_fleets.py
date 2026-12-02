@@ -59,6 +59,18 @@ def test_knapsack_fleets_respect_budget_size_and_spread():
     assert not F.fleets_for_budget(feats, u, 1.0, num_rsms=50, capacity=5)   # too small for 30 machines
 
 
+def test_single_fleet_is_one_budget_fleet_at_the_rf5_size():
+    feats = synthetic()
+    u = np.array([f.lam_t + f.lam_p for f in feats])
+    many = F.fleets_for_budget(feats, u, 30.0, num_rsms=50, capacity=5, sizes=3, repeats=2)
+    one = F.fleets_for_budget(feats, u, 30.0, num_rsms=50, capacity=5, single=True)
+    assert len(one) == 1
+    sizes = [len(f) for f in many]
+    assert min(sizes) <= len(one[0]) <= max(sizes)
+    price = {f.machine_id: f.price for f in feats}
+    assert 0.9 * 30.0 - 1e-6 <= sum(price[m] for m in one[0]) <= 30.0 + 1e-6
+
+
 def test_pack_pass_keeps_slots_and_placement_rules():
     feats = synthetic()
     by = {f.machine_id: f for f in feats}
