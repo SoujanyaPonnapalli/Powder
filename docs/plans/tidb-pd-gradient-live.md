@@ -156,7 +156,8 @@ executor outcomes.
 - [x] `powder/deploy/pd_acceptance.py`; ILP `majority_rule` and `data_band_gb`.
 - [x] Verification worker + guarded executor (`powder/deploy/repair_worker.py`); agent (`powder/deploy/powder_agent.py`).
 - [x] Evidence join and report (`powder/deploy/powder_report.py`).
-- [ ] Local TiUP tests (§8.2): needs an approved run plan (CPU/memory on the shared work VM).
+- [x] Local end-to-end tests (`infra/tidb/local_powder_check.py`, 2026-12-02; see §10).
+- [ ] Canary approval request.
 - [ ] Fault injection into `systikv` stores: the exec #8 injector (`injector: trace:<file>`) does not exist yet.
 - [ ] Canary approval request.
 
@@ -172,3 +173,32 @@ Implementation notes (2026-12-02):
 - PD is built `without_dashboard`; four scheduler tests that need PD's failpoints are skipped (they fail identically on
   unmodified PD).
 - `.gitignore`'s `*.log` also hides new log fixtures; the Powder fixture is stored as `.txt`.
+
+## 10. Local end-to-end results and what they changed (2026-12-02)
+
+`infra/tidb/local_powder_check.py` runs a real v8.5.8 cluster on the work VM (3 PD, 1 TiDB, 7 user + 3 system TiKV on
+catalogue machines with real region labels, RF=3) through the production code paths (install, updater, worker and
+executor, report). Eleven runs; each found something to fix:
+
+| Found | Fix |
+|---|---|
+| TiKV silently keeps `max-peer-down-duration` at 10m unless it is >= `peer-stale-state-check-interval` (default 5m) < `abnormal-leader-missing-duration` < `max-leader-missing-duration` | driver sets all four; spec warning |
+| PD refuses `replication.*` changes once placement rules replace the default rule | install/rollback set the user-data isolation in the placement-rule bundle, surface PD's reply |
+| Cap at 25% each starved repairs with two candidates | cap never stricter than an even split over the allowed candidates (Go and Python) |
+| Restricted ILP returned 21 free same-region moves where one sufficed; balance-region then undid them | fewest replica moves first |
+| Executor read `CANCEL` from PD's follow-up operator although its move finished | success judged from the Region's voters |
+| Evidence join credited operators to the wrong choice | join from each operator back to its choice |
+| Availability-first balance over *all* acceptable targets oscillated: 931 balance operators, 87 back-and-forth vs stock 21 / 0 under the same load | only targets within PD's tolerance band of its own lowest-score pick; 10-minute cooldown against moving a Region back |
+| After a PD leader change the new leader lacked one store's heartbeat; the native fallback put two replicas in one region | Powder never breaks the majority rule: it waits instead (stock PD does the same at `isolation-level: region`) |
+| Rules posted before data: a rule-boundary split raced `SPLIT TABLE`; rules after data with isolation `region`: misplaced Regions dead-ended | driver: rules after data, no isolation until placed, then the mode's isolation |
+
+Final run (run 11, `outputs/tidb/local-powder-20261202T221112Z/summary.json`, git-ignored): **23/23 checks passed**, including
+the executor fixing a violated fleet target with one move that balance-region did not undo. Across runs 10-11: repairs are scored and every repair operator goes to the
+chosen store; uncapped choices are the exact NO_ORPHANS best within the tie threshold; the majority rule holds through
+store kills, a PD leader restart and a write workload; the updater covers new placements within ~1-3 s; balance under
+the same imbalance and load: 144 / 54 moves and 0 / 0 back-and-forth (Powder) vs 118 / 44 and 52 / 1 (stock); no location moves at idle.
+Stock churn varies a lot between runs (21-118 moves, 0-52 back-and-forth). One hot Region was moved 44-52 times in
+both modes: PD's own balancing of a growing hot range, not a Powder effect.
+
+Open (needs a decision): with two candidates the even-split cap sends about half of a wave to the less available store
+(capped choices showed up to 34-80% higher exact unavailability).
