@@ -102,3 +102,67 @@ def test_invalid_transition_inputs_and_infeasible_budget():
     result = solve_transition_gurobi([OLD, NEW], prices, capacity=1, budget=0.1,
                                      transition=problem([shard], LOC, cap=0))
     assert result.status == "infeasible" and not result.selected
+
+
+LOC2 = {m: ("r1", "z1") for m in "abcdefgh"}
+
+
+def _solve_local(candidates, shards, alternatives, **kwargs):
+    from powder.faults.gurobi_ilp import local_repair_menus
+
+    return solve_transition_gurobi(candidates, {m: 0.1 for m in LOC2}, capacity=1, budget=None,
+                                   transition=problem(shards, LOC2), shard_menus=local_repair_menus(shards, alternatives),
+                                   **kwargs)
+
+
+def test_pinned_shard_never_moves_but_still_uses_capacity():
+    s1_old = PlacementCandidate("s1-old", ("a", "b", "c"), 0.99, 0.3)
+    s1_better = PlacementCandidate("s1-better", ("b", "c", "h"), 0.9999, 0.3)
+    s2_old = PlacementCandidate("s2-old", ("d", "e", "f"), 0.9, 0.3)
+    s2_needs_a = PlacementCandidate("s2-a", ("a", "e", "f"), 0.9999, 0.3)
+    s2_ok = PlacementCandidate("s2-g", ("d", "e", "g"), 0.999, 0.3)
+    cands = [s1_old, s1_better, s2_old, s2_needs_a, s2_ok]
+    shards = [ShardSpec("s1", 0, 10, s1_old.machine_ids), ShardSpec("s2", 0, 10, s2_old.machine_ids)]
+    free = solve_transition_gurobi(cands, {m: 0.1 for m in LOC2}, capacity=1, budget=None,
+                                   transition=problem(shards, LOC2))
+    assert dict(free.shard_placements)["s1"] == s1_better.machine_ids  # unrestricted, s1 would move
+    local = _solve_local(cands, shards, {"s2": [s2_needs_a.machine_ids, s2_ok.machine_ids]})
+    # s1 is pinned on a, b, c; with capacity 1, s2 cannot take a and settles for g.
+    assert dict(local.shard_placements) == {"s1": s1_old.machine_ids, "s2": s2_ok.machine_ids}
+
+
+def test_pinned_shard_counts_toward_the_fleet_unavailability_target():
+    s1_old = PlacementCandidate("s1-old", ("a", "b", "c"), 0.999, 0.3)
+    s2_old = PlacementCandidate("s2-old", ("d", "e", "f"), 0.99, 0.3)
+    s2_cheap = PlacementCandidate("s2-cheap", ("d", "e", "f", "g"), 0.995, 0.4)
+    s2_best = PlacementCandidate("s2-best", ("d", "e", "g"), 0.9995, 0.3)
+    cands = [s1_old, s2_old, s2_cheap, s2_best]
+    shards = [ShardSpec("s1", 0, 10, s1_old.machine_ids), ShardSpec("s2", 0, 10, s2_old.machine_ids)]
+    alts = {"s2": [s2_cheap.machine_ids, s2_best.machine_ids]}
+    # Fleet cap 1,600 ppm: s1 contributes 1,000, so s2 must reach <= 600 ppm -> only s2-best qualifies.
+    tight = _solve_local(cands, shards, alts, minimize_cost=True, max_unavailability_ppm=1_600)
+    assert dict(tight.shard_placements) == {"s1": s1_old.machine_ids, "s2": s2_best.machine_ids}
+    infeasible = _solve_local(cands, shards, alts, minimize_cost=True, max_unavailability_ppm=1_400)
+    assert infeasible.status == "infeasible"
+
+
+def test_shard_menu_validation():
+    from powder.faults.gurobi_ilp import local_repair_menus
+
+    shard = ShardSpec("s", 0, 100, OLD.machine_ids)
+    prices = {m: 0.1 for m in LOC}
+    kwargs = dict(capacity=1, budget=None, transition=problem([shard], LOC))
+    with pytest.raises(ValueError, match="unknown shard"):
+        solve_transition_gurobi([OLD, NEW], prices, shard_menus={"x": [OLD.machine_ids]}, **kwargs)
+    with pytest.raises(ValueError, match="empty"):
+        solve_transition_gurobi([OLD, NEW], prices, shard_menus={"s": []}, **kwargs)
+    with pytest.raises(ValueError, match="not a candidate"):
+        solve_transition_gurobi([OLD, NEW], prices, shard_menus={"s": [("a", "b", "x")]}, **kwargs)
+    pinned = solve_transition_gurobi([OLD, NEW], prices, shard_menus={"s": [tuple(reversed(OLD.machine_ids))]},
+                                     **kwargs)
+    assert pinned.shard_placements == (("s", OLD.machine_ids),)  # order-insensitive, and NEW is not allowed
+    assert local_repair_menus([shard], {}) == {"s": {tuple(sorted(OLD.machine_ids))}}
+    with pytest.raises(ValueError, match="unknown shards"):
+        local_repair_menus([shard], {"x": [NEW.machine_ids]})
+    with pytest.raises(ValueError, match="current placement"):
+        local_repair_menus([ShardSpec("s", 0, 100, ())], {})

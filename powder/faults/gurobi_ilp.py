@@ -14,7 +14,7 @@ import math
 import time
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable, Literal, Mapping, Sequence
+from typing import Callable, Collection, Literal, Mapping, Sequence
 
 from powder.placement_optimizer import PlacementCandidate, PlacementSolution, SelectedCandidate
 from .composed_availability import CandidateTimeline
@@ -150,6 +150,22 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
                              replication_cost_per_hour=running_usd_h, gate_selected=gate_selected)
 
 
+def local_repair_menus(shards: Sequence[ShardSpec],
+                       alternatives: Mapping[str, Sequence[Sequence[str]]]) -> dict[str, set[tuple[str, ...]]]:
+    """Menus for a local repair: shards with alternatives may keep their placement or take one of them; every other
+    shard is pinned to its current placement (docs/plans/tidb-pd-gradient-repair.md §4)."""
+    menus = {}
+    for shard in shards:
+        if not shard.old_placement:
+            raise ValueError(f"shard {shard.shard_id!r} needs its current placement")
+        current = tuple(sorted(shard.old_placement))
+        menus[shard.shard_id] = {current} | {tuple(sorted(p)) for p in alternatives.get(shard.shard_id, ())}
+    unknown = set(alternatives) - set(menus)
+    if unknown:
+        raise ValueError(f"alternatives for unknown shards {sorted(unknown)}")
+    return menus
+
+
 def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Mapping[str, float], *,
                             capacity: int, budget: float | None, transition: TransitionProblem,
                             warm_start: Sequence[tuple[str, ...]] = (), time_limit: float = 120.0,
@@ -160,8 +176,13 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
                             composed_objective: Literal["single", "full"] = "single",
                             shard_weights: Mapping[str, float] | None = None,
                             min_single_access: float | None = None,
-                            min_full_access: float | None = None) -> PlacementSolution:
+                            min_full_access: float | None = None,
+                            shard_menus: Mapping[str, Collection[Sequence[str]]] | None = None) -> PlacementSolution:
     """Choose one candidate per named shard under an all-in hourly budget.
+
+    ``shard_menus`` optionally restricts named shards to the listed placements (machine IDs, any order); shards not
+    in it may choose any candidate. A one-entry menu pins a shard: it cannot move but still uses machine capacity,
+    the budget and its share of the availability objective or floors (see :func:`local_repair_menus`).
 
     With ``composed``, candidate outcomes come from the SAME shared-fault
     trajectory; ``single`` maximizes weighted one-shard access, ``full`` uses
@@ -219,6 +240,20 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
         raise ValueError("all candidate machines need finite nonnegative prices")
     if len({c.machine_ids for c in candidates}) != len(candidates):
         raise ValueError("duplicate candidate placements")
+    menus = None
+    if shard_menus is not None:
+        known = {tuple(sorted(c.machine_ids)) for c in candidates}
+        shard_ids = {s.shard_id for s in shards}
+        menus = {}
+        for shard_id, menu in shard_menus.items():
+            if shard_id not in shard_ids:
+                raise ValueError(f"shard_menus names unknown shard {shard_id!r}")
+            keys = {tuple(sorted(p)) for p in menu}
+            if not keys:
+                raise ValueError(f"shard_menus[{shard_id!r}] is empty")
+            if not keys <= known:
+                raise ValueError(f"shard_menus[{shard_id!r}] lists a placement that is not a candidate")
+            menus[shard_id] = keys
     for c in candidates:
         if not c.machine_ids or len(set(c.machine_ids)) != len(c.machine_ids):
             raise ValueError("candidate placements must have distinct machines")
@@ -236,6 +271,8 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
         for j, c in enumerate(candidates):
             if composed is not None and c.machine_ids not in composed.local_ok[shard.shard_id]:
                 continue  # candidate not evaluated for this shard on the shared trace
+            if menus is not None and shard.shard_id in menus and tuple(sorted(c.machine_ids)) not in menus[shard.shard_id]:
+                continue  # restricted (e.g. pinned) shard
             moved = migration_cost(shard.old_placement, c.machine_ids, shard.partition_gb,
                                    transition.locations, transition.region_price) if has_old[i] else None
             additions = moved.replica_additions if moved else 0
