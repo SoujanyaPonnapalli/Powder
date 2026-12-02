@@ -46,8 +46,11 @@ Missing, in the order they block a live test:
    `reload`/`restart`. Fallback if it does not: have the patch also read the two settings from a file next to the PD
    config.
 6. **Discretionary schedulers stay on (decided 2026-12-02)** because the experiments run a workload with injected
-   failures. Their operators are attributed by kind (§6), and the report measures how often they move a replica the
-   oracle placed. If that is frequent, §5b adds an availability guard to their target choice.
+   failures, and they become availability-first within PD's own acceptance tests (§5b).
+7. **Location rules (decided 2026-12-02, §5c).** `fixBetterLocation` is turned off for Powder runs. One hard rule
+   replaces PD's isolation tiers on every Powder-ranked choice: **no AWS region may hold a majority of a Region's
+   replicas** (at most (RF-1)/2 per region, so one region outage cannot take quorum). The Markov gradient does not
+   model region or AZ outages and is not adjusted for them; the rule covers them.
 
 ## 2. Catalogue machines in the spec, and the table from the live cluster
 
@@ -128,25 +131,71 @@ Missing, in the order they block a live test:
   - escalations to the global solve are logged, not executed, in this phase.
 - Tests: fake PD API (as in the existing deploy tests) for the guards; the local TiUP cluster for real operators.
 
-## 5b. If balance-region or hot-region undo the oracle's choices
+## 5b. Availability-first balance-region and hot-region, within PD's acceptance tests
 
-Both stay on (decision 6). What they can do to this experiment:
+What each scheduler is for, from the pinned source (`pkg/schedule/schedulers/`):
 
-- **balance-region** moves peers to equalize PD's region score across stores. It respects placement rules and
-  isolation (with `isolation-level: region`, a peer only moves to another store of the same AWS region), but it knows
-  nothing about availability. It can move a replica the oracle placed on a reliable machine to a less reliable one in the
-  same region. It also rearranges Powder's *initial* placement without any failure, and new Regions from splits start on
-  their parent's stores and are then spread by it.
-- **hot-region** moves leaders and, for write hotspots, peers, by load. Leader moves do not change placement; peer moves
-  do, with the same blindness to availability.
-- The oracle's tie-break already prefers the store with the lower region score, which reduces balance-region's urge to
-  move it. Repair operators and balance/hot operators are distinguishable in PD's log (operator description and kind),
-  so attribution is possible either way.
-- Report per run: count of balance/hot peer moves on user Regions, how many moved a replica placed by an oracle
-  decision, and the change in predicted unavailability of each such move (from the gradient table).
-- Follow-up only if that is frequent: extend the patch so balance-region's and hot-region's candidate targets are also
-  filtered through the oracle (reject targets that raise the Region's predicted unavailability by more than the tie
-  threshold). Not in this plan's first implementation.
+- **balance-region** equalizes each store's *region score*: roughly the total size of its Regions, rising steeply as
+  free disk falls below `high-space-ratio`/`low-space-ratio` (`core.StoreInfo.RegionScore`). One move per tick: highest
+  score source, a random non-hot healthy Region on it, targets passing the hard filters (`PlacementSafeguard`, store
+  state, snapshot limits). PD's **acceptance test** is `shouldBalance`: after the move (with in-flight operators and
+  the tolerance `max(1, 0.005 x max store Region count)` average Region sizes on each side) the source still scores
+  higher than the target. Trying the lowest-score target first is only a convergence preference.
+- **hot-region** spreads read/write load (bytes, keys, queries in a configured priority) with hot-peer statistics. It
+  transfers leaders, moves peers (write bytes/keys, and non-leader reads), swaps with a "revert" Region, or splits a
+  too-hot Region. Each (source, hot peer, destination) gets a progressive rank (4: both dimensions more balanced ...
+  -1: unusable). PD's **acceptance test** is the best rank tier found (and the same revert status); the later
+  comparisons (source/destination load, peer rates) only order solutions within a tier.
+
+Change (in the patch, with Go tests; per-scheduler on/off flags):
+
+1. balance-region: collect *every* target that passes the hard filters, `shouldBalance` and the majority rule
+   (decision 7); pick the lowest predicted unavailability; within the 1% tie use PD's lowest-score order. It still makes
+   a move whenever PD would.
+2. hot-region (peer moves only): among solutions in PD's best rank tier with the same revert status, compare predicted
+   unavailability before PD's load tie-breaks; candidates that break the majority rule are skipped. The tier is never
+   lowered, so the hotspot is relieved as much as stock PD would relieve it. Leader transfers and splits do not change
+   placement and are untouched.
+3. If every acceptable move raises predicted unavailability, PD still makes the move, choosing the least bad one. The
+   moved Region is then an affected Region for the verification worker (§5a), which re-certifies it and, if a fleet
+   target is violated, plans a local fix.
+4. Scores come from an in-PD Go scorer reading the same v2 table file (reload on change); a cross-language test checks
+   that Go and Python give identical scores. A Region without an entry keeps stock behaviour.
+5. No oscillation with the executor: its local search only proposes moves that pass the same tests (target region
+   score below the source's, majority rule), and a Region it moved gets a balance cooldown. Churn is reported.
+
+## 5c. Location rules
+
+- **`fixBetterLocation` off.** The rule checker calls it unconditionally (`checker/rule_checker.go:194`);
+  `enable-location-replacement` only gates the legacy replica checker. The patch makes the rule checker respect a
+  Powder option (default: on, i.e. stock), set off in Powder runs.
+- **Repair candidates when the oracle is on:** every store that passes PD's hard filters (excluded, storage threshold,
+  special use, store state) and the majority rule, instead of only PD's top distinct-score tier
+  (`KeepTheTopStores` in `SelectStoreToAdd`). The oracle ranks them by the gradient alone. When the oracle is off or
+  defers, PD's native selection (including its tiers) is unchanged.
+- **`isolation-level`:** with `region`, RF=5/7 across four US regions can dead-end: once the survivors cover all four
+  regions, `NewIsolationFilter` rejects every store and PD cannot add the replacement (from
+  `filter/filters.go:951`; to be confirmed by a Go test on stock PD). Powder runs leave `isolation-level` unset; the
+  majority rule is the hard constraint. The stock arm keeps the current setting.
+- Kept as is: repair actions, store-health filters, storage thresholds, `SelectStoreToRemove`'s preference, and the
+  safeguards that stop balance/hot moves from lowering a Region's isolation score.
+
+## 5d. ILP output versus PD's tests
+
+Checked on the archived deployments (`outputs/figs/deployments/rows/{x1,x30}-rho1.json`, all budgets, 750 Regions):
+per-machine Region counts within each AWS region differ by 0-1 (the ILP fills each active machine to capacity), so
+balance-region would not act; 0 of 750 put a majority in one region. With `fixBetterLocation` off, 121 RF=5 placements
+that use three regions where four are possible are no longer a conflict.
+
+Remaining risk: the ILP counts replica slots, PD balances bytes, and Regions split under load. Prevention:
+- `powder/deploy/pd_acceptance.py`: given placements, store labels, Region sizes and PD config, report the store pairs
+  where `shouldBalance` would fire (PD's tolerance formula) and majority-rule violations. Used to gate ILP output before
+  deployment, to filter local-search alternatives and executor moves, and in the global re-solve.
+- ILP: a minimum-occupancy constraint (per active machine, in GB) so data per machine within an AWS region stays inside
+  PD's band, and the majority rule as a candidate filter.
+- Local no-failure soak: load an ILP placement, run an hour, expect no balance or location operators.
+- Splits under a workload are still rebalanced by PD, now availability-first (§5b); the daily re-solve uses measured
+  Region sizes.
 
 ## 6. Evidence and checks
 
@@ -178,7 +227,11 @@ Every decision is joined three ways: PD's oracle log line (§3.1), the oracle's 
    - table update: a repair creates a new placement, the updater adds it, a later failure in it is ranked;
    - executor: a fleet target set tight enough that the repair violates it; the worker's moves are submitted and finish;
      an epoch change between plan and execution skips the move;
-   - with a light workload running, balance-region and hot-region on: operators attributed by kind.
+   - with a light workload running, balance-region and hot-region on: every balance/hot peer move passes PD's acceptance
+     test and the majority rule and is the most available acceptable target; operators attributed by kind;
+   - no-failure soak with an ILP placement: no balance or location operators (§5d);
+   - RF=5: a repair whose survivors cover four regions succeeds with `isolation-level` unset; stock PD's dead end with
+     `isolation-level: region` is reproduced (Go test first).
    The Region count is small; this proves wiring and safety, not availability.
 3. **AWS canary** (separate approval, `docs/plans/tidb-pd-aws-repair-canary.md` updated for v2): smallest spec with
    ≥ 2 user TiKV of different classes in every region, one injected TiKV stop past both repair gates, three arms
@@ -188,7 +241,9 @@ Every decision is joined three ways: PD's oracle log line (§3.1), the oracle's 
 
 - TiKV slots are catalogue machines; no frailty multipliers.
 - The verification worker has an executor that runs during tests (guarded, off by default in the spec).
-- balance-region and hot-region stay on; their effect is measured (§5b).
+- balance-region and hot-region stay on and become availability-first within PD's acceptance tests (§5b).
+- `fixBetterLocation` is off for Powder runs; the only location rule is no majority in one AWS region; the Markov
+  gradient is not adjusted for correlated outages (§5c).
 
 Open: the local cluster needs catalogue machines whose labels fake three regions; real AWS regions only in the canary.
 
@@ -200,7 +255,11 @@ Open: the local cluster needs catalogue machines whose labels fake three regions
 - [ ] Install stage (patch binary, drop-in, rolling restart, verification, manifest), rollback; fake-runner tests.
 - [ ] Table updater loop and push.
 - [ ] Verification worker with the guarded operator executor (§5a); fake-PD tests.
-- [ ] Balance/hot-region attribution in the report (§5b).
+- [ ] Patch: `fixBetterLocation` option; repair candidates beyond the top isolation tier with the majority rule;
+      isolation dead-end Go test (§5c).
+- [ ] Patch: availability-first balance-region and hot-region with the Go scorer and cross-language test (§5b).
+- [ ] `pd_acceptance.py`; ILP minimum-occupancy constraint and majority filter; no-failure soak (§5d).
+- [ ] Balance/hot-region attribution and churn in the report.
 - [ ] Evidence join and per-wave report (incl. realized ranking regret).
 - [ ] Local TiUP cluster tests (§7.2).
 - [ ] Update the AWS canary plan; request approval with a cost quote.
