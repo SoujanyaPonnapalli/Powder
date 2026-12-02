@@ -3,8 +3,7 @@
 Status: proposed 2026-12-02; **no PD rebuild on a cluster, deployment, fault injection or paid run is authorized by this
 plan.** Builds on `docs/plans/tidb-pd-gradient-repair.md` (oracle v2, merged in `19254bd`) and replaces the
 score-table assumptions of `docs/plans/tidb-pd-aws-repair-canary.md`. Scope: the **repair hook** (missing, down or
-offline peer). The MC re-certification / local-search worker runs in **advise-only** mode here; executing its moves is a
-separate decision (§7).
+offline peer), plus an **executor** for the MC verification worker's moves that runs during tests (§5a).
 
 ## 0. What exists and what is missing
 
@@ -15,8 +14,11 @@ filtered (200 ms deadline, native fallback, epoch re-check); the v2 gradient tab
 
 Missing, in the order they block a live test:
 
-1. **Rates that match the injected faults.** Deployed TiKV slots are *library machine classes* at a region
-   (`machine/ford10-google-storage@us-east-1`), not catalogue machines; the v2 exporter only reads catalogue machines.
+1. **Catalogue machines in the deployment spec.** The spec (written for exec #7, before the catalogue) names each TiKV
+   slot by a fault-library *machine class* at a region (`machine/ford10-google-storage@us-east-1`). The fault model
+   already supports catalogue machines: `powder.faults.catalogue.trace` emulates them with the same hazards the MC and
+   ILP use, and the v2 exporter's `machine_rates` reads them. Only the spec, topology labels and the store-to-machine
+   mapping need to accept them (§2).
 2. **A table built from the live cluster**: PD store IDs and labels, the current user-Region placements, and each store's
    slot, all read after install.
 3. **A patched PD binary** built reproducibly and installed on every PD member; the oracle URL and model ID in each PD
@@ -28,12 +30,10 @@ Missing, in the order they block a live test:
 
 ## 1. Decisions (proposed; ⚑ = needs the user)
 
-1. ⚑ **Rate model per store: machine-class rates, no frailty.** A store's rates are
-   `convert.machine_node_config(lib, machine_class, region, level=scenario level)`. The fault injector also draws a
-   per-slot frailty multiplier (`trace.frailty_draws`), and a fresh one after every permanent failure. Using it would give
-   the oracle knowledge an operator does not have. Alternative: include first-incarnation frailty as an "oracle knows the
-   machine" upper bound arm. Consequence of the default: stores of the same class in the same region tie, so the
-   gradient decides *between classes* and the 1% tie rule then picks the cheaper store, then PD's region score.
+1. **Each TiKV slot is a catalogue machine (decided 2026-12-02); no frailty multipliers.** A store's rates are
+   `catalogue.node_config(machine)` under the scenario's planned downtime (the exporter's `machine_rates`), the same
+   model the ILP and MC use. Every catalogue machine has its own rates, so the gradient distinguishes individual
+   stores, not just classes.
 2. **Only user Regions are advised.** Placements on `systikv` stores get no table entries; their repairs defer to PD
    (`no_gradient_entry`). The validated system/user placement rules are unchanged.
 3. **One table for all PD members.** The controller builds it and copies it to every PD host. Every PD member runs the
@@ -45,16 +45,22 @@ Missing, in the order they block a live test:
    `tiup cluster reload` regenerates). To verify in the local test: TiUP's unit for v8.5.8 keeps drop-ins across
    `reload`/`restart`. Fallback if it does not: have the patch also read the two settings from a file next to the PD
    config.
-6. **Discretionary schedulers.** During repair experiments, keep PD's safety repair on and pause `balance-region` and
-   `hot-region` for user Regions (or record their operators separately), so a later balance move is not misattributed
-   to the oracle's choice.
+6. **Discretionary schedulers stay on (decided 2026-12-02)** because the experiments run a workload with injected
+   failures. Their operators are attributed by kind (§6), and the report measures how often they move a replica the
+   oracle placed. If that is frequent, §5b adds an availability guard to their target choice.
 
-## 2. Rates and the table from the live cluster
+## 2. Catalogue machines in the spec, and the table from the live cluster
 
+- Spec: a top-level `catalogue:` (path to a catalogue file, hash recorded) and slots `NAME: {machine: m00131}`.
+  The slot's AWS region and AZ come from the catalogue machine and must be allowed by the spec's regions; library
+  machine classes stay accepted for existing specs. `machine_class` label = the catalogue machine ID (labels allow
+  it), so PD's request carries it and the table's label check binds each store to its machine.
+- Fault injection (exec #8, `injector: trace:<file>`, not implemented yet) must generate its trace with
+  `catalogue.trace` for these slots; the oracle's rates and the injected faults then come from the same machine.
 - New `powder/deploy/oracle_table.py`:
-  - `store_slots(stores_doc, spec)`: PD store ID -> slot, from the `host` label (`topology.store_labels` sets it to the
-    node name) and the spec's slot list. Fails if a store's labels disagree with the spec.
-  - `slot_rates(lib, spec, scenario)`: slot -> `ExtractedRates` via `machine_node_config` (decision 1), plus $/h.
+  - `store_machines(stores_doc, spec)`: PD store ID -> catalogue machine, from the `host` label (the node name) and the
+    spec. Fails if a store's labels disagree with the spec.
+  - Rates and $/h via the exporter's `machine_rates` (decision 1).
   - `user_placements(regions_doc, system_store_ids)`: distinct voter store sets of user Regions (Region map from
     `regionmap.from_pd_json`).
   - `build_live_table(...)`: calls `build_gradient_table`; `model_id` = hash of spec, fault-library hashes, scenario,
@@ -81,8 +87,8 @@ Missing, in the order they block a live test:
 
 ## 4. Oracle service and PD environment (install path)
 
-- `spec.oracle`: `enabled`, `scenario`, `tie_rel`, `cap` (fraction, min, window), `include_frailty` (decision 1),
-  `pd_binary` (path to the patched tarball). Parsed today: `enabled` only.
+- `spec.oracle`: `enabled`, `scenario`, `tie_rel`, `cap` (fraction, min, window), `pd_binary` (path to the patched
+  tarball), `verify` (§5a). Parsed today: `enabled` only.
 - New install stage after the health gate (`powder/deploy/oracle_install.py`), only when enabled:
   1. Copy the repo's `powder/` package subset and `infra/tidb/oracle_server.py` to each PD host. The server needs only
      the standard library plus `powder.deploy.pd_gradients`/`pd_oracle`; trim their imports so serving needs no
@@ -108,6 +114,40 @@ Missing, in the order they block a live test:
 - Store label change or a new store: rebuild with a new `model_id` and push to all PD members, then update the drop-in
   model ID with a rolling PD restart. Rare; done by hand in experiments.
 
+## 5a. Verification worker and executor (runs during tests)
+
+- Controller process `powder-repair-verify`: when a repair wave ends (no pending repair operators for user Regions
+  for 60 s after the last store-down event), build `FleetState` from the Region map and the spec's catalogue machines,
+  run `repair_plan` (MC re-certification, fleet check, budgeted local search, restricted ILP), and log the decision.
+- **Executor** (`spec.oracle.verify.execute: true`, off by default): submits each move as a PD operator,
+  `POST /pd/api/v1/operators {"name": "transfer-peer", "region_id", "from_store_id", "to_store_id"}` (the API behind
+  `pd-ctl operator add transfer-peer`), then waits for the operator to finish. Guards:
+  - re-read the Region before each move; skip it if its epoch or peers changed since the plan;
+  - at most `verify.max_moves_per_wave` (default 10) operators, one per Region at a time, and only for user Regions;
+  - stop issuing on any failed operator or when a new store goes down (a new wave starts);
+  - escalations to the global solve are logged, not executed, in this phase.
+- Tests: fake PD API (as in the existing deploy tests) for the guards; the local TiUP cluster for real operators.
+
+## 5b. If balance-region or hot-region undo the oracle's choices
+
+Both stay on (decision 6). What they can do to this experiment:
+
+- **balance-region** moves peers to equalize PD's region score across stores. It respects placement rules and
+  isolation (with `isolation-level: region`, a peer only moves to another store of the same AWS region), but it knows
+  nothing about availability. It can move a replica the oracle placed on a reliable machine to a less reliable one in the
+  same region. It also rearranges Powder's *initial* placement without any failure, and new Regions from splits start on
+  their parent's stores and are then spread by it.
+- **hot-region** moves leaders and, for write hotspots, peers, by load. Leader moves do not change placement; peer moves
+  do, with the same blindness to availability.
+- The oracle's tie-break already prefers the store with the lower region score, which reduces balance-region's urge to
+  move it. Repair operators and balance/hot operators are distinguishable in PD's log (operator description and kind),
+  so attribution is possible either way.
+- Report per run: count of balance/hot peer moves on user Regions, how many moved a replica placed by an oracle
+  decision, and the change in predicted unavailability of each such move (from the gradient table).
+- Follow-up only if that is frequent: extend the patch so balance-region's and hot-region's candidate targets are also
+  filtered through the oracle (reject targets that raise the Region's predicted unavailability by more than the tie
+  threshold). Not in this plan's first implementation.
+
 ## 6. Evidence and checks
 
 Every decision is joined three ways: PD's oracle log line (§3.1), the oracle's decision log, and PD's operator log
@@ -119,7 +159,8 @@ Every decision is joined three ways: PD's oracle log line (§3.1), the oracle's 
 - per-store pick counts (herding cap working);
 - for each chosen store, the exact NO_ORPHANS/COLLAPSED/SIMPLIFIED unavailability of the new placement and of the best
   candidate (offline, from the logged candidate list), i.e. realized ranking regret;
-- the advise-only verification worker's result (`repair_plan` status and the `pd-ctl` commands it would issue).
+- the verification worker's decision and, when the executor ran, each operator's outcome;
+- balance/hot peer moves that touched oracle-placed replicas (§5b).
 
 ## 7. Tests, in order
 
@@ -134,25 +175,32 @@ Every decision is joined three ways: PD's oracle log line (§3.1), the oracle's 
    - oracle killed mid-wave: PD falls back (circuit breaker opens), repairs complete;
    - PD leader restart mid-wave: the new leader keeps using its own oracle;
    - second failure in an RF=5 variant: ranked, not deferred; RF=3 two-down: deferred;
-   - table update: a repair creates a new placement, the updater adds it, a later failure in it is ranked.
+   - table update: a repair creates a new placement, the updater adds it, a later failure in it is ranked;
+   - executor: a fleet target set tight enough that the repair violates it; the worker's moves are submitted and finish;
+     an epoch change between plan and execution skips the move;
+   - with a light workload running, balance-region and hot-region on: operators attributed by kind.
    The Region count is small; this proves wiring and safety, not availability.
 3. **AWS canary** (separate approval, `docs/plans/tidb-pd-aws-repair-canary.md` updated for v2): smallest spec with
    ≥ 2 user TiKV of different classes in every region, one injected TiKV stop past both repair gates, three arms
    (stock, patched-off, patched-on). Cost quote and teardown owner in the approval request.
 
-## 8. Open questions for the user
+## 8. Decisions taken 2026-12-02
 
-- ⚑ Decision 1: class rates only, or also an "oracle knows frailty" arm?
-- ⚑ Advise-only for the MC verification worker in this phase, or also an executor for its `pd-ctl` commands?
-- ⚑ Is pausing `balance-region`/`hot-region` during repair experiments acceptable (decision 6)?
+- TiKV slots are catalogue machines; no frailty multipliers.
+- The verification worker has an executor that runs during tests (guarded, off by default in the spec).
+- balance-region and hot-region stay on; their effect is measured (§5b).
+
+Open: the local cluster needs catalogue machines whose labels fake three regions; real AWS regions only in the canary.
 
 ## 9. Checklist
 
-- [ ] Rates from machine classes; live table builder and `--live` exporter; tests.
+- [ ] Spec/topology accept catalogue machines; live table builder and `--live` exporter; tests.
 - [ ] Slim serving imports; oracle service unit and probe.
 - [ ] Patch: decision log line, circuit breaker, Go tests; reproducible PD build script.
 - [ ] Install stage (patch binary, drop-in, rolling restart, verification, manifest), rollback; fake-runner tests.
 - [ ] Table updater loop and push.
+- [ ] Verification worker with the guarded operator executor (§5a); fake-PD tests.
+- [ ] Balance/hot-region attribution in the report (§5b).
 - [ ] Evidence join and per-wave report (incl. realized ranking regret).
 - [ ] Local TiUP cluster tests (§7.2).
 - [ ] Update the AWS canary plan; request approval with a cost quote.
