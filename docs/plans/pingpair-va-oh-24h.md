@@ -105,3 +105,25 @@ T = 1 s. One such event in 24 h does not pin down its rate.
 
 Evidence: `outputs/pingpair/pingpair-va-oh-20261201-013343/data/<host>/*.jsonl.gz` (all summaries, events, pause and system samples), `analysis/summary.json`,
 `percpu-steal-snapshots.jsonl`, manifest, cleanup and cost records. Analysis: `scripts/analyze_pingpair.py`.
+
+## Follow-up: 1 h run under full load (2026-12-02)
+
+**Why.** The 24 h run had idle hosts: no steady heartbeat gap reached 50 ms. Real TiKV hosts are busy, so the user
+asked to verify that bound with every core, memory and the disk loaded on both machines.
+
+**What runs.** Same two hosts and measurement as above (`pp-a` us-east-1, `pp-b` us-east-2, `i4i.2xlarge`; UDP
+probe/echo, 1 kHz TCP heartbeat stream, send lateness, pause detector on vCPU 7, minute sampler), launched with
+`python infra/tidb/run_pingpair.py --yes --hours 1 --stress --handle pingpair-va-oh-stress-<UTC>`. On both hosts,
+for the whole measurement, at normal priority (the probes get no priority boost):
+
+    stress-ng --cpu 0 --vm 4 --vm-bytes 40% --hdd 4 --hdd-bytes 8g --temp-path /mnt/nvme --timeout 3600s
+
+i.e. one CPU worker per vCPU (8), four memory workers churning 40% of RAM, four write-heavy disk workers on the
+local NVMe instance store (formatted and mounted at boot; the probes write their own data to the root volume). The
+sampler now also records steal per vCPU.
+
+**Bounds.** 1 h measurement; self-shutdown backstop at 3 h; at most 2 × $0.686 × 3 h = $4.12 compute (about $2
+expected). Collection and exact-handle teardown are automatic, as in the 24 h run.
+
+**Question answered.** Under load, do all heartbeat gaps and RTTs stay under 50 ms? Compare gap/RTT/lateness/pause
+maxima and ≥ 5/25/50 ms rates to the 24 h idle run.

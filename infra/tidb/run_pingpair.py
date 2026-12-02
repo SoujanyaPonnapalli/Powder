@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import ipaddress
 import json
+import math
 import shlex
 import signal
 import subprocess
@@ -31,7 +32,8 @@ TYPE = "i4i.2xlarge"
 NODES = (NodePlan("pp-a", "pingpair", "us-east-1", TYPE), NodePlan("pp-b", "pingpair", "us-east-2", TYPE))
 REGIONS = tuple(n.region for n in NODES)
 RATE_USD_PER_H = 0.686
-BACKSTOP_H = 26
+BACKSTOP_H = 26           # for the 24 h run; generally hours + 2, rounded up
+STRESS_VM_BYTES = "40%"   # of total memory, shared by the vm workers
 MAX_HOURS = 24
 REMOTE = "/home/ubuntu/pingpair"
 DATA = "/data/pingpair"
@@ -42,16 +44,41 @@ def sha(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def preview(hours: float) -> dict:
-    return {"nodes": {n.name: n.region for n in NODES}, "type": TYPE, "hours": hours, "backstop_h": BACKSTOP_H,
+def backstop_h(hours: float) -> int:
+    return int(math.ceil(hours + 2))
+
+
+def stress_command(seconds: int) -> str:
+    """All-core CPU, memory and local-NVMe disk load at normal priority for the whole measurement."""
+    return (f"/usr/bin/stress-ng --cpu 0 --vm 4 --vm-bytes {STRESS_VM_BYTES} --hdd 4 --hdd-bytes 8g "
+            f"--temp-path /mnt/nvme --timeout {seconds}s --metrics-brief --log-file {DATA}/stress-ng.log")
+
+
+def preview(hours: float, stress: bool = False) -> dict:
+    b = backstop_h(hours)
+    return {"nodes": {n.name: n.region for n in NODES}, "type": TYPE, "hours": hours, "backstop_h": b,
+            "stress": stress_command(int(hours * 3600)) if stress else None,
             "compute_usd_per_hour_quote": len(NODES) * RATE_USD_PER_H,
-            "max_compute_usd": len(NODES) * RATE_USD_PER_H * BACKSTOP_H,
+            "max_compute_usd": len(NODES) * RATE_USD_PER_H * b,
             "expected_compute_usd": len(NODES) * RATE_USD_PER_H * (hours + 0.5),
             "interval_ms": 1, "note": "plan only; no resources created"}
 
 
-def user_data() -> str:
-    return (f'#!/usr/bin/env bash\nshutdown -h +{BACKSTOP_H * 60} "pingpair backstop"\n' + QUIET_HOST + r'''
+STRESS_SETUP = r'''
+DEBIAN_FRONTEND=noninteractive retry apt-get install -y stress-ng
+# Disk load goes to the local NVMe instance store, not the root volume holding the measurements.
+dev=$(lsblk -dpno NAME,TYPE,MOUNTPOINT | awk '$2 == "disk" && $3 == "" && $1 ~ /nvme/ {print $1}' | while read d; do
+  lsblk -no MOUNTPOINT "$d" | grep -q . || echo "$d"; done | head -1)
+test -n "$dev"
+mkfs.ext4 -F -q "$dev"
+mkdir -p /mnt/nvme
+mount "$dev" /mnt/nvme
+chmod 1777 /mnt/nvme
+'''
+
+
+def user_data(hours: float = 24.0, stress: bool = False) -> str:
+    return (f'#!/usr/bin/env bash\nshutdown -h +{backstop_h(hours) * 60} "pingpair backstop"\n' + QUIET_HOST + r'''
 set -euo pipefail
 retry() { for i in 1 2 3 4 5; do "$@" && return 0; sleep 10; done; return 1; }
 retry apt-get update -y
@@ -62,8 +89,7 @@ chronyc add server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4 || true
 chronyc makestep || true
 mkdir -p /data/pingpair /var/lib/powder
 chown ubuntu:ubuntu /data/pingpair
-printf done > /var/lib/powder/pingpair-bootstrap.done
-''')
+''' + (STRESS_SETUP if stress else "") + "printf done > /var/lib/powder/pingpair-bootstrap.done\n")
 
 
 def unit(name: str, command: str, user: str = "ubuntu") -> str:
@@ -99,6 +125,8 @@ def build(out: Path) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--hours", type=float, default=24.0)
+    ap.add_argument("--stress", action="store_true",
+                    help="run stress-ng (all cores, memory, local-NVMe disk) on both hosts during the measurement")
     ap.add_argument("--handle", default="pingpair-va-oh-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S"))
     ap.add_argument("--out-root", type=Path, default=ROOT / "outputs/pingpair")
     ap.add_argument("--yes", action="store_true")
@@ -106,7 +134,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if not 0 < a.hours <= MAX_HOURS:
         ap.error(f"--hours must be in (0, {MAX_HOURS}]")
-    plan = preview(a.hours)
+    plan = preview(a.hours, a.stress)
     if a.dry_run:
         print(json.dumps(plan, indent=2))
         return 0
@@ -153,7 +181,8 @@ def main(argv=None) -> int:
         for r in REGIONS:
             aws_nodes.ensure_key_pair(ctx, r, public)
         for node in NODES:
-            aws_nodes.launch_node(ctx, node, azs[node.region], 0, aws_nodes.resolve_ami(ctx, node.region), user_data())
+            aws_nodes.launch_node(ctx, node, azs[node.region], 0, aws_nodes.resolve_ami(ctx, node.region),
+                                  user_data(a.hours, a.stress))
         aws_nodes.wait_running(ctx, status_checks=False)
         for rec in state.instances.values():
             if not ipaddress.IPv4Address(rec.private_ip).is_private:
@@ -181,8 +210,10 @@ def main(argv=None) -> int:
                 "powder-pingpair-pause": f"{REMOTE}/pausecheck {DATA} {seconds} 7",
                 "powder-pingpair-sampler": f"/usr/bin/python3 -I {REMOTE}/sampler.py {DATA} {seconds}",
             }
+            if a.stress:
+                cmds["powder-pingpair-stress"] = stress_command(seconds)
             for name, cmd in cmds.items():
-                text = unit(name, cmd, user="root" if name.endswith("sampler") else "ubuntu")
+                text = unit(name, cmd, user="root" if name.endswith(("sampler", "stress")) else "ubuntu")
                 local = root / "units" / node.name / f"{name}.service"
                 local.parent.mkdir(parents=True, exist_ok=True)
                 local.write_text(text)
@@ -225,7 +256,7 @@ def main(argv=None) -> int:
                 dest.mkdir(parents=True, exist_ok=True)
                 try:
                     runner.run(node.name, "sudo systemctl stop powder-pingpair powder-pingpair-pause "
-                                          "powder-pingpair-sampler", timeout=60, check=False)
+                                          "powder-pingpair-sampler powder-pingpair-stress", timeout=60, check=False)
                     runner.get(node.name, f"{DATA}/", dest, timeout=1800)
                     r = runner.run(node.name, "sudo journalctl -u 'powder-pingpair*' -n 200 --no-pager; "
                                               "systemctl list-timers --all --no-pager | grep -i apt", timeout=30,

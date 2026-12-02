@@ -43,10 +43,18 @@ def ena(dev):
     return {k: int(m.group(1)) for k in ENA if (m := re.search(rf"^\s*{k}:\s*(\d+)", out, re.M))}
 
 
+NAMES = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
+
+
 def cpu():
     first = Path("/proc/stat").read_text().splitlines()[0].split()[1:]
-    names = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
-    return dict(zip(names, map(int, first[:len(names)])))
+    return dict(zip(NAMES, map(int, first[:len(NAMES)])))
+
+
+def per_cpu_steal():
+    """Steal ticks per vCPU: hypervisor interference can be confined to one physical core."""
+    return {line.split()[0]: int(line.split()[8]) for line in Path("/proc/stat").read_text().splitlines()
+            if line.startswith("cpu") and line[3].isdigit()}
 
 
 def main():
@@ -57,6 +65,7 @@ def main():
     with (out / "system.jsonl").open("a") as f:
         while time.monotonic() < end:
             row = {"wall_ns": time.time_ns(), "chrony": chrony(), "ena": ena(dev), "iface": dev, "cpu_ticks": cpu(),
+                   "steal_per_cpu": per_cpu_steal(),
                    "loadavg": Path("/proc/loadavg").read_text().split()[:3]}
             f.write(json.dumps(row) + "\n")
             f.flush()

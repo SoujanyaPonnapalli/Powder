@@ -35,6 +35,7 @@ def test_plan_is_virginia_ohio_i4i_with_bounded_cost(capsys, monkeypatch):
 
 def test_boot_script_installs_backstop_and_quiets_host_before_packages():
     script = R.user_data()
+    assert "stress-ng" not in script
     apt = script.index("apt-get update")
     assert script.index("shutdown -h +1560") < script.index("apt-daily-upgrade.timer") < apt
     assert "$nrconf{restart} = 'l';" in script and "169.254.169.123" in script
@@ -60,3 +61,21 @@ def test_sampler_parses_chrony_signs_and_ena_counters(monkeypatch):
     assert c["system_time_s"] == pytest.approx(-1.2e-5) and c["root_dispersion_s"] == pytest.approx(2e-4)
     assert c["leap"] == "Normal" and c["reference"] == "A9FEA97B"
     assert S.ena("ens5") == {"bw_in_allowance_exceeded": 0, "pps_allowance_exceeded": 17}
+
+
+def test_stress_mode_has_short_backstop_and_loads_cpu_memory_and_nvme(capsys, monkeypatch):
+    monkeypatch.setattr(R.aws, "Clients", lambda: pytest.fail("dry run must not contact AWS"))
+    assert R.main(["--dry-run", "--hours", "1", "--stress"]) == 0
+    p = json.loads(capsys.readouterr().out)
+    assert p["backstop_h"] == 3 and p["max_compute_usd"] == pytest.approx(2 * 0.686 * 3)
+    for part in ("--cpu 0", "--vm 4", "--vm-bytes 40%", "--hdd 4", "--temp-path /mnt/nvme", "--timeout 3600s"):
+        assert part in p["stress"]
+    script = R.user_data(1, stress=True)
+    assert script.index("shutdown -h +180") < script.index("apt-get update") < script.index("stress-ng")
+    assert script.index("mount \"$dev\" /mnt/nvme") < script.index("pingpair-bootstrap.done")
+
+
+def test_sampler_reports_steal_per_vcpu(monkeypatch, tmp_path):
+    stat = "cpu  1 2 3 4 5 6 7 8\ncpu0 1 0 0 0 0 0 0 15\ncpu1 1 0 0 0 0 0 0 2\nintr 0\n"
+    monkeypatch.setattr(S, "Path", lambda p: type("F", (), {"read_text": lambda self: stat})())
+    assert S.per_cpu_steal() == {"cpu0": 15, "cpu1": 2}
