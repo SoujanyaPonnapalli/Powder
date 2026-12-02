@@ -103,9 +103,10 @@ def pinned_tidb_version(path: Path = VERSIONS_FILE) -> str:
 @dataclass
 class Slot:
     name: str
-    machine: str          # library machine id, e.g. "machine/ford10-google-storage"
+    machine: str          # library machine id ("machine/ford10-google-storage") or catalogue machine id ("m00131")
     region: str
     az: str = "auto"      # "auto" or an explicit AZ name such as "us-east-1c"
+    zone: str = ""        # catalogue AZ ("us-east-1:az1") used as the store's zone label; "" = the AWS AZ
 
 
 @dataclass
@@ -142,6 +143,15 @@ class ClusterSpec:
     tidb_config: dict[str, Any] = field(default_factory=dict)
     oracle_enabled: bool = False
     limits: Limits = field(default_factory=Limits)
+    # Catalogue mode (docs/plans/tidb-pd-gradient-live.md §2): every TiKV slot, user and system, is a catalogue machine.
+    catalogue: str = ""                 # path relative to the repo root; "" = library machine classes
+    catalogue_sha256: str = ""          # of the catalogue file, so the spec hash pins the machines' rates
+    catalogue_price: str = "rho1"       # catalogue price assignment for modeled cost
+    system_slots: list[Slot] = field(default_factory=list)
+
+    @property
+    def uses_catalogue(self) -> bool:
+        return bool(self.catalogue)
 
     @property
     def regions(self) -> list[str]:
@@ -156,11 +166,43 @@ class ClusterSpec:
         """Hash of everything that determines the deployment (not the handle or the free-text label)."""
         d = self.to_dict()
         d.pop("handle"), d.pop("label")
+        if not self.uses_catalogue:  # keep hashes of library-machine specs unchanged
+            for k in ("catalogue", "catalogue_sha256", "catalogue_price", "system_slots"):
+                d.pop(k)
+            for slot in d["slots"]:
+                slot.pop("zone")
         return hashlib.sha256(canonical_json(d).encode()).hexdigest()[:16]
 
 
 _TOP_KEYS = {"handle", "label", "tidb_version", "scenario", "seed", "replication_factor", "tikv_instance_type",
-             "control_plane", "slots", "pd_config", "tikv_config", "tidb_config", "oracle", "limits"}
+             "control_plane", "slots", "pd_config", "tikv_config", "tidb_config", "oracle", "limits",
+             "catalogue", "catalogue_price", "system_slots"}
+
+
+def load_catalogue(path: str) -> tuple[dict, str]:
+    """A machine catalogue (``.json`` or ``.json.gz``, relative to the repo root) and its file SHA-256."""
+    import gzip
+
+    full = (ROOT / path) if not Path(path).is_absolute() else Path(path)
+    raw = full.read_bytes()
+    text = gzip.decompress(raw) if full.suffix == ".gz" else raw
+    return json.loads(text), hashlib.sha256(raw).hexdigest()
+
+
+def _parse_catalogue_slot(name: str, body: Any, machines: dict[str, dict], where: str,
+                          problems: list[str]) -> Slot | None:
+    if not _SLOT_RE.match(str(name)):
+        problems.append(f"{where}: slot names are lowercase letters, digits, '-' (max 31), start with a letter")
+    if not isinstance(body, dict):
+        problems.append(f"{where}: expected a mapping with 'machine: <catalogue id>'")
+        return None
+    _check_keys(body, {"machine"}, where, problems)
+    mid = body.get("machine")
+    if not isinstance(mid, str) or mid not in machines:
+        problems.append(f"{where}: machine {mid!r} is not in the catalogue")
+        return None
+    m = machines[mid]
+    return Slot(str(name), mid, m["region"], "auto", m.get("az") or "")
 
 
 def _parse_slot(name: str, body: Any, problems: list[str]) -> Slot | None:
@@ -212,14 +254,41 @@ def parse_spec(source: str | Path | dict, lib: FaultLibrary | None = None, check
     _check_keys(oracle, {"enabled"}, "oracle", problems)
     spec.oracle_enabled = bool(oracle.get("enabled", False))
 
+    catalogue = data.get("catalogue")
+    machines: dict[str, dict] = {}
+    if catalogue is not None:
+        if not isinstance(catalogue, str) or not catalogue:
+            problems.append("catalogue: expected a path to a machine catalogue")
+        else:
+            try:
+                cat, sha = load_catalogue(catalogue)
+                machines = {m["id"]: m for m in cat["machines"]}
+                spec.catalogue, spec.catalogue_sha256 = catalogue, sha
+            except (OSError, ValueError, KeyError) as e:
+                problems.append(f"catalogue: cannot load {catalogue}: {e}")
+        spec.catalogue_price = str(data.get("catalogue_price", spec.catalogue_price))
+    elif "system_slots" in data or "catalogue_price" in data:
+        problems.append("system_slots and catalogue_price need a catalogue")
+
     slots = data.get("slots")
     if not isinstance(slots, dict) or not slots:
-        problems.append("slots: at least one slot is required (mapping of name -> {machine: ID@REGION})")
+        problems.append("slots: at least one slot is required (mapping of name -> {machine: ...})")
         slots = {}
     for name, body in slots.items():
-        s = _parse_slot(name, body, problems)
+        s = (_parse_catalogue_slot(name, body, machines, f"slots.{name}", problems) if catalogue is not None
+             else _parse_slot(name, body, problems))
         if s:
             spec.slots.append(s)
+    system_slots = data.get("system_slots") or {}
+    if not isinstance(system_slots, dict):
+        problems.append("system_slots: expected a mapping of name -> {machine: <catalogue id>}")
+        system_slots = {}
+    for name, body in system_slots.items():
+        if not str(name).startswith("systikv-"):
+            problems.append(f"system_slots.{name}: system slot names start with 'systikv-'")
+        s = _parse_catalogue_slot(name, body, machines, f"system_slots.{name}", problems)
+        if s:
+            spec.system_slots.append(s)
 
     problems += validate_spec(spec, lib, check_library)
     if problems:
@@ -259,16 +328,26 @@ def validate_spec(spec: ClusterSpec, lib: FaultLibrary | None = None, check_libr
             p.append(f"limits.{k} must be positive, got {v!r}")
 
     names_seen = set()
-    for s in spec.slots:
+    machines_seen: set[str] = set()
+    for s in spec.slots + spec.system_slots:
         if s.name in names_seen:
             p.append(f"duplicate slot {s.name!r}")
         names_seen.add(s.name)
+        if spec.uses_catalogue:
+            if s.machine in machines_seen:
+                p.append(f"slots.{s.name}: catalogue machine {s.machine} is used by two slots")
+            machines_seen.add(s.machine)
         if s.region not in AWS_US_REGIONS:
             p.append(f"slots.{s.name}: region {s.region!r} is not one of {list(AWS_US_REGIONS)}")
         elif s.az != "auto" and not s.az.startswith(s.region):
             p.append(f"slots.{s.name}: az {s.az!r} is not in region {s.region}")
     if isinstance(rf, int) and len(spec.slots) < rf:
         p.append(f"{len(spec.slots)} TiKV slots cannot hold {rf} replicas; need at least {rf}")
+    if spec.uses_catalogue and cp.system_tikv_per_region and not spec.system_slots:
+        p.append("catalogue specs name their system TiKV machines in system_slots (control_plane.system_tikv_per_region "
+                 "only applies to library specs; set it to 0 for none)")
+    if spec.system_slots and isinstance(rf, int) and len(spec.system_slots) < rf:
+        p.append(f"{len(spec.system_slots)} system TiKV slots cannot hold {rf} replicas of system data")
 
     if check_library:
         lib = lib or FaultLibrary.load()
@@ -277,7 +356,7 @@ def validate_spec(spec: ClusterSpec, lib: FaultLibrary | None = None, check_libr
         except Exception as e:  # LibraryError
             p.append(f"scenario: {e}")
             scenario = None
-        for s in spec.slots:
+        for s in ([] if spec.uses_catalogue else spec.slots):
             try:
                 m = lib.get(s.machine, "machine")
             except Exception as e:
@@ -335,6 +414,7 @@ class NodePlan:
     slot: str | None = None
     machine: str | None = None
     az: str = "auto"
+    zone: str = ""            # catalogue AZ for the store's zone label ("" = the AWS AZ)
 
 
 def plan_nodes(spec: ClusterSpec) -> list[NodePlan]:
@@ -347,8 +427,11 @@ def plan_nodes(spec: ClusterSpec) -> list[NodePlan]:
     for i in range(cp.pd):
         nodes.append(NodePlan(f"pd-{i + 1}", "pd", order[i % len(order)], cp.instance_type))
     for s in spec.slots:
-        nodes.append(NodePlan(s.name, "tikv", s.region, spec.tikv_instance_type, s.name, s.machine, s.az))
-    if cp.system_tikv_per_region > 0:
+        nodes.append(NodePlan(s.name, "tikv", s.region, spec.tikv_instance_type, s.name, s.machine, s.az, s.zone))
+    if spec.system_slots:
+        for s in spec.system_slots:
+            nodes.append(NodePlan(s.name, "systikv", s.region, spec.tikv_instance_type, s.name, s.machine, s.az, s.zone))
+    elif cp.system_tikv_per_region > 0 and not spec.uses_catalogue:
         # per region, then extra ones in the control-plane region until every Raft group can have all its replicas
         sys_regions = [r for r in slot_regions for _ in range(cp.system_tikv_per_region)]
         sys_regions += [cp.region] * max(0, spec.replication_factor - len(sys_regions))

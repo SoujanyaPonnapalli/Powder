@@ -121,6 +121,18 @@ def estimate(spec: ClusterSpec, lib: FaultLibrary | None = None, cpp: dict | Non
 
     scenario = lib.get(spec.scenario, "scenario")
     modeled, note = None, ""
+    if spec.uses_catalogue:
+        from powder.faults.catalogue import machine_price
+
+        from .spec import load_catalogue
+        cat, _ = load_catalogue(spec.catalogue)
+        by_id = {m["id"]: m for m in cat["machines"]}
+        prices = [machine_price(by_id[s.machine], spec.catalogue_price) for s in spec.slots + spec.system_slots]
+        if any(p is None for p in prices):
+            note = f"some catalogue machines have no {spec.catalogue_price} price"
+        else:
+            modeled = sum(prices)
+        return CostEstimate(costs, sum(c.hourly for c in costs), by_role, by_region, vcpus, inter, modeled, note)
     if scenario.get("price_policy", "none") == "none":
         note = f"scenario {spec.scenario} has no prices (price_policy none); use a priced scenario for modeled cost"
     else:

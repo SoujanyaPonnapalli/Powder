@@ -55,7 +55,9 @@ def machine_class_label(machine_id: str) -> str:
 def store_labels(n, h: Host) -> dict[str, str]:
     """Labels of a TiKV store: experiment stores carry their machine class, system stores ``system``."""
     cls = SYSTEM_CLASS if n.role == "systikv" else machine_class_label(n.machine or "unknown")
-    return {"region": label_value(h.region), "zone": label_value(h.az or h.region), "host": label_value(n.name),
+    # Catalogue slots: the zone is the catalogue AZ the fault model uses (faults are emulated, the AWS AZ is incidental).
+    zone = getattr(n, "zone", "") or h.az or h.region
+    return {"region": label_value(h.region), "zone": label_value(zone), "host": label_value(n.name),
             "machine_class": cls}
 
 
