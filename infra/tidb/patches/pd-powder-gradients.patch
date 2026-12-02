@@ -21,10 +21,10 @@ index 22cb56b..4acfa79 100644
  	return o.getTTLBoolOr(sc.EnableLocationReplacement, o.GetScheduleConfig().EnableLocationReplacement)
 diff --git a/pkg/schedule/checker/powder.go b/pkg/schedule/checker/powder.go
 new file mode 100644
-index 0000000..ce88537
+index 0000000..6947317
 --- /dev/null
 +++ b/pkg/schedule/checker/powder.go
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,108 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -62,28 +62,41 @@ index 0000000..ce88537
 +// (excluded, storage threshold, special use, store state, placement-rule label constraints) and the majority rule,
 +// ranked by predicted unavailability, the first one the per-wave store cap allows. ok is false when Powder is off or
 +// cannot rank this Region; PD's native selection then runs (and the placement is reported to the table updater).
++// wait is true when majority-safe stores exist but are all temporarily unavailable (e.g. at their add limit): the
++// caller then reports "filtered by temporary state" and PD retries, rather than letting the native choice break the
++// majority rule. With no majority-safe store at all, the native choice runs (better than staying under-replicated).
 +func (s *ReplicaStrategy) powderSelect(event string, old uint64, survivors []*core.StoreInfo, filters []filter.Filter,
-+	strict filter.Filter) (uint64, bool) {
++	strict filter.Filter) (target uint64, ok bool, wait bool) {
 +	conf := s.cluster.GetCheckerConfig()
 +	m := powder.Global()
 +	t := m.Table(conf.GetPowderGradientTable())
 +	if t == nil {
-+		return 0, false
++		return 0, false, false
 +	}
 +	current := storeIDs(survivors)
 +	if old != 0 {
 +		current = append(current, old)
 +	}
-+	fallback := func(reason string, candidates int) (uint64, bool) {
++	note := func(reason string, candidates int) {
 +		m.NotePending(current)
-+		log.Info("powder placement fallback", zap.String("event", event), zap.Uint64("region-id", s.region.GetID()),
-+			zap.Uint64("old-store", old), zap.Uint64s("survivors", storeIDs(survivors)),
-+			zap.Int("candidates", candidates), zap.String("reason", reason), zap.String("model-id", t.ModelID))
-+		return 0, false
++		if m.ShouldLog(s.region.GetID(), reason) {
++			log.Info("powder placement fallback", zap.String("event", event), zap.Uint64("region-id", s.region.GetID()),
++				zap.Uint64("old-store", old), zap.Uint64s("survivors", storeIDs(survivors)),
++				zap.Int("candidates", candidates), zap.String("reason", reason), zap.String("model-id", t.ModelID))
++		}
 +	}
-+	cands := filter.NewCandidates(s.r, s.cluster.GetStores()).
-+		FilterTarget(conf, nil, nil, filters...).
-+		FilterTarget(conf, nil, nil, strict)
++	fallback := func(reason string, candidates int) (uint64, bool, bool) {
++		note(reason, candidates)
++		return 0, false, false
++	}
++	loose := filter.NewCandidates(s.r, s.cluster.GetStores()).FilterTarget(conf, nil, nil, filters...)
++	safe := 0
++	for _, c := range loose.Stores {
++		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
++			safe++
++		}
++	}
++	cands := loose.FilterTarget(conf, nil, nil, strict)
 +	allowed := make([]*core.StoreInfo, 0, cands.Len())
 +	for _, c := range cands.Stores {
 +		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
@@ -91,7 +104,11 @@ index 0000000..ce88537
 +		}
 +	}
 +	if len(allowed) == 0 {
-+		return fallback("no_majority_candidate", cands.Len())
++		if safe > 0 {
++			note("majority_store_busy", cands.Len())
++			return 0, false, true
++		}
++		return fallback("no_majority_store", cands.Len())
 +	}
 +	regionScore := func(st *core.StoreInfo) float64 {
 +		return st.RegionScore(conf.GetRegionScoreFormulaVersion(), conf.GetHighSpaceRatio(), conf.GetLowSpaceRatio(), 0)
@@ -102,7 +119,7 @@ index 0000000..ce88537
 +	}
 +	for i, r := range ranked {
 +		id := r.Store.GetID()
-+		if !m.CapAllows(t, s.region.GetID(), id) {
++		if !m.CapAllows(t, s.region.GetID(), id, len(ranked)) {
 +			continue
 +		}
 +		m.CapRecord(s.region.GetID(), id)
@@ -112,16 +129,16 @@ index 0000000..ce88537
 +			zap.Uint64("version", s.region.GetRegionEpoch().GetVersion()), zap.Uint64("old-store", old),
 +			zap.Uint64s("candidates", storeIDs(allowed)), zap.Uint64("chosen", id), zap.Float64("score", r.Score),
 +			zap.Bool("tie", r.Tie), zap.Bool("capped", i > 0), zap.String("model-id", t.ModelID))
-+		return id, true
++		return id, true, false
 +	}
 +	return fallback("store_cap", len(allowed))
 +}
 diff --git a/pkg/schedule/checker/powder_test.go b/pkg/schedule/checker/powder_test.go
 new file mode 100644
-index 0000000..64bf00a
+index 0000000..2b50130
 --- /dev/null
 +++ b/pkg/schedule/checker/powder_test.go
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,187 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -288,8 +305,29 @@ index 0000000..64bf00a
 +	re.NotNil(op)
 +	operatorutil.CheckTransferPeer(re, op, operator.OpRegion, 2, 3) // a now holds 2 of 5: allowed
 +}
++
++// With the only majority-safe store temporarily unavailable, Powder waits instead of letting the native choice put
++// two replicas in one region; with no majority-safe store at all, the native choice runs.
++func TestPowderWaitsForABusyMajoritySafeStore(t *testing.T) {
++	re := require.New(t)
++	stores := []powderStore{{1, "a", 5, 2e-7}, {2, "a", 1, 1e-7}, {4, "b", 5, 2e-7}, {5, "b", 1, 1e-7},
++		{7, "c", 5, 2e-7}, {8, "c", 1, 3e-7}}
++	cluster, rc, _ := newPowderCluster(t, stores, 3, "")
++	setPowder(cluster, powderTable(t, stores, []uint64{1, 4, 7}, 7, 8), true)
++	region := downRegion(cluster, []uint64{1, 4, 7}, 7)
++	cluster.SetStoreBusy(8, true) // the only other store in region c
++	re.Nil(rc.Check(region))
++	cluster.SetStoreBusy(8, false)
++	operatorutil.CheckTransferPeer(re, rc.Check(region), operator.OpRegion, 7, 8)
++
++	stores = stores[:4] // region c has no other store: no majority-safe target exists
++	cluster, rc, _ = newPowderCluster(t, append(stores, powderStore{7, "c", 5, 2e-7}), 3, "")
++	setPowder(cluster, powderTable(t, append(stores, powderStore{7, "c", 5, 2e-7}), []uint64{1, 4, 7}, 7, 2), true)
++	op := rc.Check(downRegion(cluster, []uint64{1, 4, 7}, 7))
++	re.NotNil(op) // native placement rather than staying under-replicated
++}
 diff --git a/pkg/schedule/checker/replica_strategy.go b/pkg/schedule/checker/replica_strategy.go
-index 73f1f8b..b116298 100644
+index 73f1f8b..fb2f2c9 100644
 --- a/pkg/schedule/checker/replica_strategy.go
 +++ b/pkg/schedule/checker/replica_strategy.go
 @@ -51,6 +51,14 @@ type ReplicaStrategy struct {
@@ -307,7 +345,7 @@ index 73f1f8b..b116298 100644
  	// The selection process uses a two-stage fashion. The first stage
  	// ignores the temporary state of the stores and selects the stores
  	// with the highest score according to the location label. The second
-@@ -69,18 +77,23 @@ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, e
+@@ -69,18 +77,25 @@ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, e
  		filter.NewSpecialUseFilter(s.checkerName),
  		&filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowTemporaryStates: true, OperatorLevel: level},
  	}
@@ -322,8 +360,10 @@ index 73f1f8b..b116298 100644
  	}
 +	strictStateFilter := &filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowFastFailover: s.fastFailover, OperatorLevel: level}
 +	if event != "" {
-+		if target, ok := s.powderSelect(event, old, coLocationStores, filters, strictStateFilter); ok {
++		if target, ok, wait := s.powderSelect(event, old, coLocationStores, filters, strictStateFilter); ok {
 +			return target, false
++		} else if wait {
++			return 0, true // majority-safe stores are temporarily unavailable: retry later
 +		}
 +	}
 +	if len(s.locationLabels) > 0 && s.isolationLevel != "" {
@@ -335,7 +375,7 @@ index 73f1f8b..b116298 100644
  	targetCandidate := filter.NewCandidates(s.r, s.cluster.GetStores()).
  		FilterTarget(s.cluster.GetCheckerConfig(), nil, nil, filters...).
  		KeepTheTopStores(isolationComparer, false) // greater isolation score is better
-@@ -108,7 +121,7 @@ func (s *ReplicaStrategy) SelectStoreToFix(coLocationStores []*core.StoreInfo, o
+@@ -108,7 +123,7 @@ func (s *ReplicaStrategy) SelectStoreToFix(coLocationStores []*core.StoreInfo, o
  	if len(coLocationStores) > 1 {
  		coLocationStores = coLocationStores[1:]
  	}
@@ -483,10 +523,10 @@ index 0000000..c9343ec
 +}
 diff --git a/pkg/schedule/powder/manager.go b/pkg/schedule/powder/manager.go
 new file mode 100644
-index 0000000..c5a6d6f
+index 0000000..69a3085
 --- /dev/null
 +++ b/pkg/schedule/powder/manager.go
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,212 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -507,6 +547,7 @@ index 0000000..c5a6d6f
 +	"math"
 +	"os"
 +	"sort"
++	"strconv"
 +	"sync"
 +	"time"
 +
@@ -533,6 +574,7 @@ index 0000000..c5a6d6f
 +	capEvents []capEvent
 +	capRegion map[uint64]capEvent
 +	pending   map[string][]uint64
++	logged    map[string]time.Time
 +}
 +
 +type capEvent struct {
@@ -548,10 +590,28 @@ index 0000000..c5a6d6f
 +
 +// NewManager makes a manager with an injectable clock (tests).
 +func NewManager(now func() time.Time) *Manager {
-+	return &Manager{now: now, capRegion: map[uint64]capEvent{}, pending: map[string][]uint64{}}
++	return &Manager{now: now, capRegion: map[uint64]capEvent{}, pending: map[string][]uint64{},
++		logged: map[string]time.Time{}}
 +}
 +
-+// Table returns the table for “path“ ("" = Powder off), or nil when there is none usable. A file that cannot be read
++// ShouldLog rate-limits repeated fallback lines: true at most once a minute per Region and reason (PD's patrol
++// re-checks a waiting Region every few hundred milliseconds).
++func (m *Manager) ShouldLog(region uint64, reason string) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	key := reason + "/" + strconv.FormatUint(region, 10)
++	now := m.now()
++	if last, ok := m.logged[key]; ok && now.Sub(last) < time.Minute {
++		return false
++	}
++	if len(m.logged) > maxPending {
++		m.logged = map[string]time.Time{}
++	}
++	m.logged[key] = now
++	return true
++}
++
++// Table returns the table for "path" ("" = Powder off), or nil when there is none usable. A file that cannot be read
 +// or parsed keeps the last good table for the same path; a new path drops the old table.
 +func (m *Manager) Table(path string) *Table {
 +	if path == "" {
@@ -611,9 +671,10 @@ index 0000000..c5a6d6f
 +	m.capEvents = m.capEvents[i:]
 +}
 +
-+// CapAllows reports whether “store“ may take another Region of the current repair wave: its count must stay below
-+// max(min_cap, ceil(fraction * (wave size + 1))). A repeated decision for the same Region replaces its earlier pick.
-+func (m *Manager) CapAllows(t *Table, region, store uint64) bool {
++// CapAllows reports whether "store" may take another Region of the current repair wave: its count must stay below
++// max(min_cap, ceil(max(fraction, 1/candidates) * (wave size + 1))), so the cap is never stricter than an even split
++// over the "candidates" allowed for this Region. A repeated decision for the same Region replaces its earlier pick.
++func (m *Manager) CapAllows(t *Table, region, store uint64, candidates int) bool {
 +	m.mu.Lock()
 +	defer m.mu.Unlock()
 +	m.expireLocked(t.CapWindow)
@@ -624,7 +685,11 @@ index 0000000..c5a6d6f
 +			total++
 +		}
 +	}
-+	limit := int(math.Max(float64(t.CapMin), math.Ceil(t.CapFraction*float64(total+1))))
++	fraction := t.CapFraction
++	if candidates > 0 {
++		fraction = math.Max(fraction, 1/float64(candidates))
++	}
++	limit := int(math.Max(float64(t.CapMin), math.Ceil(fraction*float64(total+1))))
 +	return counts[store] < limit
 +}
 +
@@ -676,10 +741,10 @@ index 0000000..c5a6d6f
 +}
 diff --git a/pkg/schedule/powder/powder_test.go b/pkg/schedule/powder/powder_test.go
 new file mode 100644
-index 0000000..18fab52
+index 0000000..8d89054
 --- /dev/null
 +++ b/pkg/schedule/powder/powder_test.go
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,194 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -855,17 +920,28 @@ index 0000000..18fab52
 +	now := time.Unix(0, 0)
 +	m := NewManager(func() time.Time { return now })
 +	for region := uint64(1); region <= 2; region++ {
-+		re.True(m.CapAllows(tbl, region, 7))
++		re.True(m.CapAllows(tbl, region, 7, 8))
 +		m.CapRecord(region, 7)
 +	}
-+	re.False(m.CapAllows(tbl, 3, 7))
-+	re.True(m.CapAllows(tbl, 1, 7)) // re-asking for region 1 does not count twice
++	re.False(m.CapAllows(tbl, 3, 7, 8))
++	re.True(m.CapAllows(tbl, 1, 7, 8)) // re-asking for region 1 does not count twice
 +	now = now.Add(tbl.CapWindow + time.Second)
-+	re.True(m.CapAllows(tbl, 3, 7)) // a new wave
++	re.True(m.CapAllows(tbl, 3, 7, 8)) // a new wave
++
++	// With two allowed candidates the cap is an even split, not 25% each: every Region still gets a pick.
++	m2 := NewManager(func() time.Time { return now })
++	for region := uint64(1); region <= 8; region++ {
++		store := uint64(7)
++		if !m2.CapAllows(tbl, region, store, 2) {
++			store = 8
++		}
++		re.True(m2.CapAllows(tbl, region, store, 2))
++		m2.CapRecord(region, store)
++	}
 +}
 diff --git a/pkg/schedule/powder/rank.go b/pkg/schedule/powder/rank.go
 new file mode 100644
-index 0000000..3ad8a68
+index 0000000..fe40d17
 --- /dev/null
 +++ b/pkg/schedule/powder/rank.go
 @@ -0,0 +1,147 @@
@@ -993,7 +1069,7 @@ index 0000000..3ad8a68
 +	return out, entry, ""
 +}
 +
-+// Change is the predicted relative change in a Region's unavailability when the peer on “from“ moves to “to“,
++// Change is the predicted relative change in a Region's unavailability when the peer on "from" moves to "to",
 +// for comparing moves of different Regions (hot-region). ok is false if the table cannot score the move.
 +func (t *Table) Change(survivors []*core.StoreInfo, from, to *core.StoreInfo) (delta float64, ok bool) {
 +	ids := make([]uint64, 0, len(survivors))
@@ -1018,7 +1094,7 @@ index 0000000..3ad8a68
 +}
 diff --git a/pkg/schedule/powder/table.go b/pkg/schedule/powder/table.go
 new file mode 100644
-index 0000000..57d17b0
+index 0000000..b27defc
 --- /dev/null
 +++ b/pkg/schedule/powder/table.go
 @@ -0,0 +1,270 @@
@@ -1245,8 +1321,8 @@ index 0000000..57d17b0
 +	return ok
 +}
 +
-+// Lookup returns the entry for replacing “old“ (0 for a missing peer) given the surviving peers. With several
-+// entries for the same survivors, the one for “old“ wins, then the one whose reference is in the region most
++// Lookup returns the entry for replacing "old" (0 for a missing peer) given the surviving peers. With several
++// entries for the same survivors, the one for "old" wins, then the one whose reference is in the region most
 +// candidates are in (as the Python oracle does).
 +func (t *Table) Lookup(survivors []uint64, old uint64, candidateRegions []string) *Slot {
 +	entries := t.bySurvivors[Key(survivors)]
@@ -2832,7 +2908,7 @@ index dd99daf..c12c4cb 100644
  		}
 diff --git a/pkg/schedule/schedulers/powder.go b/pkg/schedule/schedulers/powder.go
 new file mode 100644
-index 0000000..dafc99c
+index 0000000..53c9931
 --- /dev/null
 +++ b/pkg/schedule/schedulers/powder.go
 @@ -0,0 +1,141 @@
@@ -2886,7 +2962,7 @@ index 0000000..dafc99c
 +// powderTransferPeer is balance-region's target choice in Powder mode: among the targets PD itself would accept
 +// (hard filters, shouldBalance) that also satisfy the majority rule, the one with the lowest predicted
 +// unavailability; ties keep PD's lowest-region-score order. handled is false when Powder is off or the table has no
-+// entry for this Region, so PD's native loop runs. “candidates“ are sorted by region score, highest first.
++// entry for this Region, so PD's native loop runs. "candidates" are sorted by region score, highest first.
 +func (s *balanceRegionScheduler) powderTransferPeer(solver *solver, candidates []*core.StoreInfo) (*operator.Operator, bool) {
 +	conf := solver.GetSchedulerConfig()
 +	m := powder.Global()
