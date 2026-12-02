@@ -525,10 +525,10 @@ index 0000000..c9343ec
 +}
 diff --git a/pkg/schedule/powder/manager.go b/pkg/schedule/powder/manager.go
 new file mode 100644
-index 0000000..69a3085
+index 0000000..5e4de13
 --- /dev/null
 +++ b/pkg/schedule/powder/manager.go
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,240 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -577,7 +577,16 @@ index 0000000..69a3085
 +	capRegion map[uint64]capEvent
 +	pending   map[string][]uint64
 +	logged    map[string]time.Time
++	left      map[uint64]leftStore // Region -> store a Powder balance move took it off
 +}
++
++type leftStore struct {
++	store uint64
++	at    time.Time
++}
++
++// BalanceCooldown is how long a Powder balance move keeps the Region off the store it left.
++const BalanceCooldown = 10 * time.Minute
 +
 +type capEvent struct {
 +	at     time.Time
@@ -593,7 +602,26 @@ index 0000000..69a3085
 +// NewManager makes a manager with an injectable clock (tests).
 +func NewManager(now func() time.Time) *Manager {
 +	return &Manager{now: now, capRegion: map[uint64]capEvent{}, pending: map[string][]uint64{},
-+		logged: map[string]time.Time{}}
++		logged: map[string]time.Time{}, left: map[uint64]leftStore{}}
++}
++
++// RecordLeft notes that a balance move took "region" off "store".
++func (m *Manager) RecordLeft(region, store uint64) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if len(m.left) > maxPending {
++		m.left = map[uint64]leftStore{}
++	}
++	m.left[region] = leftStore{store: store, at: m.now()}
++}
++
++// RecentlyLeft reports whether a Powder balance move took "region" off "store" within BalanceCooldown, so that
++// balance does not move it straight back (seen locally: back-and-forth moves twice as often as stock PD).
++func (m *Manager) RecentlyLeft(region, store uint64) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	l, ok := m.left[region]
++	return ok && l.store == store && m.now().Sub(l.at) < BalanceCooldown
 +}
 +
 +// ShouldLog rate-limits repeated fallback lines: true at most once a minute per Region and reason (PD's patrol
@@ -743,10 +771,10 @@ index 0000000..69a3085
 +}
 diff --git a/pkg/schedule/powder/powder_test.go b/pkg/schedule/powder/powder_test.go
 new file mode 100644
-index 0000000..8d89054
+index 0000000..cba09d3
 --- /dev/null
 +++ b/pkg/schedule/powder/powder_test.go
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,206 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -940,6 +968,18 @@ index 0000000..8d89054
 +		re.True(m2.CapAllows(tbl, region, store, 2))
 +		m2.CapRecord(region, store)
 +	}
++}
++
++func TestBalanceCooldownBlocksImmediateReturn(t *testing.T) {
++	re := require.New(t)
++	now := time.Unix(0, 0)
++	m := NewManager(func() time.Time { return now })
++	m.RecordLeft(7, 3)
++	re.True(m.RecentlyLeft(7, 3))
++	re.False(m.RecentlyLeft(7, 4))
++	re.False(m.RecentlyLeft(8, 3))
++	now = now.Add(BalanceCooldown + time.Second)
++	re.False(m.RecentlyLeft(7, 3))
 +}
 diff --git a/pkg/schedule/powder/rank.go b/pkg/schedule/powder/rank.go
 new file mode 100644
@@ -2910,10 +2950,10 @@ index dd99daf..c12c4cb 100644
  		}
 diff --git a/pkg/schedule/schedulers/powder.go b/pkg/schedule/schedulers/powder.go
 new file mode 100644
-index 0000000..c935641
+index 0000000..51dc1c7
 --- /dev/null
 +++ b/pkg/schedule/schedulers/powder.go
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,162 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -2990,6 +3030,9 @@ index 0000000..c935641
 +		if !powder.MajorityOK(powder.WithCandidate(survivors, target)) {
 +			continue
 +		}
++		if m.RecentlyLeft(solver.Region.GetID(), target.GetID()) {
++			continue // no ping-pong: a Powder balance move just took this Region off that store
++		}
 +		targetScore[target.GetID()] = solver.targetScore
 +		passing = append(passing, target)
 +	}
@@ -3034,6 +3077,7 @@ index 0000000..c935641
 +	op.SetAdditionalInfo("targetScore", strconv.FormatFloat(solver.targetScore, 'f', 2, 64))
 +	op.SetAdditionalInfo("powderScore", strconv.FormatFloat(best.Score, 'g', 6, 64))
 +	m.NotePending(append(powderIDs(survivors), best.Store.GetID()))
++	m.RecordLeft(solver.Region.GetID(), solver.Source.GetID())
 +	log.Info("powder balance", zap.Uint64("region-id", solver.Region.GetID()), zap.Uint64("source", solver.Source.GetID()),
 +		zap.Uint64s("acceptable", powderIDs(acceptable)), zap.Uint64("chosen", best.Store.GetID()),
 +		zap.Float64("score", best.Score), zap.Bool("tie", best.Tie), zap.String("model-id", t.ModelID))

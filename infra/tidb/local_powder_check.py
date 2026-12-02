@@ -88,7 +88,7 @@ def make_spec(work: Path) -> S.ClusterSpec:
         "slots": {f"tikv-{i + 1}": {"machine": m} for i, m in enumerate(user)},
         "system_slots": {f"systikv-{i + 1}": {"machine": m} for i, m in enumerate(system)},
         "oracle": {"enabled": True, "table_path": str(work / "powder" / "gradients.json"), "verify_execute": True,
-                   "max_moves_per_wave": 4, "local_search_budget_s": 60},
+                   "max_moves_per_wave": 4, "local_search_budget_s": 180},
         "pd_config": {}, "tikv_config": {}})
 
 
@@ -631,7 +631,13 @@ def main() -> int:
         target_ppm = total_ppm - 0.5 * gain_ppm
         worker = RepairWorker(spec, api, FleetTargets(capacity=1000, budget=None, max_unavailability_ppm=target_ppm),
                               cert, dict(stored), log=log, executor_kwargs={"poll_s": 3.0, "timeout_s": 600})
-        worker.baseline = dict(current)
+        # Certifying the alternatives takes minutes while PD keeps balancing: take the baseline from a fresh snapshot
+        # just before the wave, so only the chosen Region counts as changed (otherwise the budgeted search spends its
+        # time on Regions PD moved meanwhile and may not reach this one).
+        fresh = cluster_view(spec, api.get("/pd/api/v1/stores"), api.get("/pd/api/v1/regions")).state.current()
+        if fresh.get(shard) != current[shard]:
+            raise RuntimeError(f"Region {shard} moved while building the S7 target")
+        worker.baseline = dict(fresh)
         worker.baseline[shard] = alt  # treat this Region as changed, so the worker may move it
         decision = worker.run_wave()
         _, ex = worker.history[-1]
