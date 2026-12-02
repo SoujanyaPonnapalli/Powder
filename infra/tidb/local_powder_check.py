@@ -627,16 +627,33 @@ def main() -> int:
         if best is None or best[0] <= 0:
             check("S7 a fleet target that a local fix can meet exists", False, f"best single-peer gain {best}")
             raise RuntimeError("no improving local move to build the S7 target from")
+        # Certifying took minutes and PD kept balancing: re-pick the best fix among alternatives eligible *now*
+        # (the worker's eligibility depends on current Region counts), from the cached certifications.
+        fresh_view = cluster_view(spec, api.get("/pd/api/v1/stores"), api.get("/pd/api/v1/regions"))
+        fresh = fresh_view.state.current()
+        fresh_elig = eligible_for(fresh_view)
+        stored = {p: cert.certify(p).availability for p in set(fresh.values())}
+        total_ppm = sum((1 - stored[p]) * 1e6 for p in fresh.values())
+        best = None
+        for sh, p in sorted(fresh.items()):
+            if fresh_view.store_group[p[0]] != "user":
+                continue
+            for a2 in single_moves(p, fresh_elig):
+                if a2 in cert.cache:
+                    g = (cert.cache[a2].availability - stored[p]) * 1e6
+                    if best is None or g > best[0]:
+                        best = (g, sh, a2)
+        if best is None or best[0] <= 0:
+            check("S7 a fleet target that a local fix can meet exists", False, f"best eligible gain {best}")
+            raise RuntimeError("no improving local move eligible at the fresh snapshot")
         gain_ppm, shard, alt = best
+        current = fresh
         target_ppm = total_ppm - 0.5 * gain_ppm
         worker = RepairWorker(spec, api, FleetTargets(capacity=1000, budget=None, max_unavailability_ppm=target_ppm),
                               cert, dict(stored), log=log, executor_kwargs={"poll_s": 3.0, "timeout_s": 600})
         # Certifying the alternatives takes minutes while PD keeps balancing: take the baseline from a fresh snapshot
         # just before the wave, so only the chosen Region counts as changed (otherwise the budgeted search spends its
         # time on Regions PD moved meanwhile and may not reach this one).
-        fresh = cluster_view(spec, api.get("/pd/api/v1/stores"), api.get("/pd/api/v1/regions")).state.current()
-        if fresh.get(shard) != current[shard]:
-            raise RuntimeError(f"Region {shard} moved while building the S7 target")
         worker.baseline = dict(fresh)
         worker.baseline[shard] = alt  # treat this Region as changed, so the worker may move it
         decision = worker.run_wave()
@@ -653,6 +670,12 @@ def main() -> int:
             kept = [(sh, to) for sh, frm, to in ex.submitted if to in regions_now.get(int(sh), ())]
             check("S7 balance-region did not undo the executor's moves within 2 min", len(kept) == len(ex.submitted),
                   f"{len(kept)}/{len(ex.submitted)} still in place")
+        search = decision.search
+        results["S7_search"] = {"evaluated": search.evaluated if search else None,
+                                "exhausted": search.exhausted if search else None,
+                                "alternatives": {k: [(list(c.placement), c.availability) for c in v]
+                                                 for k, v in (search.alternatives.items() if search else [])},
+                                "planned_alt": list(alt), "ilp": decision.ilp_status}
         results["S7"] = {"status": decision.status, "moves": {k: list(map(list, v)) for k, v in decision.moves.items()},
                          "executed": vars(ex) if ex else None, "target_ppm": target_ppm, "fleet_ppm": total_ppm}
         save()
