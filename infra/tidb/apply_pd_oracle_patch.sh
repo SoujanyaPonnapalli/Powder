@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Apply the opt-in Powder repair hook to the pinned, clean PD submodule.
+# Apply Powder's gradient placement patch to the pinned, clean PD submodule (docs/plans/tidb-pd-gradient-live.md §3).
+# Prefer infra/tidb/build_pd_powder.sh, which builds from an exported copy and never touches the submodule.
 # The patch lives in the parent repository so the upstream submodule pin stays reproducible.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PD=$(cd "$HERE/../../third_party/pd" && pwd)
-PATCH="$HERE/patches/pd-powder-repair.patch"
+PATCH="$HERE/patches/pd-powder-gradients.patch"
 BASE=4ecadf2f59e4fa04fe0e611c6d7808e8b1806ce7
 
 case "${1:---apply}" in
@@ -25,5 +26,5 @@ if [[ "${1:---apply}" == --check ]]; then
   printf 'Powder PD patch applies cleanly\n'
 else
   git -C "$PD" apply "$PATCH"
-  printf 'Powder PD repair hook applied (not committed in the submodule)\n'
+  printf 'Powder PD gradient patch applied (not committed in the submodule)\n'
 fi

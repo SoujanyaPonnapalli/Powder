@@ -258,26 +258,38 @@ class GradientTable:
             return self._defer("no_gradient_entry")
         if other_down and len(entries[0].placement) < 5:
             return self._defer("other_peer_unavailable")  # RF=3 with two down has no quorum (plan §0.4)
-        entry = self._entry_for(entries, old, cand_ids)
-        scored = {sid: entry.score(self.stores[sid].rates) for sid in cand_ids}
-        if not scored:
-            return self._defer("no_scored_candidate")
-
-        best = min(scored.values())
-        ties = [s for s, u in scored.items() if u <= best * (1 + self.tie_rel)]
-        rest = [s for s in scored if s not in ties]
-
-        def tie_key(s):
-            return (self.stores[s].cost_per_hour, region_scores[s], s)
-
-        order = sorted(ties, key=tie_key) + sorted(rest, key=lambda s: (scored[s],) + tie_key(s))
-        for sid in order:
+        ranked, _, reason = self.rank(survivors, old, {s: region_scores[s] for s in cand_ids})
+        if not ranked:
+            return self._defer(reason)
+        for i, (sid, score, tie) in enumerate(ranked):
             if self.cap.allowed(region_id, sid):
                 self.cap.record(region_id, sid)
                 return {"version": 1, "model_id": self.model_id, "region_id": region_id, "epoch": epoch,
-                        "store_id": sid, "score": scored[sid], "tie": sid in ties and len(ties) > 1,
-                        "reason": "scored" if sid == order[0] else "scored_capped"}
+                        "store_id": sid, "score": score, "tie": tie, "reason": "scored" if i == 0 else "scored_capped"}
         return self._defer("store_cap")
+
+    def rank(self, survivors: Sequence[int], old: int | None,
+             region_scores: Mapping[int, float]) -> tuple[list[tuple[int, float, bool]], SlotEntry | None, str]:
+        """Candidates (``store -> PD region score``) best-first as ``(store, score, tie)``; the same ordering as PD's Go
+        scorer (``pkg/schedule/powder``): within ``tie_rel`` of the best by $/h, then region score, then store ID;
+        the rest by score, $/h, region score, store ID. Unknown stores are dropped. Empty list + reason if none."""
+        entries = self._by_survivors.get(tuple(sorted(survivors)))
+        if not entries:
+            return [], None, "no_gradient_entry"
+        cand_ids = [sid for sid in region_scores if sid in self.stores]
+        entry = self._entry_for(entries, old, cand_ids)
+        scored = {sid: entry.score(self.stores[sid].rates) for sid in cand_ids}
+        if not scored:
+            return [], entry, "no_scored_candidate"
+        best = min(scored.values())
+        ties = [sid for sid, u in scored.items() if u <= best * (1 + self.tie_rel)]
+        rest = [sid for sid in scored if sid not in ties]
+
+        def tie_key(sid):
+            return (self.stores[sid].cost_per_hour, region_scores[sid], sid)
+
+        order = sorted(ties, key=tie_key) + sorted(rest, key=lambda sid: (scored[sid],) + tie_key(sid))
+        return [(sid, scored[sid], sid in ties and len(ties) > 1) for sid in order], entry, ""
 
     def _entry_for(self, entries: list[SlotEntry], old: int | None, cand_ids: list[int]) -> SlotEntry:
         for e in entries:

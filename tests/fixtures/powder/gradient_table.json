@@ -1,0 +1,466 @@
+{
+ "version": 2,
+ "model_id": "fixture-v1",
+ "tie_rel": 0.01,
+ "cap": {
+  "fraction": 0.25,
+  "min_cap": 4,
+  "window_s": 600.0
+ },
+ "stores": [
+  {
+   "store_id": 1,
+   "labels": {
+    "machine_class": "m00001",
+    "region": "us-east-1",
+    "zone": "us-east-1_az1",
+    "host": "tikv-1"
+   },
+   "cost_per_hour": 0.5,
+   "rates": {
+    "failure_rate": 1.65e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 7.6e-09
+   }
+  },
+  {
+   "store_id": 2,
+   "labels": {
+    "machine_class": "m00002",
+    "region": "us-east-1",
+    "zone": "us-east-1_az2",
+    "host": "tikv-2"
+   },
+   "cost_per_hour": 0.55,
+   "rates": {
+    "failure_rate": 2.6400000000000003e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 1.52e-08
+   }
+  },
+  {
+   "store_id": 3,
+   "labels": {
+    "machine_class": "m00003",
+    "region": "us-east-1",
+    "zone": "us-east-1_az3",
+    "host": "tikv-3"
+   },
+   "cost_per_hour": 0.6,
+   "rates": {
+    "failure_rate": 3.6300000000000006e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 2.28e-08
+   }
+  },
+  {
+   "store_id": 4,
+   "labels": {
+    "machine_class": "m00004",
+    "region": "us-east-1",
+    "zone": "us-east-1_az1",
+    "host": "tikv-4"
+   },
+   "cost_per_hour": 0.65,
+   "rates": {
+    "failure_rate": 4.62e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 3.04e-08
+   }
+  },
+  {
+   "store_id": 5,
+   "labels": {
+    "machine_class": "m00005",
+    "region": "us-east-2",
+    "zone": "us-east-2_az1",
+    "host": "tikv-5"
+   },
+   "cost_per_hour": 0.5,
+   "rates": {
+    "failure_rate": 1.8150000000000003e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 7.6e-09
+   }
+  },
+  {
+   "store_id": 6,
+   "labels": {
+    "machine_class": "m00006",
+    "region": "us-east-2",
+    "zone": "us-east-2_az2",
+    "host": "tikv-6"
+   },
+   "cost_per_hour": 0.55,
+   "rates": {
+    "failure_rate": 2.8050000000000006e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 1.52e-08
+   }
+  },
+  {
+   "store_id": 7,
+   "labels": {
+    "machine_class": "m00007",
+    "region": "us-east-2",
+    "zone": "us-east-2_az3",
+    "host": "tikv-7"
+   },
+   "cost_per_hour": 0.6,
+   "rates": {
+    "failure_rate": 3.795000000000001e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 0.0
+   }
+  },
+  {
+   "store_id": 8,
+   "labels": {
+    "machine_class": "m00008",
+    "region": "us-east-2",
+    "zone": "us-east-2_az1",
+    "host": "tikv-8"
+   },
+   "cost_per_hour": 0.65,
+   "rates": {
+    "failure_rate": 4.785000000000001e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 3.04e-08
+   }
+  },
+  {
+   "store_id": 9,
+   "labels": {
+    "machine_class": "m00009",
+    "region": "us-west-1",
+    "zone": "us-west-1_az1",
+    "host": "tikv-9"
+   },
+   "cost_per_hour": 0.5,
+   "rates": {
+    "failure_rate": 1.98e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 7.6e-09
+   }
+  },
+  {
+   "store_id": 10,
+   "labels": {
+    "machine_class": "m00010",
+    "region": "us-west-1",
+    "zone": "us-west-1_az2",
+    "host": "tikv-10"
+   },
+   "cost_per_hour": 0.55,
+   "rates": {
+    "failure_rate": 2.97e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 1.52e-08
+   }
+  },
+  {
+   "store_id": 11,
+   "labels": {
+    "machine_class": "m00011",
+    "region": "us-west-1",
+    "zone": "us-west-1_az3",
+    "host": "tikv-11"
+   },
+   "cost_per_hour": 0.6,
+   "rates": {
+    "failure_rate": 3.960000000000001e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 2.28e-08
+   }
+  },
+  {
+   "store_id": 12,
+   "labels": {
+    "machine_class": "m00012",
+    "region": "us-west-1",
+    "zone": "us-west-1_az1",
+    "host": "tikv-12"
+   },
+   "cost_per_hour": 0.65,
+   "rates": {
+    "failure_rate": 4.95e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 3.04e-08
+   }
+  },
+  {
+   "store_id": 13,
+   "labels": {
+    "machine_class": "m00013",
+    "region": "us-west-2",
+    "zone": "us-west-2_az1",
+    "host": "tikv-13"
+   },
+   "cost_per_hour": 0.5,
+   "rates": {
+    "failure_rate": 2.1450000000000002e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 7.6e-09
+   }
+  },
+  {
+   "store_id": 14,
+   "labels": {
+    "machine_class": "m00014",
+    "region": "us-west-2",
+    "zone": "us-west-2_az2",
+    "host": "tikv-14"
+   },
+   "cost_per_hour": 0.55,
+   "rates": {
+    "failure_rate": 3.1350000000000005e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 0.0
+   }
+  },
+  {
+   "store_id": 15,
+   "labels": {
+    "machine_class": "m00015",
+    "region": "us-west-2",
+    "zone": "us-west-2_az3",
+    "host": "tikv-15"
+   },
+   "cost_per_hour": 0.6,
+   "rates": {
+    "failure_rate": 4.125e-07,
+    "recovery_rate": 0.00074,
+    "data_loss_rate": 2.28e-08
+   }
+  },
+  {
+   "store_id": 16,
+   "labels": {
+    "machine_class": "m00016",
+    "region": "us-west-2",
+    "zone": "us-west-2_az1",
+    "host": "tikv-16"
+   },
+   "cost_per_hour": 0.65,
+   "rates": {
+    "failure_rate": 5.115e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 3.04e-08
+   }
+  },
+  {
+   "store_id": 17,
+   "labels": {
+    "machine_class": "m00017",
+    "region": "us-east-1",
+    "zone": "us-east-1_az2",
+    "host": "tikv-17"
+   },
+   "cost_per_hour": 0.3,
+   "rates": {
+    "failure_rate": 2.6400000000000003e-07,
+    "recovery_rate": 0.0004933333333333334,
+    "data_loss_rate": 1.52e-08
+   }
+  }
+ ],
+ "placements": [
+  {
+   "store_ids": [
+    1,
+    3,
+    5,
+    9,
+    13
+   ],
+   "level": "COLLAPSED_PIPELINE",
+   "slots": [
+    {
+     "store_id": 1,
+     "reference_store_id": 4,
+     "u_ref": 1.296844044514244e-06,
+     "ref_rates": {
+      "failure_rate": 4.62e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 3.04e-08
+     },
+     "gradient": {
+      "failure_rate": 0.2773767227920353,
+      "recovery_rate": 4.794923336312316e-08,
+      "data_loss_rate": 0.2773227708199177
+     }
+    },
+    {
+     "store_id": 3,
+     "reference_store_id": 4,
+     "u_ref": 1.112127675026798e-06,
+     "ref_rates": {
+      "failure_rate": 4.62e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 3.04e-08
+     },
+     "gradient": {
+      "failure_rate": 0.20396505292686692,
+      "recovery_rate": 5.118000227598584e-08,
+      "data_loss_rate": 0.20390630751153696
+     }
+    },
+    {
+     "store_id": 5,
+     "reference_store_id": 4,
+     "u_ref": 1.2637015649015237e-06,
+     "ref_rates": {
+      "failure_rate": 4.62e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 3.04e-08
+     },
+     "gradient": {
+      "failure_rate": 0.2633776698478447,
+      "recovery_rate": 4.84622205913839e-08,
+      "data_loss_rate": 0.26332300683584636
+     }
+    },
+    {
+     "store_id": 9,
+     "reference_store_id": 4,
+     "u_ref": 1.2371592786063e-06,
+     "ref_rates": {
+      "failure_rate": 4.62e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 3.04e-08
+     },
+     "gradient": {
+      "failure_rate": 0.2524275712100614,
+      "recovery_rate": 4.8864893047184947e-08,
+      "data_loss_rate": 0.2523723341614156
+     }
+    },
+    {
+     "store_id": 13,
+     "reference_store_id": 4,
+     "u_ref": 1.2154241733182232e-06,
+     "ref_rates": {
+      "failure_rate": 4.62e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 3.04e-08
+     },
+     "gradient": {
+      "failure_rate": 0.24363358147546138,
+      "recovery_rate": 4.9198540003629e-08,
+      "data_loss_rate": 0.24357785779584654
+     }
+    }
+   ]
+  },
+  {
+   "store_ids": [
+    1,
+    5,
+    9
+   ],
+   "level": "NO_ORPHANS",
+   "slots": [
+    {
+     "store_id": 1,
+     "reference_store_id": 14,
+     "u_ref": 1.1694048456558607e-06,
+     "ref_rates": {
+      "failure_rate": 3.1350000000000005e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 0.9692089724384467,
+      "recovery_rate": -1.6640024170307374e-05,
+      "data_loss_rate": 1.0032592822462525
+     }
+    },
+    {
+     "store_id": 5,
+     "reference_store_id": 14,
+     "u_ref": 1.1260574498227335e-06,
+     "ref_rates": {
+      "failure_rate": 3.1350000000000005e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 0.9031572821379155,
+      "recovery_rate": -1.594975212900969e-05,
+      "data_loss_rate": 0.9357983595246379
+     }
+    },
+    {
+     "store_id": 9,
+     "reference_store_id": 14,
+     "u_ref": 1.0916788956527793e-06,
+     "ref_rates": {
+      "failure_rate": 3.1350000000000005e-07,
+      "recovery_rate": 0.0004933333333333334,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 0.8519299206111093,
+      "recovery_rate": -1.526070383524894e-05,
+      "data_loss_rate": 0.8831636856027276
+     }
+    }
+   ]
+  },
+  {
+   "store_ids": [
+    2,
+    6,
+    13
+   ],
+   "level": "NO_ORPHANS",
+   "slots": [
+    {
+     "store_id": 2,
+     "reference_store_id": 7,
+     "u_ref": 1.4979362940294592e-06,
+     "ref_rates": {
+      "failure_rate": 3.795000000000001e-07,
+      "recovery_rate": 0.00074,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 1.081195541426767,
+      "recovery_rate": -2.263440007581901e-05,
+      "data_loss_rate": 1.145241849613354
+     }
+    },
+    {
+     "store_id": 6,
+     "reference_store_id": 7,
+     "u_ref": 1.468571041373562e-06,
+     "ref_rates": {
+      "failure_rate": 3.795000000000001e-07,
+      "recovery_rate": 0.00074,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 1.0418287386269343,
+      "recovery_rate": -2.1885229279173356e-05,
+      "data_loss_rate": 1.103760120241084
+     }
+    },
+    {
+     "store_id": 13,
+     "reference_store_id": 7,
+     "u_ref": 1.6510935484325933e-06,
+     "ref_rates": {
+      "failure_rate": 3.795000000000001e-07,
+      "recovery_rate": 0.00074,
+      "data_loss_rate": 1e-18
+     },
+     "gradient": {
+      "failure_rate": 1.2933977950975033,
+      "recovery_rate": -2.6363162059012892e-05,
+      "data_loss_rate": 1.3679622404032916
+     }
+    }
+   ]
+  }
+ ]
+}

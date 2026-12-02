@@ -32,8 +32,8 @@ verification worker; merged in `19254bd`). Supersedes the HTTP-oracle assumption
   RF=7: 3), so losing one AWS region leaves a quorum. Applied to repair candidates, balance/hot targets, ILP candidates
   and executor moves.
 - **PD's balance test (`shouldBalance`, score v2).** A store's region score is the total size of its Regions times a
-  factor that is close to 1 while free space exceeds F = max(50 GiB, 20% of capacity), and is dominated by free space
-  below F (`core.StoreInfo.regionScoreV2`). PD moves Region R from S to T only if, after the move, S still scores higher
+  factor that grows slowly as free space shrinks while it exceeds F = max(50 GiB, 20% of capacity) (about 1.16 on a
+  95%-free 1.8 TB disk; equal for stores with similar free space), and is dominated by free space below F (`core.StoreInfo.regionScoreV2`). PD moves Region R from S to T only if, after the move, S still scores higher
   than T with a tolerance tau = max(1, 0.005 x largest store Region count) x average Region size on each side
   (in-flight operators weighted 5x). Net: it acts when two stores that could exchange the peer differ by more than ~2 tau.
 

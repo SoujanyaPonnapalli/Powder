@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -66,6 +67,31 @@ def store_machines(stores_doc: dict, spec: ClusterSpec) -> dict[int, str]:
     return out
 
 
+@dataclass(frozen=True)
+class ClusterInputs:
+    machines: dict[int, str]                 # PD store -> catalogue machine
+    rates: dict[int, Any]                    # PD store -> ExtractedRates
+    signatures: dict[int, StoreSignature]
+    cost: dict[int, float]
+    groups: dict[int, str]                   # "user" / "system"
+
+
+def cluster_inputs(spec: ClusterSpec, stores_doc: dict) -> ClusterInputs:
+    """Each live store's machine, rates ($/h) and labels, checked against the spec and the catalogue file."""
+    from scripts.export_pd_oracle_scores import machine_rates
+
+    machines = store_machines(stores_doc, spec)
+    cat, sha = load_catalogue(spec.catalogue)
+    if sha != spec.catalogue_sha256:
+        raise LiveTableError("the catalogue file changed since the spec was parsed")
+    rates = machine_rates(cat, set(machines.values()), scenario=spec.scenario, price=spec.catalogue_price)
+    parsed = parse_stores(stores_doc)
+    sigs = {sid: StoreSignature(parsed[sid].machine_class, parsed[sid].region, parsed[sid].zone, parsed[sid].host)
+            for sid in machines}
+    return ClusterInputs(machines, {sid: rates[m][0] for sid, m in machines.items()}, sigs,
+                         {sid: rates[m][1] for sid, m in machines.items()}, store_groups(sigs))
+
+
 def store_groups(sigs: dict[int, StoreSignature]) -> dict[int, str]:
     """Placement-rule domain of each store: system data lives only on system stores, user data only elsewhere."""
     return {sid: "system" if sig.machine_class == SYSTEM_CLASS else "user" for sid, sig in sigs.items()}
@@ -112,20 +138,10 @@ def build_live_table(spec: ClusterSpec, stores_doc: dict, regions_doc: dict, *, 
                      backend: str = "auto", tie_rel: float = DEFAULT_TIE_REL, cap: RepairWaveCap | None = None,
                      placements: Iterable[Iterable[int]] | None = None) -> GradientTable:
     """The gradient table for this cluster: rates of each store's catalogue machine under the spec's scenario."""
-    from scripts.export_pd_oracle_scores import machine_rates
-
-    machines = store_machines(stores_doc, spec)
-    cat, sha = load_catalogue(spec.catalogue)
-    if sha != spec.catalogue_sha256:
-        raise LiveTableError("the catalogue file changed since the spec was parsed")
-    rates = machine_rates(cat, set(machines.values()), scenario=spec.scenario, price=spec.catalogue_price)
-    parsed = parse_stores(stores_doc)
-    sigs = {sid: StoreSignature(parsed[sid].machine_class, parsed[sid].region, parsed[sid].zone, parsed[sid].host)
-            for sid in machines}
-    store_rates = {sid: rates[mid][0] for sid, mid in machines.items()}
-    store_cost = {sid: rates[mid][1] for sid, mid in machines.items()}
+    inputs = cluster_inputs(spec, stores_doc)
+    store_rates, sigs, store_cost = inputs.rates, inputs.signatures, inputs.cost
     wanted = [tuple(sorted(p)) for p in placements] if placements is not None else region_placements(regions_doc)
-    unknown = sorted({s for p in wanted for s in p} - set(machines))
+    unknown = sorted({s for p in wanted for s in p} - set(inputs.machines))
     if unknown:
         raise LiveTableError(f"Regions use stores without a catalogue machine: {unknown}")
     cap = cap or RepairWaveCap(DEFAULT_CAP_FRACTION, DEFAULT_CAP_MIN, DEFAULT_CAP_WINDOW_S)
@@ -134,7 +150,7 @@ def build_live_table(spec: ClusterSpec, stores_doc: dict, regions_doc: dict, *, 
     try:
         return build_gradient_table(wanted, store_rates, sigs, store_cost, protocol=proto, model_id=mid,
                                     backend=backend, workers=workers, tie_rel=tie_rel, cap=cap,
-                                    store_group=store_groups(sigs))
+                                    store_group=inputs.groups)
     except OracleError as e:
         raise LiveTableError(str(e)) from e
 

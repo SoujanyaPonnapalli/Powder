@@ -177,12 +177,21 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
                             shard_weights: Mapping[str, float] | None = None,
                             min_single_access: float | None = None,
                             min_full_access: float | None = None,
-                            shard_menus: Mapping[str, Collection[Sequence[str]]] | None = None) -> PlacementSolution:
+                            shard_menus: Mapping[str, Collection[Sequence[str]]] | None = None,
+                            majority_rule: bool = False,
+                            data_band_gb: float | None = None,
+                            machine_groups: Mapping[str, str] | None = None) -> PlacementSolution:
     """Choose one candidate per named shard under an all-in hourly budget.
 
     ``shard_menus`` optionally restricts named shards to the listed placements (machine IDs, any order); shards not
     in it may choose any candidate. A one-entry menu pins a shard: it cannot move but still uses machine capacity,
     the budget and its share of the availability objective or floors (see :func:`local_repair_menus`).
+
+    PD agreement (docs/plans/tidb-pd-gradient-live.md §6): ``majority_rule`` drops candidates that put more than
+    (RF-1)/2 replicas in one region (``transition.locations[m][0]``). ``data_band_gb`` keeps the data (sum of
+    ``partition_gb``) of every *active* machine within ``data_band_gb`` of the least-loaded active machine of its
+    ``machine_groups`` group (default: one group), i.e. inside PD's balance tolerance (2 tau, see
+    ``powder.deploy.pd_acceptance``), so PD's balance-region has no reason to move the solution.
 
     With ``composed``, candidate outcomes come from the SAME shared-fault
     trajectory; ``single`` maximizes weighted one-shard access, ``full`` uses
@@ -273,6 +282,10 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
                 continue  # candidate not evaluated for this shard on the shared trace
             if menus is not None and shard.shard_id in menus and tuple(sorted(c.machine_ids)) not in menus[shard.shard_id]:
                 continue  # restricted (e.g. pinned) shard
+            if majority_rule and len(c.machine_ids) >= 3:
+                per_region = Counter(transition.locations[m][0] for m in c.machine_ids)
+                if max(per_region.values()) > (len(c.machine_ids) - 1) // 2:
+                    continue  # one region outage would take quorum
             moved = migration_cost(shard.old_placement, c.machine_ids, shard.partition_gb,
                                    transition.locations, transition.region_price) if has_old[i] else None
             additions = moved.replica_additions if moved else 0
@@ -301,6 +314,17 @@ def solve_transition_gurobi(candidates: Sequence[PlacementCandidate], price: Map
         use = gp.quicksum(x[i, j] for i, j in members)
         model.addConstr(use <= capacity * y[m])
         model.addConstr(y[m] <= use)  # no phantom billed activations in the reported solution
+    if data_band_gb is not None:
+        if not math.isfinite(data_band_gb) or data_band_gb < 0:
+            raise ValueError("data_band_gb must be finite and nonnegative")
+        big_m = sum(s.partition_gb for s in shards) or 1.0
+        groups = sorted({(machine_groups or {}).get(m, "") for m in used})
+        floor = model.addVars(groups, lb=0.0, name="group_min_load")
+        for m, members in by_machine.items():
+            load = gp.quicksum(shards[i].partition_gb * x[i, j] for i, j in members)
+            g = (machine_groups or {}).get(m, "")
+            model.addConstr(load <= floor[g] + data_band_gb)
+            model.addConstr(load >= floor[g] - big_m * (1 - y[m]))
     machine_rate = gp.quicksum(price[m] * y[m] for m in used)
     traffic_rate = gp.quicksum(vals[0] * x[i, j] for (i, j), vals in arcs.items())
     migration = gp.quicksum(vals[4] * x[i, j] for (i, j), vals in arcs.items())
