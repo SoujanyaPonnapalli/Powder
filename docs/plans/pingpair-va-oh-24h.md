@@ -60,3 +60,48 @@ incoming heartbeat gap 5.0 ms, ENA allowance counters unchanged, CPU steal ≈ 0
 listening, so probing now waits 10 s after start; (2) 40 bins per decade (~0.7 ms at an 11.5 ms round trip) were too
 coarse for delay percentiles, so bins are now 200 per decade; (3) the analyzer now counts excess over the median for
 delay streams and reads the bin resolution from each run's `meta.json`.
+
+## Results (2026-12-01 01:33 → 2026-12-02 01:37 UTC)
+
+Run `pingpair-va-oh-20261201-013343`: pp-a us-east-1a ↔ pp-b us-east-2a, 24.07 h, about **$33.02** compute; both instances and all owned
+network/key/ENI/volume resources deleted and independently verified. About 86.4 million UDP probes and 86.4 million TCP
+heartbeats per direction. ENA allowance counters never increased; clock offset stayed within 23 µs; overall steal ≈ 0.001–0.005%.
+
+**Delay.** Round trip p50 11.42 ms, p99 13.57 ms, p99.99 15.05 ms, max 45 ms. The Virginia→Ohio one-way delay was 5.1 ms at the
+median but sat about 2.2 ms higher for more than 1% of samples, which looks like a route change for part of the run.
+
+**Heartbeat gaps at the receiver, steady state** (events per day at 1 kHz; outside the 16:40 episode):
+
+| Gap ≥ | Ohio→Virginia UDP | Ohio→Virginia TCP | Virginia→Ohio UDP | Virginia→Ohio TCP |
+|---:|---:|---:|---:|---:|
+| 2 ms | 242 | 205 | 253 | 431 |
+| 5 ms | 38 | 54 | 27 | 103 |
+| 10 ms | 20 | 27 | 12 | 86 |
+| 20 ms | 6 | 5 | 5 | 7 |
+| 50 ms | 0 | 0 | 0 | 0 |
+
+**One correlated disruption (≈16:40:20 UTC), Virginia→Ohio only:** a ~330 ms blackout (661 round trips lost, UDP heartbeat gap
+331 ms) followed by ~1.5 min of intermittent loss (695 more). TCP retransmission back-off stretched it to heartbeat gaps of
+**672 ms and 1,575 ms**, longer than TiKV's 1 s election timeout. Ohio→Virginia saw no gap ≥ 5 ms during it. Apart from it, loss
+was isolated single packets, about 1 in 3 million.
+
+**Sources of the large gaps.**
+1. TCP retransmission after one lost segment: ~16–19 ms (one round trip plus detection), dozens per day per direction.
+2. Hypervisor steal concentrated on one physical core of pp-b (vCPUs 0 and 4, hyperthread siblings: 15.1 s and 12.7 s of steal
+   over 23 h vs ≤ 0.2 s on the other six vCPUs), causing 8–31 ms stalls of the probe process, often 4 s past a minute. The pause
+   detector (pinned to vCPU 7) could not see these. Not reproducible locally; treated as real host behavior.
+3. Whole-host pauses seen by the pause detector: 4–7 ms, a few per day per host.
+
+**Against the lognormal fits.** Neither Pingmesh-based fit matches: σ = 0.69 predicts ~2,600 gaps ≥ 5 ms per day at 1 kHz
+(measured 54–103 on TCP) and almost no 20 ms gaps (measured 5–7/day); σ = 1.45 overpredicts by ~4 orders of magnitude. The
+measured body is much tighter, and the tail is a mixture of discrete events rather than a lognormal.
+
+**Implication for the election-timeout what-if.** Per-link events (retransmits, single-core steal) rarely silence a quorum at
+once. The correlated directional disruption does: every Virginia→Ohio link stalls together, so it can trigger elections even at
+T = 1 s. One such event in 24 h does not pin down its rate.
+
+**Instrumentation lessons.** Run the pause detector on every vCPU and sample per-CPU steal each minute; the shutdown-order
+"broken pipe" at the end is expected.
+
+Evidence: `outputs/pingpair/pingpair-va-oh-20261201-013343/data/<host>/*.jsonl.gz` (all summaries, events, pause and system samples), `analysis/summary.json`,
+`percpu-steal-snapshots.jsonl`, manifest, cleanup and cost records. Analysis: `scripts/analyze_pingpair.py`.

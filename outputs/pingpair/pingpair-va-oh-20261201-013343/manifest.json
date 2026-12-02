@@ -1,0 +1,50 @@
+{
+  "plan": {
+    "nodes": {
+      "pp-a": "us-east-1",
+      "pp-b": "us-east-2"
+    },
+    "type": "i4i.2xlarge",
+    "hours": 24.0,
+    "backstop_h": 26,
+    "compute_usd_per_hour_quote": 1.372,
+    "max_compute_usd": 35.672000000000004,
+    "expected_compute_usd": 33.614000000000004,
+    "interval_ms": 1,
+    "note": "plan only; no resources created"
+  },
+  "source_commit": "949e91f56a7f7f5ddd64963c6180ced387b2397a",
+  "binaries_sha256": {
+    "pingpair": "b9d5adb3eac7edf540013bf8ba63d90ef7cd1f18f093e6b370112223742da9a5",
+    "pausecheck": "1389ad2d83f2a078ecc3c6b4ceaa49ff7a7682e6d3427f793c65343bbc965503"
+  },
+  "created_at": "2026-12-01T01:33:46+00:00",
+  "status": "measurement_completed",
+  "source_sha256": {
+    "infra/tidb/pingpair/main.go": "8b53f9f510801c6bfeea4da6fe7187bb499c861a75add80d06e420026f772ab0",
+    "infra/tidb/pingpair/pausecheck/pausecheck.c": "489ebe8b0fe444be99d2b3be256a009c552bcab36485ba44122d203022604d35",
+    "infra/tidb/pingpair/sampler.py": "c68c16bec0f964e2136061a45b491a0d6e1e42e0f056110d35b6b1a9944119fc",
+    "infra/tidb/pingpair/go.mod": "3ffcd07dd73487c18635fd56e2a528e8c16f1637fe9fc313c2bac28f2b75b25d",
+    "infra/tidb/run_pingpair.py": "26114b4379505cc6ffcb6ef9455c231d85f993501b5e6a544694f7ba4b0fc1b6",
+    "powder/deploy/election_fleet.py": "47ce72666da739013dd89b838b821c017c791bde239f6685b8ddccdd0965f46b"
+  },
+  "measuring_since": "2026-12-01T01:35:27+00:00",
+  "peers": {
+    "pp-a": "10.1.5.75",
+    "pp-b": "10.0.6.148"
+  },
+  "instances": {
+    "pp-a": {
+      "region": "us-east-1",
+      "az": "us-east-1a",
+      "instance_id": "i-0a1dda854a6321e09"
+    },
+    "pp-b": {
+      "region": "us-east-2",
+      "az": "us-east-2a",
+      "instance_id": "i-01c9c37eb95b3c075"
+    }
+  },
+  "finished_at": "2026-12-02T01:37:51+00:00",
+  "cleanup_verified": true
+}
