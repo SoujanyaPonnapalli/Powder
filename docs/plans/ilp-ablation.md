@@ -105,7 +105,7 @@ infra/cpu/cpu_vm.sh fetch outputs/ilp-ablation && infra/cpu/cpu_vm.sh down && in
 - [~] stage B (30x): stopped by the user after seeds 0-1 (only 1x matters)
 - [x] cold timing (1x, FULL vs SIMPLE-TU, seed 0)
 - [x] summary (`outputs/ilp-ablation/summary-x1.md`, `points-x1.csv`); recommendation below
-- [ ] confirm SIMPLE-TU + cost tie-break as one arm (not run)
+- [x] SIMPLE-TU + cost tie-break as one arm (`SIMPLE-TU-TB`, 2026-12-03, see below)
 
 ## Results at 1x (2026-12-03)
 
@@ -142,3 +142,12 @@ Partial 30x (seeds 0-1, not part of the verdict): same ordering; SIMPLE-TU +0.04
 (u from the 16-cluster centroid table) -> exact MC on every candidate -> one Gurobi ILP -> one cost tie-break solve.
 Dropped: centroid-table placement estimates, swap ascent, ILP <-> MC loop, consolidation columns, lattice ascent.
 
+
+### SIMPLE-TU-TB (the proposed pipeline as one arm, 2026-12-03)
+
+6 jobs on a fresh VM (03:18-03:59 UTC). Check: all 42 pre-tie-break deployments are identical to SIMPLE-TU's
+(deterministic MC seeds). Versus FULL: mean +0.019 nines, worst per-config mean +0.015, cost ratio 0.95 at equal
+nines (cheaper), +0.13/+0.15 nines at the 10% budgets. It still trips the strict rule at one point: rho1 30%
+(seeds 0/1 at -0.043/-0.050, mean -0.026, at 3-10% higher cost); rho0 20% has a -0.081 seed (mean -0.040). SIMPLE-TU
+alone had no such point, so the losses come from the tie-break giving up its 0.01 believed nines on scores that
+are optimistic by ~0.13 nines (selection on MC noise): the trade can cost more in validated nines than it allows.

@@ -14,6 +14,7 @@ Delta = arm - FULL, validated nines, paired by (scale, price, seed, budget). Rul
 | ONE-FLEET | 42 | -0.050 | -0.402 | 7 | -0.074 | 1.172 | 0 | +0.068 | instrumental |
 | SIMPLE | 42 | -0.035 | -0.285 | 5 | -0.040 | 1.116 | 0 | +0.157 | instrumental |
 | SIMPLE-TU | 42 | +0.037 | -0.151 | 0 | +0.037 | 1.103 | 0 | +0.119 | instrumental |
+| SIMPLE-TU-TB | 42 | +0.019 | -0.081 | 1 | +0.015 | 0.950 | 0 | +0.129 | instrumental |
 
 FULL optimism (believed - validated): +0.051 nines over 42 points.
 
@@ -29,3 +30,4 @@ FULL optimism (believed - validated): +0.051 nines over 42 points.
 | ONE-FLEET | 1 | 6 | 507 | 46 | 387 | 1709 | 482 |
 | SIMPLE | 1 | 6 | 8973 | 17 | 15814 | 0 | 2618 |
 | SIMPLE-TU | 1 | 6 | 8790 | 12 | 15521 | 16 | 2571 |
+| SIMPLE-TU-TB | 1 | 6 | 10182 | 19 | 15521 | 16 | 2571 |
