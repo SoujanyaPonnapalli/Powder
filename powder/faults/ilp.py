@@ -162,7 +162,8 @@ def solve_catalogue_placement(lib: FaultLibrary, cat: dict[str, Any], protocol, 
                               greedy_starts_per_size: int = 10, max_candidates: int = 3000, rng_seed: int = 0,
                               rescore_exact: bool = True, scenario_id: str = "scenario/canonical-central@v2",
                               unique_machine_cost: bool = True, scoring: str = "hybrid",
-                              mc_config: Any = None, rate_scale: float = 1.0) -> dict:
+                              mc_config: Any = None, rate_scale: float = 1.0, solver: str = "highs",
+                              threads: int = 1) -> dict:
     """Markov screening, optional MC certification, then the candidate ILP.
 
     ``scoring='hybrid'`` first rejects Markov scores below 4.5 nines, then uses
@@ -222,7 +223,16 @@ def solve_catalogue_placement(lib: FaultLibrary, cat: dict[str, Any], protocol, 
                                                "runs": decision.runs, "ci_low": decision.ci_low,
                                                "ci_high": decision.ci_high}))
     t_mc = time.time()
-    if cands:
+    if solver not in ("highs", "gurobi"):
+        raise ValueError("solver must be 'highs' or 'gurobi'")
+    if cands and solver == "gurobi":   # same model: unique machine billing, summed availability
+        if objective != "sum_availability" or not unique_machine_cost:
+            raise ValueError("the Gurobi path supports sum_availability with unique machine cost")
+        from .gurobi_ilp import solve_unique_cost_gurobi
+        sol = solve_unique_cost_gurobi(cands, {m.machine_id: m.node_config.cost_per_hour for m in machines},
+                                       capacity=capacity, num_rsms=num_rsms, budget=budget_per_hour,
+                                       threads=threads)
+    elif cands:
         sol = solve_candidate_ilp(cands, machines, PlacementSolverConfig(num_rsms=num_rsms, objective=objective,
                                                                         budget_per_hour=budget_per_hour,
                                                                         unique_machine_cost=unique_machine_cost))

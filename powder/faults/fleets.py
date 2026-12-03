@@ -102,12 +102,14 @@ def medoids(feats: Sequence[MachineFeatures], labels: np.ndarray, centroids: np.
 
 def _knapsack(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *, alpha: float, min_k: int,
               k: int | None = None, objective: str = "u", excluded: Iterable[frozenset] = (),
-              az_slack: float = 2.0, time_limit: float = 20.0) -> frozenset | None:
+              az_slack: float = 2.0, time_limit: float = 20.0, solver: str = "highs",
+              threads: int = 4) -> frozenset | None:
     """Binary fleet selection. ``objective``: ``u`` (min total downtime score, fixed size ``k``),
     ``min_count`` or ``max_count``. Constraints: alpha*B <= price <= B, size >= min_k, per-AZ count
-    <= size/12 + az_slack, and at most 70% overlap with each ``excluded`` fleet."""
-    from scipy.optimize import Bounds, LinearConstraint, milp
-
+    <= size/12 + az_slack, and at most 70% overlap with each ``excluded`` fleet.
+    ``solver``: ``highs`` (SciPy, the original) or ``gurobi`` (same model; ``threads`` fixed for determinism)."""
+    if solver not in ("highs", "gurobi"):
+        raise ValueError("solver must be 'highs' or 'gurobi'")
     n = len(feats)
     price = np.array([f.price for f in feats])
     rows, lo, hi = [price], [alpha * budget], [budget]
@@ -126,6 +128,9 @@ def _knapsack(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *,
         rows.append(np.array([1.0 if mid in fleet else 0.0 for mid in ids]))
         lo.append(-np.inf), hi.append(math.floor(0.7 * len(fleet)))
     c = {"u": u, "min_count": ones, "max_count": -ones}[objective]
+    if solver == "gurobi":
+        return _knapsack_gurobi(ids, c, np.array(rows), lo, hi, time_limit, threads)
+    from scipy.optimize import Bounds, LinearConstraint, milp
     res = milp(c, constraints=LinearConstraint(np.array(rows), lo, hi), integrality=ones,
                bounds=Bounds(0, 1), options={"time_limit": time_limit, "disp": False})
     if res.x is None:
@@ -133,22 +138,50 @@ def _knapsack(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *,
     return frozenset(mid for mid, v in zip(ids, res.x) if v > 0.5)
 
 
+def _knapsack_gurobi(ids, c, rows, lo, hi, time_limit: float, threads: int) -> frozenset | None:
+    """The knapsack rows lo <= A y <= hi over binaries y, minimizing c.y, on Gurobi (default MIP gap 1e-4,
+    the same as HiGHS's default)."""
+    import gurobipy as gp
+
+    m = gp.Model("fleet_knapsack")
+    m.Params.OutputFlag = 0
+    m.Params.TimeLimit = float(time_limit)
+    m.Params.Threads = int(threads)
+    m.Params.Seed = 0
+    y = m.addMVar(len(ids), vtype=gp.GRB.BINARY)
+    for row, a, b in zip(rows, lo, hi):
+        expr = row @ y
+        if np.isfinite(a) and np.isfinite(b) and a == b:
+            m.addConstr(expr == a)
+        else:
+            if np.isfinite(a):
+                m.addConstr(expr >= a)
+            if np.isfinite(b):
+                m.addConstr(expr <= b)
+    m.setObjective(np.asarray(c, dtype=float) @ y, gp.GRB.MINIMIZE)
+    m.optimize()
+    if m.SolCount == 0:
+        return None
+    return frozenset(mid for mid, v in zip(ids, y.X) if v > 0.5)
+
+
 def fleets_for_budget(feats: Sequence[MachineFeatures], u: np.ndarray, budget: float, *, num_rsms: int,
                       capacity: int, sizes: int = 4, repeats: int = 2, alpha: float = 0.9,
-                      thresholds: Sequence[int] = (3, 5, 7), single: bool = False) -> list[frozenset]:
+                      thresholds: Sequence[int] = (3, 5, 7), single: bool = False,
+                      solver: str = "highs") -> list[frozenset]:
     """Fleets that use the budget: fixed-size min-downtime knapsacks over sizes from the fewest- to the
     most-machines fleet, always including the all-RF3/5/7 capacity sizes in range; ``repeats`` fleets per
     size, each sharing at most 70% of the machines of the earlier ones.
 
     ``single`` (ablation): one fleet only, at the all-RF5 capacity size clamped to [fewest, most]."""
     min_k = math.ceil(min(thresholds) * num_rsms / capacity)
-    fmin = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, objective="min_count")
-    fmax = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, objective="max_count")
+    fmin = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, solver=solver, objective="min_count")
+    fmax = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, solver=solver, objective="max_count")
     if fmin is None or fmax is None:
         return []
     kmin, kmax = len(fmin), len(fmax)
     if single:
-        f = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k,
+        f = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, solver=solver,
                       k=min(kmax, max(kmin, math.ceil(5 * num_rsms / capacity))))
         return [f] if f is not None else []
     ks = {kmin, kmax} | {round(x) for x in np.linspace(kmin, kmax, sizes)}
@@ -157,7 +190,7 @@ def fleets_for_budget(feats: Sequence[MachineFeatures], u: np.ndarray, budget: f
     for k in sorted(ks):
         done: list[frozenset] = []
         for _ in range(repeats):
-            f = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, k=k, excluded=done)
+            f = _knapsack(feats, u, budget, alpha=alpha, min_k=min_k, solver=solver, k=k, excluded=done)
             if f is None:
                 break
             done.append(f)

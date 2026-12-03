@@ -759,13 +759,17 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         raise ValueError("--compare-highs times the machine-only model; drop it with --write-gb-per-s")
     old = solve_catalogue_placement(lib, cat, protocol, strategy, num_rsms=a.num_rsms, replica_counts=(3, 5),
                                     capacity=a.capacity, price=price_model, random_samples_per_size=400,
-                                    scenario_id=SCENARIO, scoring="markov", rescore_exact=False, rate_scale=k)
+                                    scenario_id=SCENARIO, scoring="markov", rescore_exact=False, rate_scale=k,
+                                    solver=a.lp_solver, threads=a.gurobi_threads)
     machines = old["machines"]
     by_id = {m.machine_id: m for m in machines}
     price = {m.machine_id: m.node_config.cost_per_hour for m in machines}
     tag = f"x{k:g}-{price_model}"
     mode = "" if (a.min_batches == 1 and a.is_beta == 1.0) else f"-b{a.min_batches}-is{a.is_beta:g}"
-    exact = Exact(by_id, protocol, strategy, horizon_s, network, exact_runs(k), a.mc_threads,
+    n_exact = a.exact_runs or exact_runs(k)
+    if a.exact_runs:   # a different run count is a different score: never share its cache with the default
+        mode += f"-r{a.exact_runs}"
+    exact = Exact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
                   cache_path=Path(a.cache_dir) / f"exact-x{k:g}{mode}.json",
                   min_batches=a.min_batches, is_beta=a.is_beta, private=a.private_exact)
     gate_specs = [parse_gate(g) for g in a.gate]
@@ -871,7 +875,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     cpu_setup = cpu_s() - c0
 
     # old ILP at each budget, exact-rescored
-    if rsm_cost is None:
+    if rsm_cost is None and a.lp_solver == "highs":
         old_sols = {f"{f:g}": solve_candidate_ilp(old["candidates"], machines, PlacementSolverConfig(
             num_rsms=a.num_rsms, objective="sum_availability", budget_per_hour=None if f >= 1 else b,
             unique_machine_cost=True)) for f, b in zip(fracs, budgets)}
@@ -939,7 +943,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         machine_budgets = sorted({b - t for t in traffic_floor.values() if b > t} if traffic_floor else {b})
         fleets = list(dict.fromkeys(fl for mb in machine_budgets for fl in F.fleets_for_budget(
             feats, u, mb, num_rsms=a.num_rsms, capacity=a.capacity, sizes=a.fleet_sizes,
-            repeats=a.fleet_repeats, alpha=a.alpha, single=a.single_fleet)))
+            repeats=a.fleet_repeats, alpha=a.alpha, single=a.single_fleet, solver=a.lp_solver)))
         fleet_counts.append(len(fleets))
         raw = [fleet_raw((1000 * bi + i, fl)) for i, fl in enumerate(fleets)]
         # improvement swaps step by step over all placements, each step's table entries in one parallel batch
@@ -1095,7 +1099,8 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
            "exact_touched_new": len(exact.touched - touched0), "table_touched": len(table.touched),
            "ablation": {key: getattr(a, key) for key in ("seed", "simple", "no_improve", "no_random_passes",
                                                          "single_fleet", "no_lattice", "u_score", "consolidate",
-                                                         "rounds", "tiebreak_nines", "private_exact", "mip_gap")}}
+                                                         "rounds", "tiebreak_nines", "private_exact", "mip_gap",
+                                                         "lp_solver", "exact_runs")}}
     row["new_ilp_raw"] = json.loads(json.dumps(new_rows, default=str))   # per-budget results before carry-forward
     carry_forward(new_rows)
     if anchored and vruns:  # validate the plotted ILP points only (grid-only budgets are search aids)
@@ -1191,6 +1196,11 @@ def main() -> int:
                          "(no swaps, table estimates, consolidation or lattice; the tie-break follows --tiebreak-nines)")
     ap.add_argument("--mip-gap", type=float, default=1e-5,
                     help="Gurobi relative MIP gap of the fleet ILP solves (main, lattice, tie-break)")
+    ap.add_argument("--lp-solver", choices=["gurobi", "highs"], default="gurobi",
+                    help="MILP solver for the fleet knapsacks and the random-menu ILP (budget grid); the fleet ILP "
+                         "is always Gurobi. highs reproduces results before 2026-12-03")
+    ap.add_argument("--exact-runs", type=int, default=None,
+                    help="exact-MC runs per candidate (default max(20k, 100k / sqrt(scale)))")
     ap.add_argument("--private-exact", action="store_true",
                     help="shared exact cache saves compute only; a placement counts as scored once this run asks")
     ap.add_argument("--validate-variants", action="store_true",

@@ -38,6 +38,9 @@ ARMS: dict[str, list[str]] = {
     "SIMPLE-TU": ["--simple", "--tiebreak-nines", "0"],      # SIMPLE with the centroid-table machine score
     "SIMPLE-TU-TB": ["--simple"],                            # the proposed pipeline: SIMPLE-TU + cost tie-break
     "GAP": ["--simple", "--validate-variants"],             # gap study (docs/plans/ilp-gap-ablation.md)
+    # Gurobi everywhere (fleet knapsacks and budget grid; default since 2026-12-03), SIMPLE-TU-TB at 100k / 500k runs
+    "G100K": ["--simple", "--lp-solver", "gurobi", "--validate-variants"],
+    "G500K": ["--simple", "--lp-solver", "gurobi", "--exact-runs", "500000", "--validate-variants"],
 }
 
 
