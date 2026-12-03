@@ -37,6 +37,7 @@ ARMS: dict[str, list[str]] = {
     "SIMPLE": ["--simple", "--u-score", "downtime", "--tiebreak-nines", "0"],
     "SIMPLE-TU": ["--simple", "--tiebreak-nines", "0"],      # SIMPLE with the centroid-table machine score
     "SIMPLE-TU-TB": ["--simple"],                            # the proposed pipeline: SIMPLE-TU + cost tie-break
+    "GAP": ["--simple", "--validate-variants"],             # gap study (docs/plans/ilp-gap-ablation.md)
 }
 
 
