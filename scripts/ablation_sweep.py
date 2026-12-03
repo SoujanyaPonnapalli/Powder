@@ -34,21 +34,28 @@ ARMS: dict[str, list[str]] = {
     "NO-IMPROVE": ["--no-improve"],
     "NO-RAND": ["--no-random-passes"],
     "ONE-FLEET": ["--single-fleet"],
-    "SIMPLE": ["--simple", "--u-score", "downtime"],
-    "SIMPLE-TU": ["--simple"],                               # SIMPLE with the centroid-table machine score
+    "SIMPLE": ["--simple", "--u-score", "downtime", "--tiebreak-nines", "0"],
+    "SIMPLE-TU": ["--simple", "--tiebreak-nines", "0"],      # SIMPLE with the centroid-table machine score
+    "SIMPLE-TU-TB": ["--simple"],                            # the proposed pipeline: SIMPLE-TU + cost tie-break
 }
 
 
-def job_cmd(a, arm: str, seed: int, k: float, price: str, out: Path, cache: Path, threads: int) -> list[str]:
+def arm_dir(arm: str, gap: float | None) -> str:
+    return arm if gap is None else f"{arm}@gap{gap:g}"
+
+
+def job_cmd(a, arm: str, seed: int, k: float, price: str, out: Path, cache: Path, threads: int,
+            gap: float | None = None) -> list[str]:
     return [sys.executable, "scripts/pilot_fleet_frontier.py", "--scales", f"{k:g}", "--prices", price,
             "--seed", str(seed), "--output", str(out.relative_to(ROOT)), "--cache-dir", str(cache),
             "--workers", "1", "--gurobi-threads", str(threads), "--mc-threads", str(threads),
             "--private-exact", "--validate-runs", str(a.validate_runs), "--validate-runs-scaled",
-            "--budget-fractions", *[f"{f:g}" for f in a.budget_fractions], *ARMS[arm]]
+            "--budget-fractions", *[f"{f:g}" for f in a.budget_fractions], *ARMS[arm],
+            *(["--mip-gap", f"{gap:g}"] if gap is not None else [])]
 
 
-def run_job(a, arm: str, seed: int, k: float, price: str, lock: threading.Lock) -> dict | None:
-    out = Path(a.output) / arm / f"s{seed}"
+def run_job(a, arm: str, seed: int, k: float, price: str, gap: float | None, lock: threading.Lock) -> dict | None:
+    out = Path(a.output) / arm_dir(arm, gap) / f"s{seed}"
     row = out / "rows" / f"x{k:g}-{price}.json"
     if row.exists():
         return None
@@ -56,20 +63,20 @@ def run_job(a, arm: str, seed: int, k: float, price: str, lock: threading.Lock) 
     (out / "jobs").mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="ablation-cache-")) if a.cold else None
     cache = tmp or Path(a.output) / "cache"
-    cmd = job_cmd(a, arm, seed, k, price, out, cache, a.threads)
+    cmd = job_cmd(a, arm, seed, k, price, out, cache, a.threads, gap)
     t = time.time()
     with open(out / "logs" / f"x{k:g}-{price}.log", "w") as logf:
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT)
         _, status, ru = os.wait4(proc.pid, 0)
     proc.returncode = os.waitstatus_to_exitcode(status)
-    info = {"arm": arm, "seed": seed, "scale": k, "price": price, "cold": a.cold, "threads": a.threads,
+    info = {"arm": arm, "mip_gap": gap, "seed": seed, "scale": k, "price": price, "cold": a.cold, "threads": a.threads,
             "returncode": proc.returncode, "wall_s": time.time() - t,
             "cpu_s": ru.ru_utime + ru.ru_stime, "maxrss_kb": ru.ru_maxrss, "cmd": cmd[1:]}
     (out / "jobs" / f"x{k:g}-{price}.json").write_text(json.dumps(info, indent=1) + "\n")
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
     with lock:
-        print(f"{time.strftime('%H:%M:%S')} {arm:10s} s{seed} x{k:g} {price}: rc {proc.returncode}, "
+        print(f"{time.strftime('%H:%M:%S')} {arm_dir(arm, gap):18s} s{seed} x{k:g} {price}: rc {proc.returncode}, "
               f"{info['wall_s']:.0f}s wall, {info['cpu_s']:.0f} CPU-s", flush=True)
     return info
 
@@ -82,6 +89,8 @@ def main() -> int:
     ap.add_argument("--prices", nargs="+", default=["rho0", "rho1"])
     ap.add_argument("--budget-fractions", type=float, nargs="+", default=[0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0])
     ap.add_argument("--validate-runs", type=int, default=500_000, help="1x count; scaled like the exact batches")
+    ap.add_argument("--mip-gaps", type=float, nargs="*", default=None,
+                    help="Gurobi gap study: run every arm at each gap (output <arm>@gap<g>)")
     ap.add_argument("--parallel", type=int, default=4, help="jobs at once")
     ap.add_argument("--threads", type=int, default=None, help="Gurobi and MC threads per job (cores / parallel)")
     ap.add_argument("--cold", action="store_true", help="fresh cache per job (timing), output <output>-cold")
@@ -95,7 +104,8 @@ def main() -> int:
         a.output += "-cold"
     a.output = str(Path(a.output).resolve())
     a.threads = a.threads or max(1, (os.cpu_count() or 1) // a.parallel)
-    jobs = [(arm, s, k, p) for k in a.scales for s in a.seeds for arm in a.arms for p in a.prices]
+    gaps = a.mip_gaps or [None]
+    jobs = [(arm, s, k, p, g) for k in a.scales for s in a.seeds for g in gaps for arm in a.arms for p in a.prices]
     print(f"{len(jobs)} jobs, {a.parallel} at a time, {a.threads} threads each -> {a.output}", flush=True)
     lock = threading.Lock()
     with ThreadPoolExecutor(a.parallel) as pool:

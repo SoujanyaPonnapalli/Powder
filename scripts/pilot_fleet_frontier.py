@@ -80,6 +80,16 @@ REGIONS = ("us-east-1", "us-east-2", "us-west-1", "us-west-2")
 TRANSFER = "price-transfer/aws-us@2026-10-21"
 
 
+#: Gurobi relative MIP gap for the fleet ILP solves (main, lattice, tie-break); set per run by --mip-gap
+MIP_GAP = 1e-5
+SOLVE_LOG: list[dict] = []   # one entry per fleet-ILP Gurobi solve (reset per budget)
+
+
+def _log_solve(kind: str, sol) -> None:
+    SOLVE_LOG.append({"kind": kind, "status": str(sol.status), "s": round(sol.solver_runtime_seconds, 3),
+                      "gap": sol.mip_gap})
+
+
 def nines(a: float) -> float:
     return -math.log10(1 - a) if a < 1 else math.inf
 
@@ -481,8 +491,9 @@ def solve_exact(pool, price, exact: Exact, estimate, num_rsms, capacity, budget,
         if transition is None:
             sol = solve_unique_cost_gurobi(cands, price, capacity=capacity, num_rsms=num_rsms, budget=budget,
                                            warm_start=warm, time_limit=time_limit, threads=threads,
-                                           rsm_cost=_rsm_costs(rsm_cost, pool),
+                                           rsm_cost=_rsm_costs(rsm_cost, pool), mip_gap=MIP_GAP,
                                            **_gate_kwargs(gates, price, warm_gates))
+            _log_solve("max_availability", sol)
         else:
             if len(transition.shards) != num_rsms:
                 raise ValueError("transition shard count must equal num_rsms")
@@ -594,8 +605,9 @@ def cost_tiebreak(pool, final_placements, price, exact: Exact, estimate, num_rsm
             sol = solve_unique_cost_gurobi(cands, price, capacity=capacity, num_rsms=num_rsms, budget=budget,
                                            warm_start=warm, time_limit=time_limit, threads=threads,
                                            minimize_cost=True, max_unavailability_ppm=cap,
-                                           rsm_cost=_rsm_costs(rsm_cost, pool),
+                                           rsm_cost=_rsm_costs(rsm_cost, pool), mip_gap=MIP_GAP,
                                            **_gate_kwargs(gates, price, warm_g, pessimism))
+            _log_solve("min_cost", sol)
         else:
             if len(transition.shards) != num_rsms:
                 raise ValueError("transition shard count must equal num_rsms")
@@ -730,6 +742,8 @@ REPLACE_S = 600.0
 def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     t0, c0 = time.time(), cpu_s()
     simple = getattr(a, "simple", False)
+    global MIP_GAP   # run_one runs in a worker process
+    MIP_GAP = float(a.mip_gap)
     lib = FaultLibrary.load()
     cat = C.load(ROOT / CATALOGUE)
     cat = filter_tier(cat, a.tier)   # e.g. on-demand only: every stage (baselines, candidates, ILPs) sees that tier
@@ -921,6 +935,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     new_rows, fleet_counts, pools, gate_menus_by = {}, [], {}, {}
     for bi, (f, b) in enumerate(zip(fracs, budgets)):
         t_budget, c_budget = time.time(), cpu_s()
+        SOLVE_LOG.clear()
         machine_budgets = sorted({b - t for t in traffic_floor.values() if b > t} if traffic_floor else {b})
         fleets = list(dict.fromkeys(fl for mb in machine_budgets for fl in F.fleets_for_budget(
             feats, u, mb, num_rsms=a.num_rsms, capacity=a.capacity, sizes=a.fleet_sizes,
@@ -982,9 +997,9 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
             if not row_f["feasible"] or (main["feasible"] and main["mean_availability"] > row_f["mean_availability"]):
                 row_f = {**main, "source": "main ILP (lattice ascent found nothing better)"}
             row_f["main_ilp"] = main
-            if a.tiebreak_nines > 0 and row_f["feasible"] and not simple:
+            if a.tiebreak_nines > 0 and row_f["feasible"]:
                 tb, tb_rounds, tb_ilp, tb_mc = cost_tiebreak(
-                    pool, row_f["placements"], price, exact, table.score, a.num_rsms, a.capacity, b,
+                    pool, row_f["placements"], price, exact, estimate, a.num_rsms, a.capacity, b,
                     tolerance_nines=a.tiebreak_nines, threads=a.gurobi_threads, rsm_cost=rsm_cost,
                     gates=gm, final_gates=[g["placement"] for g in row_f.get("gates", ())])
                 tbs = summarize(tb, price, exact, a.num_rsms, rsm_cost, gm) if tb is not None else {"feasible": False}
@@ -1004,6 +1019,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 f"{row_f.get('max_availability', row_f).get('nines', float('nan')):.3f} ({a_rounds} rounds on {a_pool} columns, ILP {a_ilp:.0f}s, MC {a_mc:.0f}s)")
         times["budget_wall_s"] = time.time() - t_budget          # optimization only (excludes validation)
         times["budget_cpu_s"] = cpu_s() - c_budget
+        times["gurobi_solves"] = list(SOLVE_LOG)
         if vruns and not a.min_cost_anchors and row_f.get("feasible"):  # anchors: validated after carry-forward
             row_f["validated"] = validate_row(row_f)
             if a.validate_variants:   # the deployments before the tie-break and before lattice ascent
@@ -1079,7 +1095,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
            "exact_touched_new": len(exact.touched - touched0), "table_touched": len(table.touched),
            "ablation": {key: getattr(a, key) for key in ("seed", "simple", "no_improve", "no_random_passes",
                                                          "single_fleet", "no_lattice", "u_score", "consolidate",
-                                                         "rounds", "tiebreak_nines", "private_exact")}}
+                                                         "rounds", "tiebreak_nines", "private_exact", "mip_gap")}}
     row["new_ilp_raw"] = json.loads(json.dumps(new_rows, default=str))   # per-budget results before carry-forward
     carry_forward(new_rows)
     if anchored and vruns:  # validate the plotted ILP points only (grid-only budgets are search aids)
@@ -1172,7 +1188,9 @@ def main() -> int:
                          "own expected down fraction (no MC)")
     ap.add_argument("--simple", action="store_true",
                     help="knapsack fleets + covering + randomized passes, exact MC on every candidate, one ILP "
-                         "(no swaps, table estimates, consolidation, lattice or tie-break)")
+                         "(no swaps, table estimates, consolidation or lattice; the tie-break follows --tiebreak-nines)")
+    ap.add_argument("--mip-gap", type=float, default=1e-5,
+                    help="Gurobi relative MIP gap of the fleet ILP solves (main, lattice, tie-break)")
     ap.add_argument("--private-exact", action="store_true",
                     help="shared exact cache saves compute only; a placement counts as scored once this run asks")
     ap.add_argument("--validate-variants", action="store_true",

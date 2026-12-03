@@ -69,12 +69,12 @@ def load(root: Path, scales=None) -> tuple[list[dict], list[dict]]:
     return pts, runs
 
 
-def summarize(pts: list[dict], runs: list[dict]) -> str:
+def summarize(pts: list[dict], runs: list[dict], reference: str = "FULL") -> str:
     by = {(p["arm"], p["scale"], p["price"], p["seed"], p["budget"]): p for p in pts}
-    full = {k[1:]: v for k, v in by.items() if k[0] == "FULL"}
-    arms = sorted({p["arm"] for p in pts if p["arm"] != "FULL"})
+    full = {k[1:]: v for k, v in by.items() if k[0] == reference}
+    arms = sorted({p["arm"] for p in pts if p["arm"] != reference})
     lines = ["# Fleet ILP ablation summary", "",
-             f"Delta = arm - FULL, validated nines, paired by (scale, price, seed, budget). Rule: drop >= {DROP} at "
+             f"Delta = arm - {reference}, validated nines, paired by (scale, price, seed, budget). Rule: drop >= {DROP} at "
              f"a point in >= 2 seeds, or mean drop >= {MEAN_DROP}, or cost +{COST_UP:.0%} at equal nines.", "",
              "| arm | pairs | mean d | min d | points d<=-0.03 (>=2 seeds) | worst mean d per (scale, price) | "
              "cost ratio @ equal nines | infeasible where FULL feasible | optimism (believed - validated) | verdict |",
@@ -125,6 +125,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(ROOT / "outputs/ilp-ablation"))
     ap.add_argument("--scales", type=float, nargs="*", default=None, help="only these fault scales")
+    ap.add_argument("--reference", default="FULL", help="arm the deltas are taken against")
     ap.add_argument("--tag", default="", help="suffix for points<tag>.csv / summary<tag>.md")
     a = ap.parse_args()
     root = Path(a.root)
@@ -133,7 +134,7 @@ def main() -> int:
         w = csv.DictWriter(f, fieldnames=list(pts[0]))
         w.writeheader()
         w.writerows(pts)
-    text = summarize(pts, runs)
+    text = summarize(pts, runs, a.reference)
     (root / f"summary{a.tag}.md").write_text(text)
     print(text)
     return 0
