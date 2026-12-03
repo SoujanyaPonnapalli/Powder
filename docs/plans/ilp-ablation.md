@@ -1,6 +1,7 @@
 # Fleet ILP ablation: which pipeline stages matter
 
-Status: APPROVED 2026-12-02 (user: hard cap $50; no local smoke, debug on the VM; knapsack fleets stay in every arm).
+Status: DONE at 1x (2026-12-03). User: hard cap $50; no local smoke, debug on the VM; knapsack fleets stay in every
+arm; then (2026-12-03) only 1x matters, 30x stopped after seeds 0-1 (partial rows kept locally, not committed).
 
 ## Question
 The fleet ILP (`scripts/pilot_fleet_frontier.py`, `docs/plans/ilp-fleet-sampling.md`) stacks about ten stages.
@@ -99,8 +100,45 @@ infra/cpu/cpu_vm.sh fetch outputs/ilp-ablation && infra/cpu/cpu_vm.sh down && in
 ## Checklist
 - [x] plan approved (2026-12-02)
 - [x] flags + driver + summary + tests (`scripts/ablation_sweep.py`, `scripts/summarize_ilp_ablation.py`)
-- [ ] stage 1 smoke
-- [ ] stage A (1x)
-- [ ] stage B (30x)
-- [ ] cold timing
-- [ ] summary table, figure, recommendation
+- [x] stage 1 smoke (VM)
+- [x] stage A (1x): 48/48 jobs, 1 h 48 min
+- [~] stage B (30x): stopped by the user after seeds 0-1 (only 1x matters)
+- [x] cold timing (1x, FULL vs SIMPLE-TU, seed 0)
+- [x] summary (`outputs/ilp-ablation/summary-x1.md`, `points-x1.csv`); recommendation below
+- [ ] confirm SIMPLE-TU + cost tie-break as one arm (not run)
+
+## Results at 1x (2026-12-03)
+
+VM c7i.8xlarge 17:45-02:27 UTC (~8.7 h, ~$12.5), torn down and verified. 3 seeds x 2 prices x 7 budgets = 42 paired
+points per arm. Validation s.e. median 0.006 nines; FULL's own seed-to-seed range per point is median 0.027, max
+0.091 nines, so single-seed differences below ~0.05 are noise.
+
+| arm | mean d nines | points where >= 2 seeds drop >= 0.03 | cost ratio at equal nines | rule verdict | reading |
+|---|---|---|---|---|---|
+| NO-TB | +0.020 | 0 | 1.12 | instrumental (cost) | the tie-break buys 5-33% $/h for 0.01-0.05 nines: keep |
+| NO-LAT-TB | +0.015 | 0 | 1.13 | instrumental (cost, i.e. the tie-break) | vs NO-TB lattice ascent changes nothing: drop |
+| NO-CONS | +0.009 | 1 (rho0 10%, -0.04 all seeds) | 1.01 | instrumental | small; moot without table estimates |
+| NO-LOOP | +0.001 | 1 (rho1 20%) | 1.02 | instrumental | marginal, 6x less CPU |
+| NO-IMPROVE | +0.005 | 2 | 1.03 | instrumental | marginal |
+| NO-RAND | -0.033 | 4 | 1.09 | instrumental | keep randomized passes |
+| ONE-FLEET | -0.050 | 7 | 1.17 | instrumental | keep fleet diversity |
+| OLD | -0.207 | 12 (+6 infeasible) | 1.47 | instrumental | keep fleets |
+| SIMPLE | -0.035 | 5 | 1.12 | instrumental | the cheap downtime u is too crude |
+| **SIMPLE-TU** | **+0.037** | **0** | 1.10 | instrumental (cost only) | best availability; lacks the tie-break |
+
+SIMPLE-TU (knapsack fleets, coverings + randomized passes, centroid-table machine score u, exact MC on every
+candidate, one ILP) never loses >= 0.03 nines at any point and gains +0.15-0.17 at the 10% budgets (all seeds, both
+prices). Its only failed criterion is cost (+10%), the same size as removing the tie-break alone (NO-TB +12%).
+Inference, not yet measured: SIMPLE-TU + tie-break would pass. Optimism (believed - validated) is +0.12 nines for
+SIMPLE-TU vs +0.05 for FULL (more candidates scored, more selection on noise); validated numbers already include it.
+
+Cold timing (fresh caches, 32 threads, 7 budgets): FULL 3.7-5.3k CPU-s, 230-290 s wall (+0.6k setup);
+SIMPLE-TU 12.5-14.0k CPU-s, 420-470 s wall (+0.3k setup) -- 2.7-3.3x the CPU, about 60-70 s wall per budget.
+Exact MC on ~2,200 candidates per budget is the whole cost (Gurobi 12 s total).
+
+Partial 30x (seeds 0-1, not part of the verdict): same ordering; SIMPLE-TU +0.044 mean, never below -0.01.
+
+**Recommended simplified pipeline:** fleets (knapsack, sizes x repeats) -> coverings + randomized packing passes
+(u from the 16-cluster centroid table) -> exact MC on every candidate -> one Gurobi ILP -> one cost tie-break solve.
+Dropped: centroid-table placement estimates, swap ascent, ILP <-> MC loop, consolidation columns, lattice ascent.
+

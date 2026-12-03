@@ -37,12 +37,14 @@ def _se_nines(v: dict) -> float:
     return v.get("se", 0.0) / (u * math.log(10)) if u > 0 else 0.0
 
 
-def load(root: Path) -> tuple[list[dict], list[dict]]:
+def load(root: Path, scales=None) -> tuple[list[dict], list[dict]]:
     pts, runs = [], []
     for f in sorted(root.glob("*/s*/rows/*.json")):
         arm, seed = f.parts[-4], int(f.parts[-3][1:])
         r = json.loads(f.read_text())
         k, price = r["rate_scale"], r["price"]
+        if scales and float(k) not in scales:
+            continue
         raw = r.get("new_ilp_raw", r["new_ilp"])
         runs.append({"arm": arm, "seed": seed, "scale": k, "price": price, "total_cpu_s": r.get("total_cpu_s"),
                      "setup_cpu_s": r.get("setup_cpu_s"), "old_ilp_cpu_s": r.get("old_ilp_cpu_s"),
@@ -122,15 +124,17 @@ def summarize(pts: list[dict], runs: list[dict]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(ROOT / "outputs/ilp-ablation"))
+    ap.add_argument("--scales", type=float, nargs="*", default=None, help="only these fault scales")
+    ap.add_argument("--tag", default="", help="suffix for points<tag>.csv / summary<tag>.md")
     a = ap.parse_args()
     root = Path(a.root)
-    pts, runs = load(root)
-    with open(root / "points.csv", "w", newline="") as f:
+    pts, runs = load(root, a.scales)
+    with open(root / f"points{a.tag}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(pts[0]))
         w.writeheader()
         w.writerows(pts)
     text = summarize(pts, runs)
-    (root / "summary.md").write_text(text)
+    (root / f"summary{a.tag}.md").write_text(text)
     print(text)
     return 0
 
