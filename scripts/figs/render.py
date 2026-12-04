@@ -471,7 +471,8 @@ def _election_no_prevote(d: dict, path: str) -> None:
         a.set_xscale("log")
         a.tick_params(axis="x", which="minor", bottom=False)
     if T[0] < vote_s:
-        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.97, "Idealized:\nT <= 2RTT", transform=ax.get_xaxis_transform(),
+        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.97, f"Timeout <=\n2RTT ({vote_s * 1e3:.0f} ms)",
+                transform=ax.get_xaxis_transform(),
                 ha="center", va="top", fontsize=7, color=INK2)
     if T[0] <= 10 <= T[-1]:
         ax.text(10, 0.97, " TiKV default: 10 s", transform=ax.get_xaxis_transform(), fontsize=7, color=INK2, va="top")
