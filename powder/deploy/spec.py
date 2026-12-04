@@ -107,6 +107,7 @@ class Slot:
     region: str
     az: str = "auto"      # "auto" or an explicit AZ name such as "us-east-1c"
     zone: str = ""        # catalogue AZ ("us-east-1:az1") used as the store's zone label; "" = the AWS AZ
+    seed: int | None = None  # failure-emulator node seed (catalogue slots); None = derived from the run seed and name
 
 
 @dataclass
@@ -184,6 +185,9 @@ class ClusterSpec:
                 d.pop(k)
             for slot in d["slots"]:
                 slot.pop("zone")
+        for slot in d["slots"] + d.get("system_slots", []):  # keep hashes of specs without explicit node seeds
+            if slot.get("seed") is None:
+                slot.pop("seed", None)
         return hashlib.sha256(canonical_json(d).encode()).hexdigest()[:16]
 
 
@@ -209,13 +213,17 @@ def _parse_catalogue_slot(name: str, body: Any, machines: dict[str, dict], where
     if not isinstance(body, dict):
         problems.append(f"{where}: expected a mapping with 'machine: <catalogue id>'")
         return None
-    _check_keys(body, {"machine"}, where, problems)
+    _check_keys(body, {"machine", "seed"}, where, problems)
     mid = body.get("machine")
     if not isinstance(mid, str) or mid not in machines:
         problems.append(f"{where}: machine {mid!r} is not in the catalogue")
         return None
+    seed = body.get("seed")
+    if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed < 2**31):
+        problems.append(f"{where}: seed must be an integer in [0, 2^31)")
+        seed = None
     m = machines[mid]
-    return Slot(str(name), mid, m["region"], "auto", m.get("az") or "")
+    return Slot(str(name), mid, m["region"], "auto", m.get("az") or "", seed)
 
 
 def _parse_slot(name: str, body: Any, problems: list[str]) -> Slot | None:
@@ -512,13 +520,15 @@ class ExperimentConfig:
     prober_interval_s: float = 1.0
     region_map_interval_s: float = 10.0
     pd_runtime_config: dict[str, Any] = field(default_factory=dict)
-    injector: str = "none"
+    injector: str = "none"               # "none" | "emulator" (exec #8: catalogue machines' faults, powder.faults.emulation)
+    fault_rate_scale: float = 1.0        # emulator hazard multiplier (1 = the machines' own rates); recorded per schedule
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
-_EXP_KEYS = {"name", "workload", "request_timeout", "prober", "region_map_interval", "pd_runtime_config", "injector"}
+_EXP_KEYS = {"name", "workload", "request_timeout", "prober", "region_map_interval", "pd_runtime_config", "injector",
+             "fault_rate_scale"}
 
 
 def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
@@ -547,6 +557,7 @@ def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
     cfg.workload = w
     cfg.pd_runtime_config = data.get("pd_runtime_config") or {}
     cfg.injector = str(data.get("injector", "none"))
+    cfg.fault_rate_scale = data.get("fault_rate_scale", 1.0)
 
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$", cfg.name):
         p.append(f"name {cfg.name!r} must be 1-41 chars of letters, digits, '.', '_', '-'")
@@ -563,8 +574,13 @@ def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
             p.append(f"{k} must be positive, got {v!r}")
     if cfg.region_map_interval_s < 1:
         p.append("region_map_interval must be >= 1s")
-    if cfg.injector != "none" and not cfg.injector.startswith("trace:"):
-        p.append("injector must be 'none' or 'trace:<file>' (the latter arrives with exec #8)")
+    if cfg.injector not in ("none", "emulator"):
+        p.append("injector must be 'none' or 'emulator'")
+    if not isinstance(cfg.fault_rate_scale, (int, float)) or isinstance(cfg.fault_rate_scale, bool) \
+            or not cfg.fault_rate_scale > 0:
+        p.append(f"fault_rate_scale must be positive, got {cfg.fault_rate_scale!r}")
+    else:
+        cfg.fault_rate_scale = float(cfg.fault_rate_scale)
     if p:
         raise SpecError("invalid experiment config:\n  " + "\n  ".join(p))
     return cfg

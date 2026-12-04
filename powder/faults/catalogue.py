@@ -409,10 +409,12 @@ def digest(cat: dict[str, Any]) -> str:
 
 # --------------------------------------------------------------------------- traces (emulation)
 
-def _slot_events(machine: dict[str, Any], slot: str, horizon: float, seed: int, spawn) -> list:
+def _slot_events(machine: dict[str, Any], slot: str, horizon: float, seed: int, spawn,
+                 rng: np.random.Generator | None = None) -> list:
+    """Host events of one machine; ``rng`` overrides the (seed, slot) stream (the emulator's per-machine seed)."""
     from .trace import FaultEvent
     import math
-    rng = stream(seed, "trace-node", slot)
+    rng = rng if rng is not None else stream(seed, "trace-node", slot)
     rates = machine_rates(machine)
     clocks: dict[str, Any] = {}
     for c, mr in rates.items():

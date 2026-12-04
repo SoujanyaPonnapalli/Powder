@@ -6,8 +6,9 @@
    one Raft Region per target partition);
 2. start the PD snapshotter on the controller (Region map + stores every ``region_map_interval``), then the per-region
    probers and open-loop load generators on every load-generator node, synchronised to a common ``--start-at``;
-3. run ``schedule`` (timed commands on nodes: the fault-injection hook for exec #8, used today by the metric
-   self-test) while waiting for the generators to finish;
+3. run ``schedule`` (timed commands on nodes, e.g. the metric self-test's) plus, with ``injector: emulator``, the
+   failure emulator's actions (:mod:`powder.deploy.fault_injection`, schedules saved under ``faults/schedules/``)
+   while waiting for the generators to finish; on any exit, undo the emulator's faults still in effect;
 4. stop the snapshotter, then collect: request/probe logs, snapshots, PD/TiKV/TiDB logs, ``pd-ctl`` dumps, Prometheus
    exports; compute ``summary.json``.
 
@@ -327,8 +328,15 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
                    sleep=time.sleep, clock=time.time, loadgen_bin: str = LOADGEN_BIN, pdctl: str | None = None,
                    exp_id: str | None = None, pd_url_override: str | None = None, settle_timeout_s: float = 600.0,
                    settle_interval_s: float = 10.0, rebalance_wait_s: float = 0.0) -> Path:
-    if cfg.injector.startswith("trace:"):
-        raise ExperimentError("injector 'trace:<file>' is reserved for exec #8 (the failure emulator) and not implemented yet")
+    emulated = None
+    if cfg.injector == "emulator":
+        from . import fault_injection as FI
+        try:   # before anything runs: a spec the emulator cannot serve fails fast
+            emulated = FI.spec_schedules(spec, cfg.workload.duration_s, rate_scale=cfg.fault_rate_scale)
+        except ValueError as e:
+            raise ExperimentError(f"failure emulator: {e}") from e
+    elif cfg.injector != "none":
+        raise ExperimentError(f"unknown injector {cfg.injector!r}")
     state = rundir.load_state()
     state.require_installed()
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock()))
@@ -343,8 +351,15 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
         "started_at": utcnow(), **git_state(Path(__file__).resolve().parents[2])}, indent=1, sort_keys=True))
     log(f"[{state.handle}] experiment {exp_id}")
 
+    if emulated is not None:
+        FI.write_schedules(exp / "faults" / "schedules", emulated)
+        fsum = FI.summary(emulated)
+        log(f"  failure emulator: {fsum['actions']} action(s) on {fsum['nodes']} node(s), rate scale "
+            f"{cfg.fault_rate_scale:g}; permanent failures: {', '.join(fsum['failed']) or 'none'}")
     prev = apply_pd_runtime_config(ctx)
     snap_started = False
+    start_at = None
+    offset = {"v": 0.0}
     try:
         log("  preparing table")
         prep = prepare_table(ctx)
@@ -358,6 +373,8 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
             log(f"  cluster settled (waited {waited:.0f}s)")
         if callable(schedule):          # planned against the prepared, settled table (the self-test needs its Regions)
             schedule = schedule(ctx, prep)
+        if emulated is not None:
+            schedule = list(schedule or []) + FI.to_actions(spec, emulated, FI.TiupCommands())
         log("  starting PD snapshotter")
         start_snapshotter(ctx)
         snap_started = True
@@ -373,6 +390,15 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
         (exp / "faults" / "applied.jsonl").write_text("".join(json.dumps(a) + "\n" for a in applied))
         (exp / "faults" / "planned.jsonl").write_text("".join(json.dumps(a.__dict__) + "\n" for a in (schedule or [])))
     finally:
+        if emulated is not None:
+            # actions due by now may have run; none ran if the load never started
+            elapsed = -1.0 if start_at is None else clock() + offset["v"] - start_at
+            restore = FI.restore_commands(spec, emulated, FI.TiupCommands(), elapsed)
+            for node, command in restore:
+                ctx.soft(f"emulator restore on {node}", lambda node=node, command=command: runner.run(
+                    node, command, timeout=120))
+            (exp / "faults" / "restored.jsonl").write_text("".join(json.dumps({"node": n, "command": c}) + "\n"
+                                                                   for n, c in restore))
         if snap_started:
             ctx.soft("stop snapshotter", lambda: stop_snapshotter(ctx))
         restore_pd_runtime_config(ctx, prev)
@@ -400,6 +426,8 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
     summary["experiment_id"] = exp_id
     summary["collection_errors"] = list(summary.get("collection_errors", [])) + ctx.errors
     summary["injector"] = cfg.injector
+    if emulated is not None:
+        summary["faults"] = FI.summary(emulated)
     collect.write_summary(exp, summary)
     state.experiments.append(exp_id)
     state.save(rundir.state_path)
