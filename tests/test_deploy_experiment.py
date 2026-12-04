@@ -15,6 +15,7 @@ from powder.deploy.localrunner import LocalRunner
 from powder.deploy.remote import RemoteError
 from powder.deploy.rundir import RunDir
 from powder.deploy.state import InstanceRecord, RunState, StateError
+from powder.faults import FaultLibrary
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures"
@@ -53,8 +54,8 @@ def pd_server():
     srv.shutdown()
 
 
-def make_run(tmp_path, installed=True, loadgens=True):
-    spec = S.parse_spec({**S.load_yaml(SMOKE), "handle": "OrangePanda"})
+def make_run(tmp_path, installed=True, loadgens=True, doc=None):
+    spec = S.parse_spec({**(doc or S.load_yaml(SMOKE)), "handle": "OrangePanda"})
     st = RunState("OrangePanda", spec.spec_hash())
     st.set_stage("infra", "done")
     st.set_stage("install", "done" if installed else "partial")
@@ -177,14 +178,14 @@ def test_unknown_pd_option_fails_before_anything_starts(tmp_path, pd_server, mon
         run(tmp_path, pd_server, monkeypatch, config=cfg(pd_runtime_config={"schedule.nope": "1"}), pdctl=f"python3 {fake}")
 
 
-def test_refuses_without_an_installed_deployment_or_with_reserved_injector(tmp_path, pd_server, monkeypatch):
+def test_refuses_without_an_installed_deployment_or_an_emulator_without_a_catalogue(tmp_path, pd_server, monkeypatch):
     monkeypatch.setattr(E, "WORK_ROOT", str(tmp_path / "work"))
     spec, rd = make_run(tmp_path, installed=False)
     with pytest.raises(StateError, match="not installed"):
         E.run_experiment(spec, cfg(), rd, LocalRunner(), log=lambda m: None, pd_url_override=pd_server)
     spec, rd = make_run(tmp_path / "b")
-    with pytest.raises(E.ExperimentError, match="exec #8"):
-        E.run_experiment(spec, cfg(injector="trace:x.jsonl"), rd, LocalRunner(), log=lambda m: None)
+    with pytest.raises(E.ExperimentError, match="catalogue-mode spec"):
+        E.run_experiment(spec, cfg(injector="emulator"), rd, LocalRunner(), log=lambda m: None)
     assert not rd.experiments_dir.exists()                                      # nothing was created
 
 
@@ -272,3 +273,41 @@ def test_settle_can_be_disabled(tmp_path, pd_server, monkeypatch):
     finally:
         SETTLE["miss"][:] = []
     assert (exp / "summary.json").exists()
+
+
+def test_failure_emulator_runs_each_store_schedule_and_restores_on_exit(tmp_path, pd_server, monkeypatch):
+    from powder.deploy import fault_injection as FI
+    from powder.faults import emulation
+    from tests.test_deploy_catalogue_spec import doc as catalogue_doc
+    log = tmp_path / "ctl.log"
+    ctl = tmp_path / "ctl.sh"
+    ctl.write_text(f"#!/bin/sh\necho \"$1 $2\" >> {log}\n")
+    ctl.chmod(0o755)
+    monkeypatch.setattr(FI, "TiupCommands", lambda: FI.ScriptCommands(str(ctl)))   # never touch this host's systemd
+    monkeypatch.setattr(E, "WORK_ROOT", str(tmp_path / "work"))
+    d = catalogue_doc()
+    d["scenario"], d["seed"] = "scenario/canonical-central-az-aware@v3", 3
+    spec, rd = make_run(tmp_path, doc=d)
+    clk = FastClock()
+    c = cfg(injector="emulator", fault_rate_scale=2e6)   # compressed so a 40 s run has faults
+    exp = E.run_experiment(spec, c, rd, LocalRunner(), log=lambda m: None, sleep=clk.sleep, clock=clk.now,
+                           loadgen_bin=str(FIX / "fake_powder_load.py"), pdctl="echo", pd_url_override=pd_server,
+                           exp_id="exp1")
+    files = sorted((exp / "faults" / "schedules").glob("*.json"))
+    assert {f.stem for f in files} >= {s.name for s in spec.slots + spec.system_slots}
+    lib, cat = FaultLibrary.load(), S.load_catalogue(spec.catalogue)[0]
+    planned = []
+    for f in files:
+        text = f.read_text()
+        assert emulation.verify(text, lib, cat)                                    # reproducible from its header
+        planned += [(f.stem, a["action"]) for a in json.loads(text)["actions"]]
+    assert planned, "expected some faults at this rate scale"
+    applied = [json.loads(l) for l in (exp / "faults" / "applied.jsonl").read_text().splitlines()]
+    assert sorted((a["node"], a["label"].split(":")[1]) for a in applied) == sorted(planned)
+    restored = [json.loads(l) for l in (exp / "faults" / "restored.jsonl").read_text().splitlines()]
+    calls = log.read_text().splitlines()
+    assert calls[len(applied):] == [r["command"].split(" ", 1)[1] for r in restored]
+    failed = {n for n, a in planned if a == "fail"}
+    assert not [r for r in restored if r["node"] in failed and r["command"].endswith(" start")]
+    summary = json.loads((exp / "summary.json").read_text())
+    assert summary["injector"] == "emulator" and summary["faults"]["actions"] == len(planned)

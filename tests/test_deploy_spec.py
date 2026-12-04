@@ -171,8 +171,13 @@ def test_experiment_errors_are_collected():
         assert needle in m
 
 
-def test_experiment_trace_injector_syntax_accepted():
-    assert S.parse_experiment({"injector": "trace:out/trace.jsonl"}).injector == "trace:out/trace.jsonl"
+def test_experiment_emulator_injector_and_rate_scale():
+    c = S.parse_experiment({"injector": "emulator", "fault_rate_scale": 100})
+    assert c.injector == "emulator" and c.fault_rate_scale == 100.0
+    assert S.parse_experiment({}).fault_rate_scale == 1.0
+    for bad in ({"injector": "trace:out/trace.jsonl"}, {"fault_rate_scale": 0}, {"fault_rate_scale": True}):
+        with pytest.raises(S.SpecError):
+            S.parse_experiment(bad)
 
 
 def test_warns_when_only_pd_down_time_is_tuned():
