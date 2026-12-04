@@ -2,7 +2,15 @@
 
     python scripts/pilot_fleet_frontier.py [--scales 1 10 20 30] [--prices rho0 rho1] [--workers 8]
 
-Per (fault scale, price model), each in its own process:
+Default pipeline (since 2026-12-04; docs/plans/ilp-ablation.md, docs/plans/ilp-gap-ablation.md): per budget,
+Gurobi knapsack fleets -> a deterministic covering + randomized packing passes per fleet (machines ranked by the
+centroid-table downtime score) -> exact MC on every candidate (500k runs at 1x, max(100k, 500k / sqrt(scale))) ->
+one Gurobi ILP -> the 0.01-nines cost tie-break. ``--full-pipeline`` restores the earlier pipeline described below
+(table-estimated candidates, swap ascent, ILP <-> MC loop, consolidation, lattice ascent; 100k runs at 1x); pass
+``--lp-solver highs`` too to reproduce results from before 2026-12-03. In the ablation at 1x the default pipeline
+was +0.047 validated nines and 5% cheaper than the full one.
+
+Full pipeline, per (fault scale, price model), each in its own process:
 
 1. Scaled catalogue machines; 16 k-means clusters on (log transient, log permanent rate); a lazy centroid
    MC table (medoid machines, region/AZ outages on, common random numbers).
@@ -97,6 +105,11 @@ def nines(a: float) -> float:
 def exact_runs(scale: float) -> int:
     """~3% relative s.e. per placement: more fault events per run need fewer runs."""
     return max(20_000, int(100_000 / math.sqrt(scale)))
+
+
+def simple_exact_runs(scale: float) -> int:
+    """Exact-MC runs per candidate of the default pipeline: 5x :func:`exact_runs` (500k at 1x)."""
+    return max(100_000, int(500_000 / math.sqrt(scale)))
 
 
 def replication_cost(lib, cat, write_gb_per_s: float):
@@ -741,7 +754,7 @@ REPLACE_S = 600.0
 
 def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     t0, c0 = time.time(), cpu_s()
-    simple = getattr(a, "simple", False)
+    simple = not getattr(a, "full_pipeline", True)
     global MIP_GAP   # run_one runs in a worker process
     MIP_GAP = float(a.mip_gap)
     lib = FaultLibrary.load()
@@ -766,9 +779,9 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     price = {m.machine_id: m.node_config.cost_per_hour for m in machines}
     tag = f"x{k:g}-{price_model}"
     mode = "" if (a.min_batches == 1 and a.is_beta == 1.0) else f"-b{a.min_batches}-is{a.is_beta:g}"
-    n_exact = a.exact_runs or exact_runs(k)
-    if a.exact_runs:   # a different run count is a different score: never share its cache with the default
-        mode += f"-r{a.exact_runs}"
+    n_exact = a.exact_runs or (simple_exact_runs(k) if simple else exact_runs(k))
+    if n_exact != exact_runs(k):   # a different run count is a different score: its own cache file
+        mode += f"-r{n_exact}"
     exact = Exact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
                   cache_path=Path(a.cache_dir) / f"exact-x{k:g}{mode}.json",
                   min_batches=a.min_batches, is_beta=a.is_beta, private=a.private_exact)
@@ -1097,7 +1110,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
            "new_ilp": new_rows, "old_ilp": old_rows, "baselines": baselines, "seconds": time.time() - t0,
            "setup_cpu_s": cpu_setup, "old_ilp_cpu_s": cpu_old, "total_cpu_s": cpu_s() - c0,
            "exact_touched_new": len(exact.touched - touched0), "table_touched": len(table.touched),
-           "ablation": {key: getattr(a, key) for key in ("seed", "simple", "no_improve", "no_random_passes",
+           "ablation": {key: getattr(a, key) for key in ("seed", "full_pipeline", "no_improve", "no_random_passes",
                                                          "single_fleet", "no_lattice", "u_score", "consolidate",
                                                          "rounds", "tiebreak_nines", "private_exact", "mip_gap",
                                                          "lp_solver", "exact_runs")}}
@@ -1191,21 +1204,27 @@ def main() -> int:
     ap.add_argument("--u-score", choices=["table", "downtime"], default="table",
                     help="machine downtime score for fleets/packing: centroid-table MC (default) or the machine's "
                          "own expected down fraction (no MC)")
+    ap.add_argument("--full-pipeline", action="store_true",
+                    help="the pre-2026-12-04 pipeline: table-estimated candidates, swap ascent, ILP <-> MC loop, "
+                         "consolidation and lattice ascent, 100k exact runs at 1x (default: knapsack fleets + covering "
+                         "+ randomized passes, exact MC on every candidate, one ILP, the tie-break)")
     ap.add_argument("--simple", action="store_true",
-                    help="knapsack fleets + covering + randomized passes, exact MC on every candidate, one ILP "
-                         "(no swaps, table estimates, consolidation or lattice; the tie-break follows --tiebreak-nines)")
+                    help="(default; kept so older commands still parse) the simplified pipeline")
     ap.add_argument("--mip-gap", type=float, default=1e-5,
                     help="Gurobi relative MIP gap of the fleet ILP solves (main, lattice, tie-break)")
     ap.add_argument("--lp-solver", choices=["gurobi", "highs"], default="gurobi",
                     help="MILP solver for the fleet knapsacks and the random-menu ILP (budget grid); the fleet ILP "
                          "is always Gurobi. highs reproduces results before 2026-12-03")
     ap.add_argument("--exact-runs", type=int, default=None,
-                    help="exact-MC runs per candidate (default max(20k, 100k / sqrt(scale)))")
+                    help="exact-MC runs per candidate (default: max(100k, 500k / sqrt(scale)); with --full-pipeline "
+                         "max(20k, 100k / sqrt(scale)))")
     ap.add_argument("--private-exact", action="store_true",
                     help="shared exact cache saves compute only; a placement counts as scored once this run asks")
     ap.add_argument("--validate-variants", action="store_true",
                     help="also validate the pre-tie-break, pre-lattice and random-menu ILP deployments")
     a = ap.parse_args()
+    if a.simple and a.full_pipeline:
+        ap.error("--simple and --full-pipeline are exclusive")
     if a.min_cost_anchors and not a.baseline_budgets:
         ap.error("--min-cost-anchors needs --baseline-budgets (the max-availability point sits at each baseline's cost)")
     configs = [(k, p) for k in a.scales for p in a.prices]

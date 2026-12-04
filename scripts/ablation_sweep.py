@@ -27,16 +27,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The ablation ran before the defaults changed (2026-12-04): pin its arms to the settings they used.
+OLD_FULL = ["--full-pipeline", "--lp-solver", "highs"]
+OLD_SIMPLE = ["--lp-solver", "highs", "--exact-runs", "100000"]
+
 ARMS: dict[str, list[str]] = {
-    "FULL": ["--validate-variants", "--validate-baselines"],   # also yields NO-TB, NO-LAT-TB and OLD
-    "NO-CONS": ["--no-consolidate"],
-    "NO-LOOP": ["--rounds", "1"],
-    "NO-IMPROVE": ["--no-improve"],
-    "NO-RAND": ["--no-random-passes"],
-    "ONE-FLEET": ["--single-fleet"],
-    "SIMPLE": ["--simple", "--u-score", "downtime", "--tiebreak-nines", "0"],
-    "SIMPLE-TU": ["--simple", "--tiebreak-nines", "0"],      # SIMPLE with the centroid-table machine score
-    "SIMPLE-TU-TB": ["--simple"],                            # the proposed pipeline: SIMPLE-TU + cost tie-break
+    "FULL": [*OLD_FULL, "--validate-variants", "--validate-baselines"],   # also yields NO-TB, NO-LAT-TB and OLD
+    "NO-CONS": [*OLD_FULL, "--no-consolidate"],
+    "NO-LOOP": [*OLD_FULL, "--rounds", "1"],
+    "NO-IMPROVE": [*OLD_FULL, "--no-improve"],
+    "NO-RAND": [*OLD_FULL, "--no-random-passes"],
+    "ONE-FLEET": [*OLD_FULL, "--single-fleet"],
+    "SIMPLE": [*OLD_SIMPLE, "--simple", "--u-score", "downtime", "--tiebreak-nines", "0"],
+    "SIMPLE-TU": [*OLD_SIMPLE, "--simple", "--tiebreak-nines", "0"],      # SIMPLE with the centroid-table machine score
+    "SIMPLE-TU-TB": [*OLD_SIMPLE, "--simple"],                            # the proposed pipeline: SIMPLE-TU + cost tie-break
     # The simplified pipeline, Gurobi everywhere, 500k exact runs per candidate (docs/plans/ilp-gap-ablation.md)
     "G500K": ["--simple", "--exact-runs", "500000", "--validate-variants"],
     "GAP": ["--simple", "--exact-runs", "500000", "--validate-variants"],       # with --mip-gaps
