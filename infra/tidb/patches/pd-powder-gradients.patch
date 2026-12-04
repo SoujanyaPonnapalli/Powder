@@ -21,7 +21,7 @@ index 22cb56b..4acfa79 100644
  	return o.getTTLBoolOr(sc.EnableLocationReplacement, o.GetScheduleConfig().EnableLocationReplacement)
 diff --git a/pkg/schedule/checker/powder.go b/pkg/schedule/checker/powder.go
 new file mode 100644
-index 0000000..4ad6a85
+index 0000000..75196e1
 --- /dev/null
 +++ b/pkg/schedule/checker/powder.go
 @@ -0,0 +1,111 @@
@@ -94,14 +94,14 @@ index 0000000..4ad6a85
 +	loose := filter.NewCandidates(s.r, s.cluster.GetStores()).FilterTarget(conf, nil, nil, filters...)
 +	safe := 0
 +	for _, c := range loose.Stores {
-+		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
++		if powder.MajorityOKFor(powder.WithCandidate(survivors, c), s.targetCount) {
 +			safe++
 +		}
 +	}
 +	cands := loose.FilterTarget(conf, nil, nil, strict)
 +	allowed := make([]*core.StoreInfo, 0, cands.Len())
 +	for _, c := range cands.Stores {
-+		if powder.MajorityOK(powder.WithCandidate(survivors, c)) {
++		if powder.MajorityOKFor(powder.WithCandidate(survivors, c), s.targetCount) {
 +			allowed = append(allowed, c)
 +		}
 +	}
@@ -138,10 +138,10 @@ index 0000000..4ad6a85
 +}
 diff --git a/pkg/schedule/checker/powder_test.go b/pkg/schedule/checker/powder_test.go
 new file mode 100644
-index 0000000..29bc48d
+index 0000000..3558e35
 --- /dev/null
 +++ b/pkg/schedule/checker/powder_test.go
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,201 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -328,11 +328,34 @@ index 0000000..29bc48d
 +	setPowder(cluster, powderTable(t, append(stores, powderStore{7, "c", 5, 2e-7}), []uint64{1, 4, 7}, 7, 2), true)
 +	re.Nil(rc.Check(downRegion(cluster, []uint64{1, 4, 7}, 7))) // waits rather than breaking the majority rule
 +}
++
++// Growing a one-per-region RF 3 Region to a rule of 5 voters: the 4th voter must share a region. The majority rule is
++// judged against the rule's count (at most 2 of 5 per region), not the partial group (at most 1 of 4), else Powder
++// waits forever with the Region at 3 voters (seen in local_placement_check P3).
++func TestPowderGrowsARegionToTheRuleCount(t *testing.T) {
++	re := require.New(t)
++	stores := []powderStore{{1, "a", 1, 2e-7}, {2, "a", 1, 1e-7}, {4, "b", 1, 2e-7}, {5, "b", 1, 1e-7},
++		{7, "c", 1, 2e-7}, {8, "c", 1, 1e-7}}
++	cluster, rc, _ := newPowderCluster(t, stores, 5, "")
++	setPowder(cluster, powderTable(t, stores, []uint64{1, 4, 7}, 7, 8), true)
++	cluster.AddLeaderRegion(1, 1, 4, 7)
++	op := rc.Check(cluster.GetRegion(1))
++	re.NotNil(op)
++	re.Equal("add-rule-peer", op.Desc())
++}
 diff --git a/pkg/schedule/checker/replica_strategy.go b/pkg/schedule/checker/replica_strategy.go
-index 73f1f8b..fb2f2c9 100644
+index 73f1f8b..7e8794e 100644
 --- a/pkg/schedule/checker/replica_strategy.go
 +++ b/pkg/schedule/checker/replica_strategy.go
-@@ -51,6 +51,14 @@ type ReplicaStrategy struct {
+@@ -38,6 +38,7 @@ type ReplicaStrategy struct {
+ 	region         *core.RegionInfo
+ 	extraFilters   []filter.Filter
+ 	fastFailover   bool
++	targetCount    int // the placement rule's voter count (0 = unknown); Powder's majority rule uses it
+ }
+ 
+ // SelectStoreToAdd returns the store to add a replica to a region.
+@@ -51,6 +52,14 @@ type ReplicaStrategy struct {
  // Meanwhile, we need to provide more constraints to ensure that the isolation
  // level cannot be reduced after replacement.
  func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, extraFilters ...filter.Filter) (uint64, bool) {
@@ -347,7 +370,7 @@ index 73f1f8b..fb2f2c9 100644
  	// The selection process uses a two-stage fashion. The first stage
  	// ignores the temporary state of the stores and selects the stores
  	// with the highest score according to the location label. The second
-@@ -69,18 +77,25 @@ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, e
+@@ -69,18 +78,25 @@ func (s *ReplicaStrategy) SelectStoreToAdd(coLocationStores []*core.StoreInfo, e
  		filter.NewSpecialUseFilter(s.checkerName),
  		&filter.StoreStateFilter{ActionScope: s.checkerName, MoveRegion: true, AllowTemporaryStates: true, OperatorLevel: level},
  	}
@@ -377,7 +400,7 @@ index 73f1f8b..fb2f2c9 100644
  	targetCandidate := filter.NewCandidates(s.r, s.cluster.GetStores()).
  		FilterTarget(s.cluster.GetCheckerConfig(), nil, nil, filters...).
  		KeepTheTopStores(isolationComparer, false) // greater isolation score is better
-@@ -108,7 +123,7 @@ func (s *ReplicaStrategy) SelectStoreToFix(coLocationStores []*core.StoreInfo, o
+@@ -108,7 +124,7 @@ func (s *ReplicaStrategy) SelectStoreToFix(coLocationStores []*core.StoreInfo, o
  	if len(coLocationStores) > 1 {
  		coLocationStores = coLocationStores[1:]
  	}
@@ -387,7 +410,7 @@ index 73f1f8b..fb2f2c9 100644
  
  // SelectStoreToImprove returns a store to replace oldStore. The location
 diff --git a/pkg/schedule/checker/rule_checker.go b/pkg/schedule/checker/rule_checker.go
-index 0b5bf47..4158267 100644
+index 0b5bf47..fdaa130 100644
 --- a/pkg/schedule/checker/rule_checker.go
 +++ b/pkg/schedule/checker/rule_checker.go
 @@ -390,6 +390,10 @@ func (c *RuleChecker) allowLeader(fit *placement.RegionFit, peer *metapb.Peer) b
@@ -401,6 +424,14 @@ index 0b5bf47..4158267 100644
  	if len(rf.Rule.LocationLabels) == 0 {
  		return nil, nil
  	}
+@@ -618,6 +622,7 @@ func (c *RuleChecker) strategy(r *rand.Rand, region *core.RegionInfo, rule *plac
+ 		extraFilters:   []filter.Filter{filter.NewLabelConstraintFilter(c.Name(), rule.LabelConstraints)},
+ 		fastFailover:   fastFailover,
+ 		r:              r,
++		targetCount:    rule.Count,
+ 	}
+ }
+ 
 diff --git a/pkg/schedule/config/config.go b/pkg/schedule/config/config.go
 index 234b418..e841aef 100644
 --- a/pkg/schedule/config/config.go
@@ -771,10 +802,10 @@ index 0000000..5e4de13
 +}
 diff --git a/pkg/schedule/powder/powder_test.go b/pkg/schedule/powder/powder_test.go
 new file mode 100644
-index 0000000..cba09d3
+index 0000000..e260eb7
 --- /dev/null
 +++ b/pkg/schedule/powder/powder_test.go
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,212 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -895,6 +926,12 @@ index 0000000..cba09d3
 +	re.False(MajorityOK([]*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "c")}))
 +	five := []*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "b"), labelled(4, "b"), labelled(5, "c")}
 +	re.True(MajorityOK(five))
++	// growing one-per-region RF 3 to RF 5: the 4th voter may share a region when the target is 5, not 4
++	four := []*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "b"), labelled(4, "c")}
++	re.False(MajorityOK(four))
++	re.True(MajorityOKFor(four, 5))
++	re.False(MajorityOKFor([]*core.StoreInfo{labelled(1, "a"), labelled(2, "a"), labelled(3, "a"), labelled(4, "c")}, 5))
++	re.True(MajorityOKFor(five, 3)) // a target below the current size never loosens the rule
 +	five[4] = labelled(5, "a")
 +	re.False(MajorityOK(five))
 +	re.True(MajorityOK([]*core.StoreInfo{labelled(1, "a")}))
@@ -983,10 +1020,10 @@ index 0000000..cba09d3
 +}
 diff --git a/pkg/schedule/powder/rank.go b/pkg/schedule/powder/rank.go
 new file mode 100644
-index 0000000..fe40d17
+index 0000000..035bc15
 --- /dev/null
 +++ b/pkg/schedule/powder/rank.go
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,158 @@
 +// Copyright 2026 Powder contributors.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -1013,7 +1050,18 @@ index 0000000..fe40d17
 +// MajorityOK reports whether no AWS region (the "region" label) holds a majority of these voters, so that losing any
 +// one region leaves a quorum: at most (n-1)/2 per region. Groups smaller than three are always allowed.
 +func MajorityOK(stores []*core.StoreInfo) bool {
++	return MajorityOKFor(stores, 0)
++}
++
++// MajorityOKFor is MajorityOK for a group that is growing to “target“ voters (the placement rule's count): the
++// per-region limit is (max(n, target)-1)/2. Judged on the partial group alone, growing a 3-voter Region (one per
++// region) to 5 needs a 4th voter that puts two in one region, which (4-1)/2 = 1 forbids: Powder waited forever with
++// the Region at 3 voters (local_placement_check P3).
++func MajorityOKFor(stores []*core.StoreInfo, target int) bool {
 +	n := len(stores)
++	if target > n {
++		n = target
++	}
 +	if n < 3 {
 +		return true
 +	}
