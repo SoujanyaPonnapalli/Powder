@@ -1,0 +1,227 @@
+{
+ "format": "powder-partition-placement/1",
+ "name": "ilp",
+ "keys": 1000000,
+ "partitions": [
+  {
+   "index": 0,
+   "rf": 5,
+   "slots": [
+    "tikv-5",
+    "tikv-7",
+    "tikv-10",
+    "tikv-15",
+    "tikv-19"
+   ]
+  },
+  {
+   "index": 1,
+   "rf": 5,
+   "slots": [
+    "tikv-5",
+    "tikv-7",
+    "tikv-10",
+    "tikv-15",
+    "tikv-19"
+   ]
+  },
+  {
+   "index": 2,
+   "rf": 5,
+   "slots": [
+    "tikv-5",
+    "tikv-7",
+    "tikv-10",
+    "tikv-15",
+    "tikv-19"
+   ]
+  },
+  {
+   "index": 3,
+   "rf": 5,
+   "slots": [
+    "tikv-5",
+    "tikv-7",
+    "tikv-10",
+    "tikv-15",
+    "tikv-19"
+   ]
+  },
+  {
+   "index": 4,
+   "rf": 5,
+   "slots": [
+    "tikv-5",
+    "tikv-7",
+    "tikv-10",
+    "tikv-15",
+    "tikv-19"
+   ]
+  },
+  {
+   "index": 5,
+   "rf": 5,
+   "slots": [
+    "tikv-2",
+    "tikv-4",
+    "tikv-8",
+    "tikv-13",
+    "tikv-20"
+   ]
+  },
+  {
+   "index": 6,
+   "rf": 5,
+   "slots": [
+    "tikv-2",
+    "tikv-4",
+    "tikv-8",
+    "tikv-13",
+    "tikv-20"
+   ]
+  },
+  {
+   "index": 7,
+   "rf": 5,
+   "slots": [
+    "tikv-2",
+    "tikv-4",
+    "tikv-8",
+    "tikv-13",
+    "tikv-20"
+   ]
+  },
+  {
+   "index": 8,
+   "rf": 5,
+   "slots": [
+    "tikv-2",
+    "tikv-4",
+    "tikv-8",
+    "tikv-13",
+    "tikv-20"
+   ]
+  },
+  {
+   "index": 9,
+   "rf": 5,
+   "slots": [
+    "tikv-2",
+    "tikv-4",
+    "tikv-8",
+    "tikv-13",
+    "tikv-20"
+   ]
+  },
+  {
+   "index": 10,
+   "rf": 5,
+   "slots": [
+    "tikv-3",
+    "tikv-9",
+    "tikv-11",
+    "tikv-12",
+    "tikv-14"
+   ]
+  },
+  {
+   "index": 11,
+   "rf": 5,
+   "slots": [
+    "tikv-3",
+    "tikv-9",
+    "tikv-11",
+    "tikv-12",
+    "tikv-14"
+   ]
+  },
+  {
+   "index": 12,
+   "rf": 5,
+   "slots": [
+    "tikv-3",
+    "tikv-9",
+    "tikv-11",
+    "tikv-12",
+    "tikv-14"
+   ]
+  },
+  {
+   "index": 13,
+   "rf": 5,
+   "slots": [
+    "tikv-3",
+    "tikv-9",
+    "tikv-11",
+    "tikv-12",
+    "tikv-14"
+   ]
+  },
+  {
+   "index": 14,
+   "rf": 5,
+   "slots": [
+    "tikv-3",
+    "tikv-9",
+    "tikv-11",
+    "tikv-12",
+    "tikv-14"
+   ]
+  },
+  {
+   "index": 15,
+   "rf": 5,
+   "slots": [
+    "tikv-1",
+    "tikv-6",
+    "tikv-16",
+    "tikv-17",
+    "tikv-18"
+   ]
+  },
+  {
+   "index": 16,
+   "rf": 5,
+   "slots": [
+    "tikv-1",
+    "tikv-6",
+    "tikv-16",
+    "tikv-17",
+    "tikv-18"
+   ]
+  },
+  {
+   "index": 17,
+   "rf": 5,
+   "slots": [
+    "tikv-1",
+    "tikv-6",
+    "tikv-16",
+    "tikv-17",
+    "tikv-18"
+   ]
+  },
+  {
+   "index": 18,
+   "rf": 5,
+   "slots": [
+    "tikv-1",
+    "tikv-6",
+    "tikv-16",
+    "tikv-17",
+    "tikv-18"
+   ]
+  },
+  {
+   "index": 19,
+   "rf": 5,
+   "slots": [
+    "tikv-1",
+    "tikv-6",
+    "tikv-16",
+    "tikv-17",
+    "tikv-18"
+   ]
+  }
+ ]
+}

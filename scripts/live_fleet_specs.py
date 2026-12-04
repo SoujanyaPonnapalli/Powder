@@ -60,8 +60,10 @@ def deployment(name: str, placements: list[list[str]], system: list[str], *, pow
         "limits": {"max_hourly_usd": max_hourly, "max_hours": hours + 3},
     }
     if powder:
+        # worker targets: one spare Region slot per store (the fleets are packed to capacity, so any repair after a
+        # permanent failure adds a 6th Region somewhere) and 25% slack on the predicted unavailability (MC noise)
         spec["oracle"] = {"enabled": True, "verify_execute": True, "targets": {
-            "capacity": capacity, "budget": budget, "max_unavailability_ppm": pred_unavail * 1e6}}
+            "capacity": capacity + 1, "budget": budget, "max_unavailability_ppm": round(pred_unavail * 1e6 * 1.25, 1)}}
     plan = {"format": IP.FORMAT, "name": name, "keys": keys,
             "partitions": [{"index": i, "rf": len(p), "slots": [slot[m] for m in sorted(p)]}
                            for i, p in enumerate(placements)]}
@@ -85,6 +87,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-hourly-usd", type=float, default=25.0)
     ap.add_argument("--out", type=Path, default=ROOT / "infra" / "tidb" / "specs" / "exec09")
     a = ap.parse_args(argv)
+    a.out = a.out.resolve()
     row = json.loads(a.row.read_text())
     key = next(k for k, v in row["budgets"].items() if abs(v - a.budget) < 1e-6)
     ilp = row["new_ilp_raw"][key] if "new_ilp_raw" in row else row["new_ilp"][key]

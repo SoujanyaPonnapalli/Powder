@@ -1,0 +1,76 @@
+handle: auto
+label: exec09 ilp
+scenario: scenario/canonical-central-az-aware@v3
+seed: 9
+replication_factor: 3
+catalogue: data/fault_library/catalogue/machines-od1000-spot1000-seed0-az.json.gz
+catalogue_price: rho1
+fault_rate_scale: 60.0
+control_plane:
+  region: us-east-1
+  pd: 3
+  tidb_per_region: 1
+  loadgen_per_region: 1
+  system_tikv_per_region: 0
+slots:
+  tikv-1:
+    machine: m00056
+  tikv-2:
+    machine: m00074
+  tikv-3:
+    machine: m00238
+  tikv-4:
+    machine: m00302
+  tikv-5:
+    machine: m00330
+  tikv-6:
+    machine: m00412
+  tikv-7:
+    machine: m00457
+  tikv-8:
+    machine: m00510
+  tikv-9:
+    machine: m00519
+  tikv-10:
+    machine: m00562
+  tikv-11:
+    machine: m00577
+  tikv-12:
+    machine: m00608
+  tikv-13:
+    machine: m00633
+  tikv-14:
+    machine: m00638
+  tikv-15:
+    machine: m00657
+  tikv-16:
+    machine: m00750
+  tikv-17:
+    machine: m00770
+  tikv-18:
+    machine: m00920
+  tikv-19:
+    machine: m00940
+  tikv-20:
+    machine: m00993
+system_slots:
+  systikv-1:
+    machine: m00207
+  systikv-2:
+    machine: m00210
+  systikv-3:
+    machine: m00188
+pd_config:
+  schedule.max-store-down-time: 10m
+tikv_config:
+  raftstore.max-peer-down-duration: 10m
+limits:
+  max_hourly_usd: 25.0
+  max_hours: 15.0
+oracle:
+  enabled: true
+  verify_execute: true
+  targets:
+    capacity: 6
+    budget: 7.5
+    max_unavailability_ppm: 98.6

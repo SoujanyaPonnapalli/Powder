@@ -1,0 +1,16 @@
+name: exec09-ilp
+workload:
+  type: smoke
+  key_dist: uniform
+  arrival: constant
+  rate_per_region: 500.0
+  duration: 12h
+  keys: 1000000
+  regions_target: 20
+request_timeout: 5s
+prober:
+  interval: 1s
+injector: emulator
+disable_schedulers:
+- balance-region-scheduler
+placement: infra/tidb/specs/exec09/ilp.placement.json

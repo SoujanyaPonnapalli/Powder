@@ -1,0 +1,20 @@
+{
+ "ilp": {
+  "machines": 20,
+  "rf_counts": {
+   "5": 20
+  },
+  "modeled_cost_per_hour": 7.43057096,
+  "predicted_mean_availability": 0.9999211158076499,
+  "aws_hourly_usd": 17.7,
+  "spec_hash": "043714d944acf721"
+ },
+ "rf5-blind": {
+  "machines": 20,
+  "rf_counts": null,
+  "modeled_cost_per_hour": 13.226349969854226,
+  "predicted_mean_availability": 0.9999363101259651,
+  "aws_hourly_usd": 18.53,
+  "spec_hash": "9bf6102e86d0a11c"
+ }
+}
