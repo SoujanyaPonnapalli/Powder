@@ -130,6 +130,9 @@ class PowderConfig:
     verify_execute: bool = False          # executor for the verification worker (tests only)
     max_moves_per_wave: int = 10
     local_search_budget_s: float = 120.0
+    # fleet targets the placement was solved with (repair_verify.FleetTargets fields); non-empty = run_all runs the
+    # Powder agent (table updater + verification worker) next to every experiment
+    targets: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -539,12 +542,15 @@ class ExperimentConfig:
     pd_runtime_config: dict[str, Any] = field(default_factory=dict)
     injector: str = "none"               # "none" | "emulator" (exec #8: catalogue machines' faults at the spec's
                                          # fault_rate_scale, powder.faults.emulation)
+    placement: str = ""                  # partition placement plan (powder.deploy.ilp_placement); "" = PD places
+    disable_schedulers: list[str] = field(default_factory=list)   # PD schedulers removed for the run, then restored
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
-_EXP_KEYS = {"name", "workload", "request_timeout", "prober", "region_map_interval", "pd_runtime_config", "injector"}
+_EXP_KEYS = {"name", "workload", "request_timeout", "prober", "region_map_interval", "pd_runtime_config", "injector",
+             "placement", "disable_schedulers"}
 
 
 def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
@@ -573,6 +579,10 @@ def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
     cfg.workload = w
     cfg.pd_runtime_config = data.get("pd_runtime_config") or {}
     cfg.injector = str(data.get("injector", "none"))
+    cfg.placement = str(data.get("placement") or "")
+    cfg.disable_schedulers = list(data.get("disable_schedulers") or [])
+    if not all(isinstance(x, str) and re.match(r"^[a-z-]+-scheduler$", x) for x in cfg.disable_schedulers):
+        p.append("disable_schedulers: PD scheduler names such as balance-region-scheduler")
 
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$", cfg.name):
         p.append(f"name {cfg.name!r} must be 1-41 chars of letters, digits, '.', '_', '-'")

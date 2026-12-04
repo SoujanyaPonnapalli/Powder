@@ -88,6 +88,51 @@ def teardown_handle(clients: aws.Clients, handle: str, rundir: RunDir, out: Call
     return ok
 
 
+def _install_all(spec: ClusterSpec, rd: RunDir, runner, *, log=print, sleep=time.sleep) -> None:
+    """The TiUP install, then (Powder mode) the patched PD and its gradient table (powder_install)."""
+    _install(spec, rd, runner, log=log, sleep=sleep)
+    if spec.oracle_enabled:
+        from .install import hosts_from_state
+        from .powder_install import install_powder
+        log(f"[{spec.handle}] installing Powder mode (patched PD + gradient table)")
+        install_powder(spec, rd, runner, hosts_from_state(rd.load_state()), log=log)
+
+
+def _experiment_with_agent(spec: ClusterSpec, cfg: ExperimentConfig, rd: RunDir, runner, *, log=print,
+                           sleep=time.sleep):
+    """Run one experiment; in Powder mode with fleet targets, the Powder agent (table updater + verification worker)
+    runs in a background thread for its whole length. Agent errors are logged, never fatal."""
+    if not (spec.oracle_enabled and spec.powder.targets):
+        return _run_experiment(spec, cfg, rd, runner, log=log, sleep=sleep)
+    import threading
+
+    from .install import hosts_from_state, pd_url
+    from .powder_agent import build_agent, run_agent
+    from .repair_verify import FleetTargets
+    from .spec import plan_nodes
+
+    agent_log = open(rd.path / f"powder-agent-{cfg.name}.log", "a")
+
+    def alog(msg: str) -> None:
+        agent_log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}\n")
+        agent_log.flush()
+    stop = threading.Event()
+    updater, worker = build_agent(spec, runner, pd_url(spec, hosts_from_state(rd.load_state())),
+                                  sorted(n.name for n in plan_nodes(spec) if n.role == "pd"),
+                                  rd.install_dir / "powder" / "gradients.json", FleetTargets(**spec.powder.targets),
+                                  log=alog)
+    t = threading.Thread(target=run_agent, args=(updater, worker),
+                         kwargs={"stop": stop.is_set, "sleep": lambda s: stop.wait(s), "log": alog}, daemon=True)
+    t.start()
+    log(f"[{spec.handle}] Powder agent running (log: {agent_log.name})")
+    try:
+        return _run_experiment(spec, cfg, rd, runner, log=log, sleep=sleep)
+    finally:
+        stop.set()
+        t.join(timeout=300)
+        agent_log.close()
+
+
 def run_all(spec: ClusterSpec, experiments: list[ExperimentConfig], rundir: RunDir, clients: aws.Clients,
             runner_factory: Callable, operator_cidr: str, quotas: dict | None = None, yes: bool = False,
             keep_infra: bool = False, environ=None, out: Callable[[str], None] = print, sleep=time.sleep,
@@ -97,8 +142,9 @@ def run_all(spec: ClusterSpec, experiments: list[ExperimentConfig], rundir: RunD
     st = stages or Stages()
     st.deploy = st.deploy or (lambda spec, rd, runner_factory: _deploy(
         spec, rd, clients, runner_factory, operator_cidr, quotas=quotas, yes=yes, environ=environ, log=out, sleep=sleep))
-    st.install = st.install or (lambda spec, rd, runner: _install(spec, rd, runner, log=out, sleep=sleep))
-    st.experiment = st.experiment or (lambda spec, cfg, rd, runner: _run_experiment(spec, cfg, rd, runner, log=out, sleep=sleep))
+    st.install = st.install or (lambda spec, rd, runner: _install_all(spec, rd, runner, log=out, sleep=sleep))
+    st.experiment = st.experiment or (lambda spec, cfg, rd, runner: _experiment_with_agent(
+        spec, cfg, rd, runner, log=out, sleep=sleep))
 
     out(f"deployment handle: {spec.handle}")
     code, failure = OK, None

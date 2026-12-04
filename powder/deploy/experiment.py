@@ -337,6 +337,17 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
             raise ExperimentError(f"failure emulator: {e}") from e
     elif cfg.injector != "none":
         raise ExperimentError(f"unknown injector {cfg.injector!r}")
+    plan = None
+    if cfg.placement:
+        from . import ilp_placement as IP
+        path = Path(cfg.placement) if Path(cfg.placement).is_absolute() else Path(__file__).resolve().parents[2] / cfg.placement
+        try:
+            plan = IP.load_plan(path)
+        except (OSError, ValueError, KeyError) as e:
+            raise ExperimentError(f"placement plan {cfg.placement}: {e}") from e
+        problems = IP.check_plan(plan, spec, cfg.workload)
+        if problems:
+            raise ExperimentError("placement plan does not fit this run: " + "; ".join(problems))
     state = rundir.load_state()
     state.require_installed()
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock()))
@@ -357,12 +368,26 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
         log(f"  failure emulator: {fsum['actions']} action(s) on {fsum['nodes']} node(s), rate scale "
             f"{spec.fault_rate_scale:g}; permanent failures: {', '.join(fsum['failed']) or 'none'}")
     prev = apply_pd_runtime_config(ctx)
+    removed: list[str] = []
     snap_started = False
     start_at = None
     offset = {"v": 0.0}
     try:
         log("  preparing table")
         prep = prepare_table(ctx)
+        for name in cfg.disable_schedulers:
+            ctx.pdctl(f"scheduler remove {name}")
+            removed.append(name)
+            log(f"  PD scheduler {name} removed for the run")
+        if plan is not None:
+            from .repair_worker import PdApi
+            manifest = json.loads(rundir.manifest_path.read_text()) if rundir.manifest_path.exists() else {}
+            if not manifest.get("first_user_table_id"):
+                raise ExperimentError("a placement plan needs the install's system-data pinning (first_user_table_id)")
+            log(f"  placing partitions per plan {plan.name!r}")
+            rec = IP.apply(plan, spec, PdApi(runner, "controller", ctx.pd), int(prep["table_id"]),
+                           int(manifest["first_user_table_id"]), log=log, sleep=sleep)
+            (exp / "placement.json").write_text(json.dumps({**rec, "plan_doc": plan.doc}, indent=1))
         if rebalance_wait_s > 0:
             # SPLIT TABLE leaves the new Regions on their parent's voters; PD spreads them over minutes, in bursts the
             # settle gate below can miss (G3 started ~10 s after the split, on 2 voter sets)
@@ -401,6 +426,8 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
                                                                    for n, c in restore))
         if snap_started:
             ctx.soft("stop snapshotter", lambda: stop_snapshotter(ctx))
+        for name in removed:
+            ctx.soft(f"restore PD scheduler {name}", lambda name=name: ctx.pdctl(f"scheduler add {name}"))
         restore_pd_runtime_config(ctx, prev)
 
     t1 = start_at + cfg.workload.duration_s
