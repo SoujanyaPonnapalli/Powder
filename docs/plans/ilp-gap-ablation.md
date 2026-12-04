@@ -1,6 +1,8 @@
 # Gurobi MIP-gap ablation: does solver tolerance change the true availability?
 
-Status: PLAN, awaiting approval (2026-12-03). Nothing has been run.
+Status: APPROVED 2026-12-04, revised. User: Gurobi everywhere (fleet knapsacks and budget grid too), 500k exact runs
+per candidate instead of 100k (no re-scoring), a new Pareto curve, and test the other new options; no HiGHS-vs-Gurobi
+check.
 
 ## Question
 The fleet ILP solves to a relative MIP gap of 1e-5. The candidate scores it optimizes are Monte Carlo estimates with
@@ -19,7 +21,15 @@ randomized passes, centroid-table machine score, exact MC on every candidate, on
 (0.01 nines). 1x fault rates only; rho0 and rho1; budget fractions {0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0}; N = 50,
 capacity 5; Gurobi 13.0.3, 120 s per solve, 8 threads. The gap applies to both the main and the tie-break solve.
 
-## Grid
+## Revised runs (2026-12-04)
+1. `G500K`: SIMPLE-TU-TB, Gurobi everywhere, `--exact-runs 500000`: the new Pareto curve (vs FULL and SIMPLE-TU-TB at
+   100k from the ablation). It is also the gap study's g = 1e-5 reference.
+2. `GAP@gap<g>`: the same pipeline at g in {1e-4, 1e-3, 1e-2, 3e-2, 0.1, 0.3}; pools and MC scores are G500K's.
+3. `TB0.005`, `TB0.001`: tie-break tolerance 0.005 / 0.001 nines instead of 0.01 (the tie-break misfired at 100k).
+All at 1x, rho0 + rho1, 7 budgets, seeds 0-2, validation 500k runs per placement. 6 + 36 + 12 = 54 jobs; G500K first
+(it fills the 500k cache), then the rest. Estimate ~3.3 h + ~1.5 h on a fresh c7i.8xlarge (~$7.5; study total ~$22).
+
+## Original grid (100k pipeline; superseded by the revised runs)
 - MIP gap g in {1e-5 (current, the reference), 1e-4, 1e-3, 1e-2, 3e-2, 1e-1, 3e-1}.
 - Seeds {0, 1, 2}. Candidate pools and their exact MC scores are identical across gaps for a given (seed, price), so
   every difference is the solver's alone (paired design).
