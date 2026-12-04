@@ -32,7 +32,8 @@ generator of exec #1 (`powder.faults.trace`, `catalogue.trace`) and the experime
 6. **Records:** each machine's schedule (header: slot, machine, region, AZ, node seed, run seed, scenario, horizon,
    library and catalogue hashes, rate scale) goes to `faults/schedules/<slot>.json`; regenerating from the header must
    reproduce it byte for byte.
-7. **Testing knob:** `rate_scale` multiplies every hazard (for compressed local tests only; experiments require 1).
+7. **Rate scale:** `fault_rate_scale` multiplies every hazard (and divides the planned-downtime period); durations are
+   unchanged. It is recorded in every schedule header. See §3 before using it for results.
 
 ## 1. Code
 
@@ -44,6 +45,25 @@ generator of exec #1 (`powder.faults.trace`, `catalogue.trace`) and the experime
 
 ## 2. Checklist
 
-- [ ] Emulation schedules + tests (determinism, per-machine independence, shared outages, merging, permanent stop).
-- [ ] Commands, restore and experiment integration + fake-runner tests.
-- [ ] Local end-to-end check.
+- [x] Emulation schedules + tests (determinism, per-machine independence, shared outages, merging, permanent stop):
+  `tests/test_fault_emulation.py`; region/global outages equal `trace.scenario_events`' draws.
+- [x] Commands, restore and experiment integration + fake-runner tests: `tests/test_deploy_fault_injection.py`,
+  `tests/test_deploy_experiment.py::test_failure_emulator_runs_each_store_schedule_and_restores_on_exit`.
+- [x] Local end-to-end check, 2026-12-04, 7/7 (`outputs/tidb/local-faults-20261204T042136Z/`, local only): x500 rates,
+  45 min, run seed 209 (first acceptable seed). tikv-6 down 62-1157 s, systikv-3 down 467-892 s, tikv-3 (spot)
+  permanently failed at 1505 s: every action on time, PD saw each stop and restart, tikv-3 stayed down with its data
+  deleted and PD moved all its Regions away, restore brought the rest Up, isolation (SIGSTOP locally) lost the store
+  after 15 s and unisolate returned it. SQL probe: 2685/2685 writes succeeded.
+- [ ] AWS canary of the TiUP commands (iptables isolation, systemd stop/start, wipe of /data/tikv): needs an approved
+  plan and cost quote.
+
+## 3. Fault rates on a few-hour run
+
+At the catalogue's own rates a machine has about 0.002 host events a day (the worst about 0.13), and region and AZ
+outages are about 0.1 a year per region/AZ. A 3-hour run with 10 stores therefore sees nothing in almost every seed.
+`fault_rate_scale` compresses the arrival rates but **not** the durations (transients last a median 20-30 min, `sw` a
+mean of 2.4 h; planned downtime 2-3 min), so compression changes the regime: at x2000 five or more of the local
+check's 10 stores are down at once in most draws, at x500 over 45 min usually two or three. Results at a rate scale
+other than 1 are therefore not the machines' availability; how to run experiments with realistic fault exposure
+(longer runs, conditioning on chosen events, or scaling durations as well) is an open decision for the experiment
+plan.
