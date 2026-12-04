@@ -1,0 +1,14 @@
+12 jobs, 4 at a time, 8 threads each -> /home/ubuntu/powder-repo/outputs/ilp-ablation
+04:49:01 TB0.001            s0 x1 rho1: rc 0, 154s wall, 736 CPU-s
+04:49:04 TB0.001            s0 x1 rho0: rc 0, 157s wall, 803 CPU-s
+04:49:05 TB0.005            s0 x1 rho0: rc 0, 158s wall, 793 CPU-s
+04:49:12 TB0.005            s0 x1 rho1: rc 0, 165s wall, 791 CPU-s
+04:51:39 TB0.005            s1 x1 rho0: rc 0, 158s wall, 791 CPU-s
+04:51:47 TB0.001            s1 x1 rho0: rc 0, 162s wall, 814 CPU-s
+04:51:49 TB0.001            s1 x1 rho1: rc 0, 157s wall, 727 CPU-s
+04:51:53 TB0.005            s1 x1 rho1: rc 0, 169s wall, 780 CPU-s
+04:54:29 TB0.001            s2 x1 rho0: rc 0, 160s wall, 824 CPU-s
+04:54:31 TB0.005            s2 x1 rho0: rc 0, 172s wall, 823 CPU-s
+04:54:39 TB0.001            s2 x1 rho1: rc 0, 166s wall, 787 CPU-s
+04:54:39 TB0.005            s2 x1 rho1: rc 0, 172s wall, 798 CPU-s
+done: 12 run, 0 failed

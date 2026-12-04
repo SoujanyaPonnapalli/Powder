@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STYLE = {0: ("#257de0", "o"), 1: ("#f47230", "s"), 2: ("#00b894", "D")}
 LABEL = {"G500K": "simplified, 500k runs (Gurobi)", "SIMPLE-TU-TB": "simplified, 100k runs",
          "FULL": "full pipeline, 100k runs"}
+SHORT = {"G500K": "simplified 500k", "SIMPLE-TU-TB": "simplified 100k", "FULL": "full 100k"}
 INK, MUTED, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
 
 
@@ -69,7 +70,7 @@ def main() -> int:
             hi = [max(n) - y for y, (_, _, n) in zip(ys, pts)]
             ax.errorbar(xs, ys, yerr=[lo, hi], color=color, marker=marker, ms=6, lw=2, elinewidth=1, capsize=0,
                         mec="white", mew=1.5, label=LABEL.get(arm, arm), zorder=3 + i)
-            ax.annotate(LABEL.get(arm, arm), (xs[0], ys[0]), xytext=(8, -3), textcoords="offset points", va="center",
+            ax.annotate(SHORT.get(arm, arm), (xs[0], ys[0]), xytext=(8, -3), textcoords="offset points", va="center",
                         fontsize=7.5, color=INK)
         ax.set_title(title, fontsize=10, color=INK, loc="left")
         ax.set_xlabel("deployment cost ($/h)")
