@@ -58,9 +58,30 @@ placement) fix and retry that run once within the cap.
 
 ## 5. Checklist
 
-- [ ] fleet solve
+- [x] fleet solve: ILP $7.43/h modeled, 4.103 nines predicted, 20 x RF 5 on 20 machines (3 regions); rf5-blind $13.23/h, 4.196 nines (20 machines, 4 regions)
 - [x] local placement check: 8/8 on 2026-12-04 (outputs/tidb/local-placement-20261204T085745Z), after two fixes it found: region-only partition location labels (stock zone drift) and the majority rule against the rule count (Powder stalled growing RF 3 to 5)
-- [ ] specs + dry-run cost
-- [ ] launch both runs
-- [ ] runs finished, torn down, verified
+- [x] specs + dry-run cost: $17.70/h and $18.53/h AWS
+- [x] launch both runs 2026-12-04 09:47 UTC: GoldenFalcon (ILP, Powder) and QuietOtter (rf5-blind, stock)
+- [x] runs finished, torn down (12.98 h / 13.21 h), teardown --verify clean; spend ~$475 + transfer
 - [ ] MC verification + results
+
+## 6. Results (2026-12-04)
+
+| | ILP fleet, Powder (GoldenFalcon) | rf5-blind, stock (QuietOtter) |
+|---|---|---|
+| modeled cost | $7.43/h | $13.23/h |
+| client unavailability (5 s SLO) | 1.17e-4 (7,560 / 64.8 M) | 1.15e-4 (9,924 / 86.4 M) |
+| prober (all regions) mean / worst partition | 1.20e-4 / 4.86e-4 | 1.12e-4 / 3.24e-4 |
+| logs (leader + quorum) mean / worst partition | 2.22e-4 / 7.77e-4 | 2.33e-4 / 6.71e-4 |
+| cause (logs) | elections only, 222 s; 56 elections | elections only, 202 s; 63 elections |
+| emulator actions (stop / start), permanent | 14 / 12, none | 14 / 13, none |
+
+Both runs share the run seed and slot names, so their planned-downtime schedules are identical (paired). No quorum was
+lost in either run; all unavailability is leader-loss detection plus election after a kill: 11-17 s per outage
+(TiKV's ~10 s election timeout), plus sub-second leader hand-offs. The client and prober measures miss up to the 5 s
+request timeout of each outage (a probe sent in an outage's last ~5 s succeeds just inside it; GoldenFalcon: 190 s
+of long outages, 104 s of failed probes), so the log measure is about twice the client one. The simulator's election
+model (Exponential(0.2) in the fleet pipeline) should be checked against the measured 11-17 s.
+
+Notes: the ILP fleet sits in 3 regions (3 load generators), rf5-blind in 4 (4). TiDB logs were 5-17 GB per node and
+made collection take ~40 min: cap TiDB's log size for future runs.
