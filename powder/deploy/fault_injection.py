@@ -89,9 +89,12 @@ def slot_seeds(spec: ClusterSpec) -> dict[str, int]:
             for s in spec.slots + spec.system_slots}
 
 
-def spec_schedules(spec: ClusterSpec, horizon_s: float, *, rate_scale: float = 1.0, lib: FaultLibrary | None = None,
-                   cat: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
-    """Schedules for every fault target of ``spec`` over ``horizon_s`` seconds of load."""
+def spec_schedules(spec: ClusterSpec, horizon_s: float, *, rate_scale: float | None = None,
+                   lib: FaultLibrary | None = None, cat: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Schedules for every fault target of ``spec`` over ``horizon_s`` seconds of load, at the spec's fault rate scale
+    (``rate_scale`` overrides it; outages are scaled only if the spec's ``fault_scale_outages``)."""
+    rate_scale = spec.fault_rate_scale if rate_scale is None else rate_scale
+    outage_scale = rate_scale if spec.fault_scale_outages else 1.0
     if not spec.uses_catalogue:
         raise ValueError("the failure emulator needs a catalogue-mode spec (every TiKV a catalogue machine)")
     lib = lib or FaultLibrary.load()
@@ -103,7 +106,7 @@ def spec_schedules(spec: ClusterSpec, horizon_s: float, *, rate_scale: float = 1
     nodes = targets(spec)
     outages = emulation.shared_outages(lib, spec.scenario, {n.region for n in nodes},
                                        {n.zone for n in nodes if n.role in HOST_FAULT_ROLES}, horizon_s, spec.seed,
-                                       rate_scale=rate_scale)
+                                       rate_scale=outage_scale)
     seeds = slot_seeds(spec)
     out = {}
     for n in nodes:
@@ -111,7 +114,8 @@ def spec_schedules(spec: ClusterSpec, horizon_s: float, *, rate_scale: float = 1
         out[n.name] = emulation.machine_schedule(
             lib, cat, node=n.name, role=n.role, region=n.region, zone=n.zone if host else "",
             machine_id=n.machine if host else None, run_seed=spec.seed, seed=seeds.get(n.name) if host else None,
-            scenario_id=spec.scenario, horizon_s=horizon_s, rate_scale=rate_scale, outages=outages)
+            scenario_id=spec.scenario, horizon_s=horizon_s, rate_scale=rate_scale,
+            outage_rate_scale=outage_scale, outages=outages)
     return out
 
 

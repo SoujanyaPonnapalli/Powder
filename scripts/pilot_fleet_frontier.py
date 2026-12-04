@@ -796,6 +796,8 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     if rsm_cost is not None:  # unrestricted: the bill does not change the choice, only the budget grid
         free_cost += sum(rsm_cost(it.candidate.machine_ids) * it.count for it in old["solution"].selected)
     fracs = list(a.budget_fractions)
+    if a.budgets_usd:   # absolute $/h budgets, expressed as fractions of the reference so the rest is unchanged
+        fracs = [usd / free_cost for usd in a.budgets_usd]
     budgets = [f * free_cost for f in fracs]
 
     # clusters + centroid table + downtime score u
@@ -1140,6 +1142,8 @@ def main() -> int:
     ap.add_argument("--num-rsms", type=int, default=50)
     ap.add_argument("--capacity", type=int, default=5)
     ap.add_argument("--budget-fractions", type=float, nargs="*", default=[0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0])
+    ap.add_argument("--budgets-usd", type=float, nargs="*", default=[],
+                    help="absolute budgets in modeled $/h (replace --budget-fractions)")
     ap.add_argument("--cheapest-budgets", action="store_true",
                     help="add budgets equal to the RF 3/5/7 cheapest-first baselines' costs")
     ap.add_argument("--baseline-budgets", action="store_true",

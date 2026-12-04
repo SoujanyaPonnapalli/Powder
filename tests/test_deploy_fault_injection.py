@@ -81,7 +81,7 @@ def test_spec_hash_without_node_seeds_has_no_seed_field():
     # the hash ignores absent seeds, so specs written before exec #8 keep their hashes
     import hashlib
     from powder.deploy.spec import canonical_json
-    d.pop("handle"), d.pop("label"), d.pop("powder")
+    d.pop("handle"), d.pop("label"), d.pop("powder"), d.pop("fault_rate_scale"), d.pop("fault_scale_outages")
     for s in d["slots"] + d["system_slots"]:
         s.pop("seed")
     assert sp.spec_hash() == hashlib.sha256(canonical_json(d).encode()).hexdigest()[:16]

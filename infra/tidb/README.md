@@ -70,7 +70,8 @@ If a run is interrupted or fails, `run_all.py` tears down in `finally` and print
 * Experiment config (`experiments/*.yaml`): workload (rate, duration, key distribution, arrival profile),
   `request_timeout` (what counts as "timed out"), prober interval, `region_map_interval`, `pd_runtime_config`
   (applied then restored), `injector` (`none` or `emulator`: the exec #8 failure emulator, catalogue-mode specs only;
-  see below) and `fault_rate_scale` (emulator hazard multiplier, default 1).
+  see below; its hazard multiplier is the spec's `fault_rate_scale`, default 1, with outages scaled only if
+  `fault_scale_outages`).
 * **Failure emulator** (`injector: emulator`, docs/plans/exec-08-failure-emulator.md): every TiKV store, user and system,
   gets a schedule from its catalogue machine's own hazards and its **node seed** (`seed:` on the slot, else derived from
   the spec's `seed` and the slot name), so a machine's faults never depend on the other machines. Transient and planned
@@ -79,7 +80,7 @@ If a run is interrupted or fails, `run_all.py` tears down in `finally` and print
   TiKV and TiDB nodes with an iptables chain that keeps loopback and ssh. Schedules go to `faults/schedules/<node>.json`
   and reproduce byte for byte from their headers (`powder.faults.emulation.verify`); on exit the runner lifts isolation
   and starts every stopped store that was not permanently failed (`faults/restored.jsonl`). At the machines' own rates a
-  run of a few hours sees almost no faults; `fault_rate_scale` compresses rates but not durations (see the plan, §3).
+  run of a few hours sees almost no faults; the spec's `fault_rate_scale` compresses rates but not durations (see the plan, §3).
   Local check: `python infra/tidb/local_fault_check.py` (~80 min, no AWS).
 * **Node-replacement timeout what-if:** re-replication of a dead store is gated by *both* PD
   `schedule.max-store-down-time` (`pd_runtime_config` or `pd_config`) **and** TiKV `raftstore.max-peer-down-duration`

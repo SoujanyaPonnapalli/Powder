@@ -130,6 +130,9 @@ class PowderConfig:
     verify_execute: bool = False          # executor for the verification worker (tests only)
     max_moves_per_wave: int = 10
     local_search_budget_s: float = 120.0
+    # fleet targets the placement was solved with (repair_verify.FleetTargets fields); non-empty = run_all runs the
+    # Powder agent (table updater + verification worker) next to every experiment
+    targets: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -160,6 +163,10 @@ class ClusterSpec:
     catalogue_sha256: str = ""          # of the catalogue file, so the spec hash pins the machines' rates
     catalogue_price: str = "rho1"       # catalogue price assignment for modeled cost
     system_slots: list[Slot] = field(default_factory=list)
+    # Fault-rate scale of the run (docs/plans/exec-09-live-ilp.md): the failure emulator, the gradient table and the
+    # verification worker's MC all use machine hazards x fault_rate_scale; outages are scaled only if fault_scale_outages
+    fault_rate_scale: float = 1.0
+    fault_scale_outages: bool = False
 
     @property
     def uses_catalogue(self) -> bool:
@@ -185,6 +192,9 @@ class ClusterSpec:
                 d.pop(k)
             for slot in d["slots"]:
                 slot.pop("zone")
+        for k, default in (("fault_rate_scale", 1.0), ("fault_scale_outages", False)):  # keep older specs' hashes
+            if d[k] == default:
+                d.pop(k)
         for slot in d["slots"] + d.get("system_slots", []):  # keep hashes of specs without explicit node seeds
             if slot.get("seed") is None:
                 slot.pop("seed", None)
@@ -193,7 +203,7 @@ class ClusterSpec:
 
 _TOP_KEYS = {"handle", "label", "tidb_version", "scenario", "seed", "replication_factor", "tikv_instance_type",
              "control_plane", "slots", "pd_config", "tikv_config", "tidb_config", "oracle", "limits",
-             "catalogue", "catalogue_price", "system_slots"}
+             "catalogue", "catalogue_price", "system_slots", "fault_rate_scale", "fault_scale_outages"}
 
 
 def load_catalogue(path: str) -> tuple[dict, str]:
@@ -256,6 +266,16 @@ def parse_spec(source: str | Path | dict, lib: FaultLibrary | None = None, check
     spec.seed = data.get("seed", 1)
     spec.replication_factor = data.get("replication_factor", 3)
     spec.tikv_instance_type = str(data.get("tikv_instance_type", spec.tikv_instance_type))
+    spec.fault_rate_scale = data.get("fault_rate_scale", 1.0)
+    spec.fault_scale_outages = data.get("fault_scale_outages", False)
+    if not isinstance(spec.fault_rate_scale, (int, float)) or isinstance(spec.fault_rate_scale, bool) \
+            or not spec.fault_rate_scale > 0:
+        problems.append(f"fault_rate_scale must be positive, got {spec.fault_rate_scale!r}")
+        spec.fault_rate_scale = 1.0
+    spec.fault_rate_scale = float(spec.fault_rate_scale)
+    if not isinstance(spec.fault_scale_outages, bool):
+        problems.append("fault_scale_outages must be true or false")
+        spec.fault_scale_outages = False
     for key in ("pd_config", "tikv_config", "tidb_config"):
         v = data.get(key) or {}
         if not isinstance(v, dict):
@@ -520,15 +540,17 @@ class ExperimentConfig:
     prober_interval_s: float = 1.0
     region_map_interval_s: float = 10.0
     pd_runtime_config: dict[str, Any] = field(default_factory=dict)
-    injector: str = "none"               # "none" | "emulator" (exec #8: catalogue machines' faults, powder.faults.emulation)
-    fault_rate_scale: float = 1.0        # emulator hazard multiplier (1 = the machines' own rates); recorded per schedule
+    injector: str = "none"               # "none" | "emulator" (exec #8: catalogue machines' faults at the spec's
+                                         # fault_rate_scale, powder.faults.emulation)
+    placement: str = ""                  # partition placement plan (powder.deploy.ilp_placement); "" = PD places
+    disable_schedulers: list[str] = field(default_factory=list)   # PD schedulers removed for the run, then restored
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 _EXP_KEYS = {"name", "workload", "request_timeout", "prober", "region_map_interval", "pd_runtime_config", "injector",
-             "fault_rate_scale"}
+             "placement", "disable_schedulers"}
 
 
 def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
@@ -557,7 +579,10 @@ def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
     cfg.workload = w
     cfg.pd_runtime_config = data.get("pd_runtime_config") or {}
     cfg.injector = str(data.get("injector", "none"))
-    cfg.fault_rate_scale = data.get("fault_rate_scale", 1.0)
+    cfg.placement = str(data.get("placement") or "")
+    cfg.disable_schedulers = list(data.get("disable_schedulers") or [])
+    if not all(isinstance(x, str) and re.match(r"^[a-z-]+-scheduler$", x) for x in cfg.disable_schedulers):
+        p.append("disable_schedulers: PD scheduler names such as balance-region-scheduler")
 
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$", cfg.name):
         p.append(f"name {cfg.name!r} must be 1-41 chars of letters, digits, '.', '_', '-'")
@@ -576,11 +601,6 @@ def parse_experiment(source: str | Path | dict) -> ExperimentConfig:
         p.append("region_map_interval must be >= 1s")
     if cfg.injector not in ("none", "emulator"):
         p.append("injector must be 'none' or 'emulator'")
-    if not isinstance(cfg.fault_rate_scale, (int, float)) or isinstance(cfg.fault_rate_scale, bool) \
-            or not cfg.fault_rate_scale > 0:
-        p.append(f"fault_rate_scale must be positive, got {cfg.fault_rate_scale!r}")
-    else:
-        cfg.fault_rate_scale = float(cfg.fault_rate_scale)
     if p:
         raise SpecError("invalid experiment config:\n  " + "\n  ".join(p))
     return cfg

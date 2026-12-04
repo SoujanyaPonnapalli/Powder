@@ -10,6 +10,9 @@ a pure function of ``(machine fault profile, node seed, scenario, horizon, rate 
   simulator, are dropped;
 * planned downtime: the scenario's profile with an independent phase (``equilibrium``), drawn from the node seed.
 
+``rate_scale`` multiplies the host hazards (and divides the planned-downtime period); ``outage_rate_scale`` (default:
+the same) multiplies the region/AZ/global outage rates. The fleet ILP scales host rates only.
+
 Correlated outages (region, AZ, global) are shared, so they come from the **run seed** and the region/AZ name, drawn
 the way the joint replay draws them (``trace.scenario_events``, ``joint_trace.seeded_joint_toggles``). Nodes without a
 catalogue machine (PD, TiDB) get only the outages of their region.
@@ -64,6 +67,12 @@ def scaled_machine(machine: dict[str, Any], rate_scale: float) -> dict[str, Any]
         else:
             d["hazard"]["rate_per_hour"] = [float(r) * rate_scale for r in d["hazard"]["rate_per_hour"]]
     return m
+
+
+def scaled_planned_causes(causes, rate_scale: float):
+    """The scenario's planned downtime as exponential causes (``convert.planned_as_cause``) at ``rate_scale``."""
+    from .convert import CauseRate
+    return [CauseRate(c.cause, c.rate_per_second * rate_scale, c.duration) for c in causes]
 
 
 def _scaled_planned(profile: dict[str, Any], rate_scale: float) -> dict[str, Any]:
@@ -192,17 +201,19 @@ def _digest(cat: dict[str, Any]) -> str:
 
 def machine_schedule(lib: FaultLibrary, cat: dict[str, Any] | None, *, node: str, role: str, region: str,
                      zone: str, machine_id: str | None, run_seed: int, seed: int | None, scenario_id: str | None,
-                     horizon_s: float, rate_scale: float = 1.0, permanent: str = "stay_down",
+                     horizon_s: float, rate_scale: float = 1.0, outage_rate_scale: float | None = None,
+                     permanent: str = "stay_down",
                      outages: list[FaultEvent] | None = None) -> dict[str, Any]:
     """One node's schedule. ``machine_id`` (a catalogue machine) gives it host faults from ``seed`` (default
     :func:`node_seed`); every node gets the outages of its region/AZ from ``run_seed``."""
+    outage_scale = rate_scale if outage_rate_scale is None else outage_rate_scale
     host = machine_id is not None
     if host and cat is None:
         raise ValueError("host faults need the machine catalogue")
     if host and seed is None:
         seed = node_seed(run_seed, node)
     if outages is None:
-        outages = shared_outages(lib, scenario_id, [region], [zone], horizon_s, run_seed, rate_scale=rate_scale)
+        outages = shared_outages(lib, scenario_id, [region], [zone], horizon_s, run_seed, rate_scale=outage_scale)
     events: list[FaultEvent] = []
     used = {scenario_id} if scenario_id else set()
     if host:
@@ -217,7 +228,8 @@ def machine_schedule(lib: FaultLibrary, cat: dict[str, Any] | None, *, node: str
     header = {
         "format": FORMAT, "node": node, "role": role, "region": region, "zone": zone, "machine": machine_id,
         "node_seed": seed if host else None, "run_seed": int(run_seed), "scenario": scenario_id,
-        "horizon_s": float(horizon_s), "rate_scale": float(rate_scale), "permanent": permanent,
+        "horizon_s": float(horizon_s), "rate_scale": float(rate_scale),
+        "outage_rate_scale": float(outage_scale), "permanent": permanent,
         "catalogue_digest": _digest(cat) if host else None,
         "library_hashes": {eid: lib.content_hash(eid) for eid in sorted(used)},
     }
@@ -238,7 +250,8 @@ def regenerate(header: dict[str, Any], lib: FaultLibrary, cat: dict[str, Any] | 
     return machine_schedule(lib, cat, node=header["node"], role=header["role"], region=header["region"],
                             zone=header["zone"], machine_id=header["machine"], run_seed=header["run_seed"],
                             seed=header["node_seed"], scenario_id=header["scenario"], horizon_s=header["horizon_s"],
-                            rate_scale=header["rate_scale"], permanent=header["permanent"])
+                            rate_scale=header["rate_scale"], outage_rate_scale=header.get("outage_rate_scale"),
+                            permanent=header["permanent"])
 
 
 def dumps(schedule: dict[str, Any]) -> str:

@@ -287,9 +287,10 @@ def test_failure_emulator_runs_each_store_schedule_and_restores_on_exit(tmp_path
     monkeypatch.setattr(E, "WORK_ROOT", str(tmp_path / "work"))
     d = catalogue_doc()
     d["scenario"], d["seed"] = "scenario/canonical-central-az-aware@v3", 3
+    d["fault_rate_scale"] = 2e6                          # compressed so a 40 s run has faults
     spec, rd = make_run(tmp_path, doc=d)
     clk = FastClock()
-    c = cfg(injector="emulator", fault_rate_scale=2e6)   # compressed so a 40 s run has faults
+    c = cfg(injector="emulator")
     exp = E.run_experiment(spec, c, rd, LocalRunner(), log=lambda m: None, sleep=clk.sleep, clock=clk.now,
                            loadgen_bin=str(FIX / "fake_powder_load.py"), pdctl="echo", pd_url_override=pd_server,
                            exp_id="exp1")

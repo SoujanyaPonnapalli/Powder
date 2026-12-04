@@ -127,3 +127,12 @@ def test_header_records_what_is_needed_to_reproduce():
         assert k in h
     assert set(h["library_hashes"]) >= {SCENARIO, "planned_downtime/ford10-rate"}
     assert math.isfinite(h["horizon_s"])
+
+
+def test_gradient_table_rates_follow_the_fault_rate_scale():
+    from scripts.export_pd_oracle_scores import machine_rates
+    base = machine_rates(CAT, {ON_DEMAND["id"]}, scenario=SCENARIO)[ON_DEMAND["id"]][0]
+    fast = machine_rates(CAT, {ON_DEMAND["id"]}, scenario=SCENARIO, rate_scale=60)[ON_DEMAND["id"]][0]
+    assert fast.failure_rate == pytest.approx(60 * base.failure_rate, rel=1e-6)
+    assert fast.data_loss_rate == pytest.approx(60 * base.data_loss_rate, rel=1e-6)
+    assert fast.recovery_rate == pytest.approx(base.recovery_rate, rel=1e-6)    # durations unchanged
