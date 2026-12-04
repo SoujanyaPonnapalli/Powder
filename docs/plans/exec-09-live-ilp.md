@@ -63,7 +63,7 @@ placement) fix and retry that run once within the cap.
 - [x] specs + dry-run cost: $17.70/h and $18.53/h AWS
 - [x] launch both runs 2026-12-04 09:47 UTC: GoldenFalcon (ILP, Powder) and QuietOtter (rf5-blind, stock)
 - [x] runs finished, torn down (12.98 h / 13.21 h), teardown --verify clean; spend ~$475 + transfer
-- [ ] MC verification + results
+- [x] MC verification + results (§6)
 
 ## 6. Results (2026-12-04)
 
@@ -85,3 +85,17 @@ model (Exponential(0.2) in the fleet pipeline) should be checked against the mea
 
 Notes: the ILP fleet sits in 3 regions (3 load generators), rf5-blind in 4 (4). TiDB logs were 5-17 GB per node and
 made collection take ~40 min: cap TiDB's log size for future runs.
+
+MC verification (scripts/verify_live_placement.py, 65k runs per placement at 60x, catalogue hazard curves and the
+measured Raft protocol -- the verification worker's sampler, not the fleet pipeline's exponential approximation, so
+absolute nines differ from the ILP's prediction):
+
+| | ILP fleet | rf5-blind |
+|---|---|---|
+| start placement (distinct 5-machine sets) | 4.460 nines (4 sets x 5 partitions) | 4.636 nines (19 sets) |
+| end placement | 4.430 nines (20 sets) | 4.631 nines (20 sets) |
+| replicas moved by repairs over the run | 50 of 100 | 51 of 100 |
+
+The order matches the ILP's prediction (rf5-blind ahead by ~0.1-0.2 nines). Stops longer than max-store-down-time
+(10 m) were repaired and repaired replicas stay where PD put them, so half the replicas moved in 12 h: Powder's
+repairs cost the ILP fleet 0.03 nines of modeled availability, stock's cost rf5-blind 0.005.
