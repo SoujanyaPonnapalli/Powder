@@ -55,5 +55,26 @@ The 50 user RSMs of one run share region outages, so the per-run deployment mean
 independent RSMs: per run, the joint estimator's effective sample is smaller than per-placement validation's at the
 same run count. Gate tails (post-45 s) are rare-event quantities at 1x (~1e-8 of the horizon); use >= 1M runs.
 
-## Results (pareto-gates rows, 1x, 1M joint runs per deployment)
-See below; filled in when the local run finishes.
+## Results (pareto-gates rows, 1x, 1M joint runs per deployment, 34 deployments)
+Per-deployment records: `outputs/figs/pareto-gates/{machines,ondemand}/joint/x1-rho{0,1}.json`.
+- Users' own availability vs the rows' independent 1M-run validation (24 deployments): mean z = +0.14, |z| <= 2.03:
+  the marginal identity holds deployment by deployment.
+- Joint (mean over RSMs, with gates) vs the independence product from the same runs: +0.008 nines mean, 0 to +0.034.
+  Two effects: meta and system sit on the same 7 machines in these rows, so their post-45 s tails coincide (the
+  product counts them twice), and most of a gate's long outages overlap user outages (regional outages), e.g. 1.9e-8
+  of a 2.4e-8 tail.
+- Joint vs the rows' validated composite: +0.019 mean (-0.014 to +0.112); the joint CI covers the validated value at
+  7/24. The users agree, so the gap is the gate tails: rare-event estimates (1e-9 to 1e-7 of the horizon, +-50-100%)
+  from different seeds -- e.g. the ondemand rho0 gate placement (shared by 6 budgets) has 3.5e-8 validated vs 2.4e-9
+  joint -- plus the double counting above.
+- Believed (optimizer) minus joint: +0.049 nines mean, up to +0.261 (the low-budget RF3-heavy points).
+- Conclusion at 1x: the gates cost at most a few hundredths of a nine; the product is conservative, not optimistic.
+
+## All RSMs up at once (200k runs, 3 deployments, machines rho0)
+| budget | mean over RSMs | all up (measured) | product prod a_i | sum 1 - sum u_i |
+|---|---|---|---|---|
+| $2.76/h (50 x RF3) | 4.324 | 2.916 | 2.626 | 2.625 |
+| $11.11/h (RF5/RF7) | 6.020 | 4.685 | 4.323 | 4.323 |
+| $15.71/h (50 x RF7) | 6.048 | 4.703 | 4.351 | 4.350 |
+Correlated outages (shared regions/AZs and machines) overlap, so the measured all-up unavailability is 0.43-0.51 of
+the sum; all-up is 1.3-1.4 nines below the mean (log10 50 = 1.7 if independent).
