@@ -674,3 +674,42 @@ the headline is failures + loaded measured events + interruption.
 **Limits.** As before (one loaded hour, two hosts, stress-ng is not TiKV, user-chosen interruption), plus: the
 election law was measured with pre-vote on. Without pre-vote, an election skips the pre-vote round (about one RTT
 shorter) but split votes may change; we keep the measured law unchanged (conservative by ≈ 1 RTT per election).
+
+### v6 results (2026-12-04)
+
+User decisions: pre-vote off; network stalls cost availability only through the elections they cause, never by
+themselves (2026-12-04). Run locally (8 cores, 1,282 s of MC, $0) at commit a796f99 plus the v6 renderer:
+`python scripts/figs/election_timeout.py --no-pre-vote` (500,000 × 24 h runs per placement and timeout; loaded
+run `pingpair-va-oh-stress-20261202-041658`; leader cut off 1.5 s once per RSM-day). Outputs:
+`outputs/figs/whatif/election_timeout-1x-noprevote-v6.{json,csv,png,svg}`, log in `election-timeout-v6-logs/`.
+
+| T | Failures only (MC, no pre-vote) | + loaded stalls & link silences | **+ interruption (headline)** | Every-second sensitivity | Elections/RSM-day: stalls / links / interruption |
+|---:|---:|---:|---:|---:|---:|
+| 5 ms | 7.406 | 2.151 | **2.151** | 1.986 | 6,210 / 12,300 / 2 |
+| 10 ms | 7.395 | 3.782 | **3.780** | 2.408 | 118 / 252 / 2 |
+| 20 ms | 7.372 | 5.756 | **5.535** | 2.425 | 3.2 / 0 / 2 |
+| 50 ms | 7.310 | 7.310 | **5.700** | 2.425 | 0 / 0 / 2 |
+| 100 ms | 7.223 | 7.223 | **5.480** | 2.425 | 0 / 0 / 2 |
+| 500 ms | 6.833 | 6.833 | **4.859** | 2.423 | 0 / 0 / 2 |
+| 1 s | 6.592 | 6.592 | **4.888** | 2.424 | 0 / 0 / 0.97 |
+| 2 s | 6.325 | 6.325 | **6.325** | 2.423 | 0 / 0 / 0 |
+| 10 s | 5.655 | 5.655 | **5.655** | 2.423 | 0 / 0 / 0 |
+| 60 s | 4.883 | 4.883 | **4.883** | 2.422 | 0 / 0 / 0 |
+
+**Reading.**
+- *Monte Carlo without pre-vote:* disruptive rejoins after AZ/Region outages raise failure-driven elections from
+  0.0154 to 0.0167 per RSM-day and cost 0.006–0.033 nines against v3. Small.
+- *Loaded-host events* (elections only) matter only for T ≤ 20 ms. At 5 ms, about 18,500 elections a day (two
+  thirds from single-link silences, which now count without a quorum) leave 2.15 nines; at 20 ms, 3 a day.
+- *The interruption* costs two elections a day for T ≤ 0.75 s (the leader's loss, then the old leader's
+  higher-term rejoin) and one at 1 s. From T ≥ 1.5 s (U ≥ T exceeds 1.5 s) no member times out, so under the
+  elections-only rule it costs nothing. Hence the jump from 4.89 nines at 1 s to 6.33 at 2 s: **with this rule
+  the best timeout is T ≈ 2 s (6.33 nines)**, just above the interruption length. Below that, the local optimum
+  is 50 ms (5.70 nines).
+- *Every-second sensitivity:* counting the loaded stalls' frozen time adds ≈ 325 s/day and flattens everything to
+  ≈ 2.42 nines.
+
+**Caveat on the rule.** Elections-only treats the 1.5 s leader cut-off as free when no election follows, although
+commits wait for those 1.5 s. Counting just the interruption's frozen time (not the ms-scale stalls) would cost
+1.5 s/day at T ≥ 2 s (≈ 4.76 nines) and remove the jump; the result then depends on the choice of interruption
+duration, which is user-chosen rather than measured.

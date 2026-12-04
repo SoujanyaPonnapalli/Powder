@@ -305,6 +305,8 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
     d = json.loads(Path(path).read_text())
     if d.get("schema_version") not in (2, 3):
         raise ValueError("rerun scripts/figs/election_timeout.py to produce the combined-availability schema")
+    if d.get("no_pre_vote_model"):
+        return _election_no_prevote(d, path)
     dep = d["deployments"]["1x"]
     rs = dep["results"]
     T = [r["timeout_s"] for r in rs]
@@ -430,6 +432,87 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-m
                 "independent link gaps/day, Region disruptions only if a quorum shares a Region.\n" if gaps else "") +
              "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."
                                                               if measured else "not calibrated measurements."),
+             fontsize=6.5, color=INK2, va="top", linespacing=1.5)
+    save(fig, Path(path).with_suffix(""))
+
+
+def _election_no_prevote(d: dict, path: str) -> None:
+    """v6: Raft without pre-vote; loaded-host events; one leader interruption per RSM-day."""
+    dep = d["deployments"]["1x"]
+    rs = dep["results"]
+    T = [r["timeout_s"] for r in rs]
+    gaps, npv = d["measured_gaps_model"], d["no_pre_vote_model"]
+    cut = npv["interruption"]
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 7.2), sharex=True, gridspec_kw={"height_ratios": [1.3, 1]})
+    fig.subplots_adjust(top=0.80, bottom=0.19, hspace=0.30, right=0.95)
+
+    def nines(values):
+        return [math.nan if v["nines"] is None else v["nines"] for v in values]
+
+    def curve(values, color, marker, linestyle, label, linewidth=1.6, band=True):
+        ax.plot(T, nines(values), color=color, marker=marker, markersize=6, markeredgecolor="white",
+                markeredgewidth=1.2, linewidth=linewidth, linestyle=linestyle, label=label)
+        if band:
+            ax.fill_between(T, [math.nan if v["nines_ci95"][0] is None else v["nines_ci95"][0] for v in values],
+                            [math.nan if v["nines_ci95"][1] is None else v["nines_ci95"][1] for v in values],
+                            color=color, alpha=0.1, linewidth=0)
+
+    curve([r["failure_only"] for r in rs], MUTED, ".", ":", "Failures only (MC, no pre-vote)")
+    curve([r["network"]["loaded"] for r in rs], ORANGE, "s", "--", "+ loaded-host stalls & link silences")
+    curve([r["network"]["loaded+interruption"] for r in rs], BLUE, "o", "-",
+          f"+ {cut['duration_s']:g} s leader interruption {cut['per_rsm_day']:g}/day (headline)")
+    curve([r["network"]["loaded+interruption every-second"] for r in rs], INK2, None, "-.",
+          "Sensitivity: stalls also count their frozen time", linewidth=1.0, band=False)
+    head = rs[0]["network"]["loaded+interruption"]
+    sources = (("Failures (MC, incl. disruptive rejoins)", MUTED, ".", ":", lambda r: r["failure_elections_per_rsm_day"]),
+               ("Leader-host stalls", ORANGE, "s", "-", lambda r: r["network"]["loaded+interruption"]["measured_stall_elections_per_day"]),
+               ("Link silences (any one follower)", AQUA, "D", "-", lambda r: r["network"]["loaded+interruption"]["measured_link_elections_per_day"]),
+               ("Interruption", BLUE, "o", "-", lambda r: r["network"]["loaded+interruption"]["measured_interruption_elections_per_day"]),
+               ("Heartbeat loss", VIOLET, "^", "-", lambda r: r["network"]["loaded+interruption"]["loss_spurious_per_day"]))
+    del head
+    for label, color, marker, style, get in sources:
+        pts = [(t, get(r)) for t, r in zip(T, rs) if get(r) > 1e-9]   # log axis: omit zeros, never invent a floor
+        if pts:
+            tx, ry = zip(*pts)
+            ax2.plot(tx, ry, color=color, marker=marker, markersize=5, markeredgecolor="white", markeredgewidth=1.2,
+                     linestyle=style, linewidth=1.6, label=label)
+    vote_s = d["vote_round_s"]
+    for a in (ax, ax2):
+        if T[0] < vote_s:
+            a.axvspan(T[0], min(vote_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
+        if T[0] <= 10 <= T[-1]:
+            a.axvline(10, color=INK2, linestyle=":", linewidth=0.8)
+        a.set_xscale("log")
+        a.tick_params(axis="x", which="minor", bottom=False)
+    if T[0] < vote_s:
+        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= 2RTT", transform=ax.get_xaxis_transform(),
+                ha="center", va="top", fontsize=7, color=INK2)
+    if T[0] <= 10 <= T[-1]:
+        ax.text(10, 0.98, " TiKV default: 10 s", transform=ax.get_xaxis_transform(), fontsize=7, color=INK2, va="top")
+    ax.set_ylabel("Protocol availability (nines)")
+    ax.margins(y=0.13)
+    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2, columnspacing=1)
+    ax.set_title("Raft election timeout without pre-vote: 1x faults, loaded hosts, daily interruption\n"
+                 "(measured TiKV elections scaled to T; stalls cost availability only through elections)\n"
+                 f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
+                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=46)
+    ax2.set_yscale("log")
+    ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
+    ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
+    ax2.set_xlim(T[0] / 1.1, T[-1] * 1.1)
+    ax2.set_ylabel("Leader elections\nper RSM per day")
+    ax2.set_xlabel("Election timeout T (log scale)")
+    ax2.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
+    rtt = ", ".join(f"RF{k} {v * 1000:g} ms" for k, v in d["election_model"]["two_rtt_s"].items())
+    st, ls = gaps["leader_stalls"], gaps["link_silences"]
+    fig.text(0.125, 0.085,
+             f"No pre-vote: any member silent past its timeout forces an election (MC: outages that cut off a live member; "
+             f"overlay: stalls, link gaps, loss).\nLoaded 1 h Virginia-Ohio run: {st['rate_per_host_day']:,.0f} leader-host "
+             f"stalls/day (<= {st['max_s'] * 1e3:.0f} ms), {ls['rate_per_link_day']:,.0f} link silences/day "
+             f"(<= {ls['max_s'] * 1e3:.0f} ms).\nInterruption: leader cut off {cut['duration_s']:g} s, "
+             f"{cut['per_rsm_day']:g} per RSM-day (chosen, not measured).\n"
+             f"Elections: measured T = 1 s laws (pre-vote on) scaled as (x - 2RTT)\u00b7T + 2RTT; 2RTT {rtt}.\n"
+             "Bands: conditional 95% MC CI; shading: idealized RTT regime. T-scaling extrapolates one 1 s measurement.",
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
 
