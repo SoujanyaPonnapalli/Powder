@@ -44,6 +44,13 @@ def test_deterministic_union_with_the_post_lease_gate_tail():
     assert out["mean_availability"] == pytest.approx(1 - (8 + 13 - 3) / 38)
     assert out["gates"][0]["unavailability"] == pytest.approx(33 / 38)
     assert out["independent_product"] == pytest.approx(30 / 38 * 25 / 38)
+    assert out["all_users_up"] == pytest.approx(30 / 38)             # one user: all up = its own
+    assert out["all_up"] == pytest.approx(out["mean_availability"])
+    # two users, A [10,13) [23,26) [36,38) and C [7,9) [16,18) [25,27) [34,36): union 15 s; with the tail 22 s
+    by_id["C"] = SimpleNamespace(node_config=cfg(Constant(7.0), Constant(2.0)))
+    two = run([["A"], ["C"]], [("meta", 20.0, ["B"])], by_id, 38.0)
+    assert two["all_users_up"] == pytest.approx(1 - 15 / 38)
+    assert two["all_up"] == pytest.approx(1 - 22 / 38)                # (15 + 13 - overlap 6) s
     # a lease longer than the episode blocks nothing
     assert run([["A"]], [("meta", 40.0, ["B"])], by_id, 38.0)["mean_availability"] == pytest.approx(30 / 38)
 

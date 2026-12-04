@@ -103,6 +103,8 @@ def joint_availability(users: Sequence[Sequence[str]], gates: Sequence[tuple[str
     own, own_se = _pool(parts, lambda p: p["user_availability"])
     tail, tail_se = _pool(parts, lambda p: p["gate_tail"])
     over, _ = _pool(parts, lambda p: p["overlap"])
+    all_up, all_up_se = _pool(parts, lambda p: p["all_up"])
+    all_users, all_users_se = _pool(parts, lambda p: p["all_users_up"])
     gate_out = []
     for k, (name, lease, placement) in enumerate(gates):
         u, u_se = _pool(parts, lambda p: p["gates"][k]["unavailability"])
@@ -120,6 +122,7 @@ def joint_availability(users: Sequence[Sequence[str]], gates: Sequence[tuple[str
             "nines_ci95": [_nines(mean - 1.96 * se), _nines(min(mean + 1.96 * se, 1 - 1e-15))],
             "user_availability": own, "user_se": own_se, "user_nines": _nines(own),
             "gate_tail": tail, "gate_tail_se": tail_se, "overlap": over,
+            "all_up": all_up, "all_up_se": all_up_se, "all_users_up": all_users, "all_users_up_se": all_users_se,
             "independent_product": product, "independent_product_nines": _nines(product),
             "gates": gate_out, "per_user_availability": per_user, "per_user_joint_availability": per_joint,
             "runs": n, "seed": seed}

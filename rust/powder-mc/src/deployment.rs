@@ -91,6 +91,11 @@ pub struct DeploymentRecord {
     /// Per run: mean over users of the time both the user and the gate tail
     /// are down, as a fraction of the horizon (the overlap the union removes).
     pub overlap: Moments,
+    /// Per run: fraction of the horizon every user RSM can commit at once
+    /// (and no gate is past its lease) -- "all RSMs must be up".
+    pub all_up: Moments,
+    /// The same without the gates: every user RSM up at once.
+    pub all_users_up: Moments,
     pub gates: Vec<GateRecord>,
     /// Per user RSM, over runs: own availability and availability with gates.
     pub per_user_availability: Vec<f64>,
@@ -255,6 +260,7 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
     let nu = users.len() as f64;
     let (mut joint, mut own, mut gate_tail, mut over) =
         (Acc::default(), Acc::default(), Acc::default(), Acc::default());
+    let (mut all_up, mut all_users_up) = (Acc::default(), Acc::default());
     let mut g_unav = vec![Acc::default(); gates.len()];
     let mut g_tail = vec![Acc::default(); gates.len()];
     let mut per_own = vec![0.0; users.len()];
@@ -272,9 +278,13 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
         let blocked_s = measure(&blocked);
         gate_tail.add(blocked_s / horizon);
         let (mut a_own, mut a_joint, mut a_over) = (0.0, 0.0, 0.0);
+        let mut any_user: Vec<(Seconds, Seconds)> = Vec::new();
         for (u, m) in users.iter_mut().enumerate() {
             let iv = simulate(m, seed, horizon);
             let mine = measure(&iv);
+            if !iv.is_empty() {
+                any_user = union(&any_user, &iv);
+            }
             let both = if blocked.is_empty() { 0.0 } else { overlap(&iv, &blocked) };
             let up_own = 1.0 - mine / horizon;
             let up_joint = 1.0 - (mine + blocked_s - both) / horizon;
@@ -287,6 +297,8 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
         own.add(a_own / nu);
         joint.add(a_joint / nu);
         over.add(a_over / nu);
+        all_users_up.add(1.0 - measure(&any_user) / horizon);
+        all_up.add(1.0 - measure(&union(&any_user, &blocked)) / horizon);
     }
     let n = job.num_runs.max(1) as f64;
     Ok(DeploymentRecord {
@@ -296,6 +308,8 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
         user_availability: own.moments(),
         gate_tail: gate_tail.moments(),
         overlap: over.moments(),
+        all_up: all_up.moments(),
+        all_users_up: all_users_up.moments(),
         gates: job
             .gates
             .iter()
