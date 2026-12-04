@@ -198,7 +198,8 @@ def main() -> int:
         inst = install_powder(spec, rundir, runner, cluster.hosts, log=log, tarball=tarball)
         results["P3"] = {"model_id": inst.table.model_id,
                          "placement_sizes": sorted({len(e.placement) for e in inst.table.slots})}
-        cluster.api("/pd/api/v1/schedulers/balance-region-scheduler", method="DELETE")
+        if "balance-region-scheduler" in cluster.api("/pd/api/v1/schedulers"):   # removal persists across restarts
+            cluster.api("/pd/api/v1/schedulers/balance-region-scheduler", method="DELETE")
         rec = IP.apply(plan, spec, api, tid, first_user, timeout_s=1200, log=log)
         check("P3 plan re-applied in Powder mode", True, f"{rec['placed_s']:.0f}s")
         save()

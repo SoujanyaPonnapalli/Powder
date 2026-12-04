@@ -375,7 +375,12 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
     try:
         log("  preparing table")
         prep = prepare_table(ctx)
+        if cfg.disable_schedulers:
+            active = ctx.pdctl("scheduler show", check=False).stdout
         for name in cfg.disable_schedulers:
+            if name not in active:          # PD persists removals: a retry on the same deployment finds it gone
+                log(f"  PD scheduler {name} already absent")
+                continue
             ctx.pdctl(f"scheduler remove {name}")
             removed.append(name)
             log(f"  PD scheduler {name} removed for the run")
