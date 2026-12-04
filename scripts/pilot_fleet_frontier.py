@@ -71,6 +71,7 @@ from powder.faults.composed_availability import CandidateTimeline  # noqa: E402
 from powder.faults.gurobi_ilp import TransitionProblem, solve_transition_gurobi, solve_unique_cost_gurobi  # noqa: E402
 from powder.faults.convert import scenario_network_config  # noqa: E402
 from powder.faults.ilp import solve_catalogue_placement  # noqa: E402
+from powder.faults.joint_mc import joint_availability  # noqa: E402
 from powder.faults.mc_scoring import node_config_batch_sampler  # noqa: E402
 from powder.faults.prices import traffic_pricer  # noqa: E402
 from powder.faults.transition_costs import edge_average_per_gb, replication_per_hour  # noqa: E402
@@ -860,6 +861,12 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 vmemo[dep] = compose_validated(user, gv)
             else:
                 vmemo[dep] = user
+            if a.joint_runs:   # final estimator: every RSM on shared fault timelines, gates past their lease
+                gates = [(g["name"], g["threshold_s"], g["placement"]) for g in r.get("gates", ())]
+                j = joint_availability(r["placements"], gates, by_id, protocol, strategy, horizon_s, network,
+                                       runs=a.joint_runs, threads=a.mc_threads)
+                j.pop("per_user_joint_availability")
+                vmemo[dep] = {**vmemo[dep], "joint": j}
         return vmemo[dep]
 
     if a.validate_baselines and vruns:
@@ -1220,6 +1227,9 @@ def main() -> int:
                          "max(20k, 100k / sqrt(scale)))")
     ap.add_argument("--private-exact", action="store_true",
                     help="shared exact cache saves compute only; a placement counts as scored once this run asks")
+    ap.add_argument("--joint-runs", type=int, default=0,
+                    help="also re-score each validated deployment with the joint estimator (all RSMs on shared fault "
+                         "timelines, gates past their lease; powder/faults/joint_mc.py): runs per deployment")
     ap.add_argument("--validate-variants", action="store_true",
                     help="also validate the pre-tie-break, pre-lattice and random-menu ILP deployments")
     a = ap.parse_args()

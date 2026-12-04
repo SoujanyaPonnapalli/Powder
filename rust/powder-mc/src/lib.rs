@@ -6,6 +6,7 @@
 //! is applied across independent jobs by the binary's worker pool.
 
 pub mod config;
+pub mod deployment;
 pub mod job;
 pub mod monte_carlo;
 pub mod pool;
