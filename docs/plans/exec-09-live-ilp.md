@@ -59,7 +59,7 @@ placement) fix and retry that run once within the cap.
 ## 5. Checklist
 
 - [ ] fleet solve
-- [ ] local placement check
+- [x] local placement check: 8/8 on 2026-12-04 (outputs/tidb/local-placement-20261204T085745Z), after two fixes it found: region-only partition location labels (stock zone drift) and the majority rule against the rule count (Powder stalled growing RF 3 to 5)
 - [ ] specs + dry-run cost
 - [ ] launch both runs
 - [ ] runs finished, torn down, verified
