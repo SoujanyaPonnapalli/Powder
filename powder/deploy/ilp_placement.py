@@ -31,6 +31,10 @@ from .topology import LOCATION_LABELS
 
 FORMAT = "powder-partition-placement/1"
 GROUP = "powder-partitions"
+# Region only: with region/zone/host labels, stock PD's better-location check moved planned replicas between zones
+# within 3 minutes of the pins being dropped (local_placement_check P1), so a baseline drifted from its placement.
+# Repairs still spread replicas over regions; Powder mode disables that check and keeps its majority rule.
+PARTITION_LOCATION_LABELS = ["region"]
 SPLIT_AFTER_S = 120.0
 
 
@@ -101,7 +105,7 @@ def partition_rules(plan: PlacementPlan, table_id: int, *, pinned: bool) -> dict
             constraints.append({"key": "host", "op": "in", "values": sorted(part.slots)})
         rules.append({"group_id": GROUP, "id": f"partition-{part.index}", "index": 0, "start_key": lo.hex(),
                       "end_key": hi.hex(), "role": "voter", "count": part.rf,
-                      "location_labels": LOCATION_LABELS + ["machine_class"], "isolation_level": "",
+                      "location_labels": PARTITION_LOCATION_LABELS, "isolation_level": "",
                       "label_constraints": constraints})
     return {"group_id": GROUP, "group_index": 20, "group_override": True, "rules": rules}
 
