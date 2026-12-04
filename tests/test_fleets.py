@@ -59,6 +59,18 @@ def test_knapsack_fleets_respect_budget_size_and_spread():
     assert not F.fleets_for_budget(feats, u, 1.0, num_rsms=50, capacity=5)   # too small for 30 machines
 
 
+def test_single_fleet_is_one_budget_fleet_at_the_rf5_size():
+    feats = synthetic()
+    u = np.array([f.lam_t + f.lam_p for f in feats])
+    many = F.fleets_for_budget(feats, u, 30.0, num_rsms=50, capacity=5, sizes=3, repeats=2)
+    one = F.fleets_for_budget(feats, u, 30.0, num_rsms=50, capacity=5, single=True)
+    assert len(one) == 1
+    sizes = [len(f) for f in many]
+    assert min(sizes) <= len(one[0]) <= max(sizes)
+    price = {f.machine_id: f.price for f in feats}
+    assert 0.9 * 30.0 - 1e-6 <= sum(price[m] for m in one[0]) <= 30.0 + 1e-6
+
+
 def test_pack_pass_keeps_slots_and_placement_rules():
     feats = synthetic()
     by = {f.machine_id: f for f in feats}
@@ -177,3 +189,23 @@ def test_improve_many_matches_improve_and_prefetches_each_step():
     got = F.improve_many([(p, fleet) for p in pls], score, prefetch=lambda s: batches.append(len(s)))
     assert got == [F.improve(p, fleet, score) for p in pls]
     assert 1 <= len(batches) <= 2 and batches[0] > len(pls)
+
+
+def test_gurobi_knapsack_matches_highs():
+    pytest.importorskip("gurobipy")
+    feats = synthetic()
+    u = np.array([f.lam_t + f.lam_p for f in feats])
+    price = {f.machine_id: f.price for f in feats}
+    for kw in ({"objective": "min_count"}, {"objective": "max_count"}, {"k": 40}):
+        h = F._knapsack(feats, u, 30.0, alpha=0.9, min_k=30, solver="highs", **kw)
+        g = F._knapsack(feats, u, 30.0, alpha=0.9, min_k=30, solver="gurobi", **kw)
+        assert (h is None) == (g is None)
+        if "k" in kw:
+            uh = sum(u[i] for i, f in enumerate(feats) if f.machine_id in h)
+            ug = sum(u[i] for i, f in enumerate(feats) if f.machine_id in g)
+            assert len(g) == 40 and ug <= uh * (1 + 1e-3)
+        else:
+            assert len(h) == len(g)
+        assert 27.0 - 1e-6 <= sum(price[m] for m in g) <= 30.0 + 1e-6
+    fl = F.fleets_for_budget(feats, u, 30.0, num_rsms=50, capacity=5, sizes=3, repeats=2, solver="gurobi")
+    assert fl and all(27.0 - 1e-6 <= sum(price[m] for m in f) <= 30.0 + 1e-6 for f in fl)

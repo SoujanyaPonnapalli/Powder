@@ -1,0 +1,6 @@
+4 jobs, 1 at a time, 32 threads each -> /home/ubuntu/powder-repo/outputs/ilp-ablation-cold
+02:02:52 FULL       s0 x1 rho0: rc 0, 279s wall, 4538 CPU-s
+02:08:30 FULL       s0 x1 rho1: rc 0, 338s wall, 6151 CPU-s
+02:16:03 SIMPLE-TU  s0 x1 rho0: rc 0, 452s wall, 12878 CPU-s
+02:24:26 SIMPLE-TU  s0 x1 rho1: rc 0, 504s wall, 14459 CPU-s
+done: 4 run, 0 failed

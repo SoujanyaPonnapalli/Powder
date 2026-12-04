@@ -1,0 +1,8 @@
+6 jobs, 4 at a time, 8 threads each -> /home/ubuntu/powder-repo/outputs/ilp-ablation
+03:16:27 G500K              s1 x1 rho0: rc 0, 8677s wall, 68413 CPU-s
+03:16:41 G500K              s0 x1 rho0: rc 0, 8691s wall, 68513 CPU-s
+03:35:57 G500K              s0 x1 rho1: rc 0, 9847s wall, 77774 CPU-s
+03:36:17 G500K              s1 x1 rho1: rc 0, 9867s wall, 77817 CPU-s
+04:10:06 G500K              s2 x1 rho0: rc 0, 3218s wall, 24944 CPU-s
+04:21:07 G500K              s2 x1 rho1: rc 0, 3866s wall, 30172 CPU-s
+done: 6 run, 0 failed
