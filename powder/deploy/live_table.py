@@ -84,7 +84,8 @@ def cluster_inputs(spec: ClusterSpec, stores_doc: dict) -> ClusterInputs:
     cat, sha = load_catalogue(spec.catalogue)
     if sha != spec.catalogue_sha256:
         raise LiveTableError("the catalogue file changed since the spec was parsed")
-    rates = machine_rates(cat, set(machines.values()), scenario=spec.scenario, price=spec.catalogue_price)
+    rates = machine_rates(cat, set(machines.values()), scenario=spec.scenario, price=spec.catalogue_price,
+                          rate_scale=spec.fault_rate_scale)
     parsed = parse_stores(stores_doc)
     sigs = {sid: StoreSignature(parsed[sid].machine_class, parsed[sid].region, parsed[sid].zone, parsed[sid].host)
             for sid in machines}

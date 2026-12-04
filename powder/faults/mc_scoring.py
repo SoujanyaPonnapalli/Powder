@@ -139,8 +139,10 @@ def certify_availability(sample_batch: Callable[[int, int], BatchSummary], confi
 
 
 def catalogue_batch_sampler(lib, cat: dict, machine_ids: Sequence[str], scenario_id: str,
-                            price: str, protocol, strategy, *, include_region_outages: bool):
-    """Bind catalogue hazard curves to one fixed-horizon Rust MC RSM job."""
+                            price: str, protocol, strategy, *, include_region_outages: bool,
+                            rate_scale: float = 1.0):
+    """Bind catalogue hazard curves to one fixed-horizon Rust MC RSM job (machine hazards and planned downtime
+    x ``rate_scale``; region/AZ outages unscaled)."""
     from powder.mc_backend import run_monte_carlo
     from powder.simulation import ClusterState, NetworkState, NodeState
 
@@ -148,7 +150,8 @@ def catalogue_batch_sampler(lib, cat: dict, machine_ids: Sequence[str], scenario
     from .convert import planned_as_cause, scenario_network_config
 
     scenario = lib.get(scenario_id, "scenario")
-    planned = planned_as_cause(lib, scenario, scenario.get("level", "central"))
+    from .emulation import scaled_machine, scaled_planned_causes
+    planned = scaled_planned_causes(planned_as_cause(lib, scenario, scenario.get("level", "central")), rate_scale)
     by_id = {m["id"]: m for m in cat["machines"]}
     nodes = {}
     for i, mid in enumerate(machine_ids):
@@ -156,7 +159,7 @@ def catalogue_batch_sampler(lib, cat: dict, machine_ids: Sequence[str], scenario
         cost = C.machine_price(m, price)
         if cost is None:
             raise ValueError(f"no {price} price for {mid}")
-        cfg = C.node_config(m, horizon_h=cat["horizon_h"], planned=planned,
+        cfg = C.node_config(scaled_machine(m, rate_scale), horizon_h=cat["horizon_h"], planned=planned,
                             system=scenario.get("system"), time_varying=True,
                             cost_per_hour=cost)
         nodes[f"n{i}"] = NodeState(node_id=f"n{i}", config=cfg)

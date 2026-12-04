@@ -39,8 +39,9 @@ def export(candidates_doc: dict, mapping: dict, stores_doc: dict, model_id: str)
 
 
 def machine_rates(catalogue: dict, machine_ids, *, scenario: str = DEFAULT_SCENARIO, horizon_h: float = 24.0,
-                  failure_timeout_s: float = 600.0, price: str = "rho1"):
-    """``{machine ID: (ExtractedRates, $/h)}`` from the catalogue under ``scenario``'s planned downtime."""
+                  failure_timeout_s: float = 600.0, price: str = "rho1", rate_scale: float = 1.0):
+    """``{machine ID: (ExtractedRates, $/h)}`` from the catalogue under ``scenario``'s planned downtime; ``rate_scale``
+    multiplies every machine hazard and the planned-downtime rate (the run's fault-rate scale)."""
     from powder.faults import FaultLibrary
     from powder.faults import catalogue as C
     from powder.faults.convert import planned_as_cause
@@ -49,7 +50,8 @@ def machine_rates(catalogue: dict, machine_ids, *, scenario: str = DEFAULT_SCENA
 
     lib = FaultLibrary.load()
     sc = lib.get(scenario, "scenario")
-    planned = planned_as_cause(lib, sc, sc.get("level", "central"))
+    from powder.faults.emulation import scaled_machine, scaled_planned_causes
+    planned = scaled_planned_causes(planned_as_cause(lib, sc, sc.get("level", "central")), rate_scale)
     strategy = NodeReplacementStrategy(failure_timeout=failure_timeout_s)
     by_id = {m["id"]: m for m in catalogue["machines"]}
     out = {}
@@ -57,7 +59,8 @@ def machine_rates(catalogue: dict, machine_ids, *, scenario: str = DEFAULT_SCENA
         if mid not in by_id:
             raise OracleError(f"machine {mid} is not in the catalogue")
         cost = C.machine_price(by_id[mid], price) or 0.0
-        cfg = C.node_config(by_id[mid], horizon_h=horizon_h, planned=planned, system=sc.get("system"),
+        cfg = C.node_config(scaled_machine(by_id[mid], rate_scale), horizon_h=horizon_h, planned=planned,
+                            system=sc.get("system"),
                             cost_per_hour=cost)
         out[mid] = (extract_rates(cfg, strategy), cost)
     return out

@@ -38,6 +38,8 @@ def catalogue_certifier(spec: ClusterSpec, *, target_nines: float = 5.0, protoco
     from powder.faults.mc_scoring import MCScoringConfig, catalogue_batch_sampler
     from powder.simulation import NodeReplacementStrategy
 
+    if spec.fault_scale_outages:
+        raise ValueError("the verification MC scales machine faults only; fault_scale_outages is not supported")
     lib = FaultLibrary.load()
     cat, _ = load_catalogue(spec.catalogue)
     protocol = protocol or measured_raft_protocol()
@@ -45,7 +47,7 @@ def catalogue_certifier(spec: ClusterSpec, *, target_nines: float = 5.0, protoco
 
     def sampler_for(placement):
         return catalogue_batch_sampler(lib, cat, placement, spec.scenario, spec.catalogue_price, protocol, strategy,
-                                       include_region_outages=True)
+                                       include_region_outages=True, rate_scale=spec.fault_rate_scale)
     return Certifier(sampler_for, MCScoringConfig(target_nines=target_nines))
 
 

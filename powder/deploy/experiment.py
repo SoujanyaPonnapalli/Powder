@@ -332,7 +332,7 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
     if cfg.injector == "emulator":
         from . import fault_injection as FI
         try:   # before anything runs: a spec the emulator cannot serve fails fast
-            emulated = FI.spec_schedules(spec, cfg.workload.duration_s, rate_scale=cfg.fault_rate_scale)
+            emulated = FI.spec_schedules(spec, cfg.workload.duration_s)
         except ValueError as e:
             raise ExperimentError(f"failure emulator: {e}") from e
     elif cfg.injector != "none":
@@ -355,7 +355,7 @@ def run_experiment(spec: ClusterSpec, cfg: ExperimentConfig, rundir: RunDir, run
         FI.write_schedules(exp / "faults" / "schedules", emulated)
         fsum = FI.summary(emulated)
         log(f"  failure emulator: {fsum['actions']} action(s) on {fsum['nodes']} node(s), rate scale "
-            f"{cfg.fault_rate_scale:g}; permanent failures: {', '.join(fsum['failed']) or 'none'}")
+            f"{spec.fault_rate_scale:g}; permanent failures: {', '.join(fsum['failed']) or 'none'}")
     prev = apply_pd_runtime_config(ctx)
     snap_started = False
     start_at = None

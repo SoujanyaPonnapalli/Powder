@@ -171,13 +171,20 @@ def test_experiment_errors_are_collected():
         assert needle in m
 
 
-def test_experiment_emulator_injector_and_rate_scale():
-    c = S.parse_experiment({"injector": "emulator", "fault_rate_scale": 100})
-    assert c.injector == "emulator" and c.fault_rate_scale == 100.0
-    assert S.parse_experiment({}).fault_rate_scale == 1.0
-    for bad in ({"injector": "trace:out/trace.jsonl"}, {"fault_rate_scale": 0}, {"fault_rate_scale": True}):
+def test_experiment_emulator_injector_and_spec_rate_scale():
+    assert S.parse_experiment({"injector": "emulator"}).injector == "emulator"
+    for bad in ({"injector": "trace:out/trace.jsonl"}, {"fault_rate_scale": 60}):   # the scale lives in the spec
         with pytest.raises(S.SpecError):
             S.parse_experiment(bad)
+    from tests.test_deploy_catalogue_spec import doc
+    d = doc()
+    base = S.parse_spec(d)
+    assert base.fault_rate_scale == 1.0 and not base.fault_scale_outages
+    scaled = S.parse_spec(dict(d, fault_rate_scale=60))
+    assert scaled.fault_rate_scale == 60.0 and scaled.spec_hash() != base.spec_hash()
+    for bad in ({"fault_rate_scale": 0}, {"fault_rate_scale": True}, {"fault_scale_outages": "yes"}):
+        with pytest.raises(S.SpecError):
+            S.parse_spec(dict(d, **bad))
 
 
 def test_warns_when_only_pd_down_time_is_tuned():
