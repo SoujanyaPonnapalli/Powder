@@ -16,13 +16,16 @@ first five minutes after the permanent failure (the checks are about the emulato
 
 Checks: schedules reproduce byte for byte from their headers; every action applied on time; PD sees each stopped
 store leave Up and each restarted store return; the failed store stays down with its data gone and PD moves all its
-Regions elsewhere; restore brings every other store back; isolation makes PD lose a store and unisolate returns it.
+Regions elsewhere; restore brings every other store back; isolation makes PD lose a store and unisolate returns it;
+RSM availability computed from the TiKV logs and the fault log (powder.deploy.log_availability) agrees with
+per-partition probes (one write per partition per second, 5 s timeout).
 Results: outputs/tidb/local-faults-<stamp>/summary.json.
 """
 
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import shutil
@@ -44,6 +47,8 @@ from powder.deploy import fault_injection as FI  # noqa: E402
 from powder.deploy import spec as S  # noqa: E402
 from powder.deploy.placement import MAX_SYSTEM_ID_SQL, placement_problems, rule_bundles, user_range  # noqa: E402
 from powder.deploy.remote import Result  # noqa: E402
+from powder.deploy import log_availability as LA  # noqa: E402
+from powder.deploy.regionmap import RegionMapSeries  # noqa: E402
 from powder.faults import FaultLibrary, emulation  # noqa: E402
 
 SCENARIO = "scenario/canonical-central-az-aware@v3"
@@ -123,6 +128,25 @@ def choose_seed(horizon: float, scale: float, lib, cat) -> tuple[int, dict]:
     raise RuntimeError(f"no seed in 1..{SEED_SEARCH} gives an acceptable schedule at rate scale {scale}")
 
 
+def compare_with_probes(la: dict, records, t0: float, t1: float, slack_s: float = 3.0, timeout_s: float = 5.0,
+                        min_outage_s: float = 5.0) -> dict:
+    """A probe scheduled at s fails when its partition is unavailable somewhere in [s, s + timeout]; allow ``slack_s``
+    for TiDB's own backoff and clock skew. Precision: failed ticks near a log interval; recall: log intervals of at
+    least ``min_outage_s`` with a failed tick inside."""
+    failed = [(t, b) for t, b, ok in records if not ok and t0 <= t <= t1 - timeout_s]
+    iv = {int(b): p["intervals"] for b, p in (la["partitions"] or {}).items()}
+    explained = sum(1 for t, b in failed if any(s - slack_s <= t + timeout_s and t <= e + slack_s
+                                                for s, e, _ in iv.get(b, [])))
+    outages = [(b, s, e) for b, lst in iv.items() for s, e, _ in lst if e - s >= min_outage_s]
+    seen = sum(1 for b, s, e in outages if any(bb == b and s - timeout_s <= t <= e for t, bb in failed))
+    return {"failed_ticks": len(failed), "failed_ticks_explained": explained, "outages": len(outages),
+            "outages_seen": seen, "precision": explained / len(failed) if failed else 1.0,
+            "recall": seen / len(outages) if outages else 1.0,
+            "probe_failed_s_by_bucket": dict(sorted(collections.Counter(b for _, b in failed).items())),
+            "log_unavailable_s_by_bucket": {b: round(p["unavailable_s"], 1)
+                                            for b, p in (la["partitions"] or {}).items()}}
+
+
 class LocalFaultRunner:
     """Interprets ``ctl <node> <action>`` against the local cluster's processes."""
 
@@ -162,11 +186,15 @@ class StoreWatcher(threading.Thread):
 
     def __init__(self, cluster: Cluster):
         super().__init__(daemon=True)
-        self.cluster, self.stop_ev, self.samples = cluster, threading.Event(), []
+        self.cluster, self.stop_ev, self.samples, self.maps = cluster, threading.Event(), [], []
+        self._last_map = 0.0
 
     def run(self):
         while not self.stop_ev.is_set():
             try:
+                if time.time() - self._last_map >= 10:          # Region map, as the experiment snapshotter does
+                    self._last_map = time.time()
+                    self.maps.append(self.cluster.region_map())
                 stores = self.cluster.api("/pd/api/v1/stores", timeout=5)["stores"]
                 now = time.time()
                 for s in stores:
@@ -181,21 +209,54 @@ class StoreWatcher(threading.Thread):
         return [st for t, h, st, _ in self.samples if h == host and t0 <= t <= t1]
 
 
-class Prober(threading.Thread):
-    def __init__(self):
-        super().__init__(daemon=True)
-        self.stop_ev, self.ok, self.fail = threading.Event(), 0, 0
+class Prober:
+    """Every second, one write per key partition (the row in the middle of each of ``buckets`` equal slices of the
+    table), 5 s client timeout, never retried: (scheduled ts, bucket, ok)."""
 
-    def run(self):
-        i = 0
+    def __init__(self, keys: int = 40000, buckets: int = 24, timeout_s: int = 5):
+        self.keys, self.buckets, self.timeout_s = keys, buckets, timeout_s
+        self.stop_ev, self.records, self.lock = threading.Event(), [], threading.Lock()
+        self.threads = [threading.Thread(target=self._loop, args=(b,), daemon=True) for b in range(buckets)]
+
+    @property
+    def ok(self):
+        return sum(r[2] for r in self.records)
+
+    @property
+    def fail(self):
+        return sum(not r[2] for r in self.records)
+
+    def start(self):
+        for t in self.threads:
+            t.start()
+
+    def _connect(self):
+        import pymysql
+        return pymysql.connect(host="127.0.0.1", port=4000, user="root", autocommit=True, connect_timeout=self.timeout_s,
+                               read_timeout=self.timeout_s, write_timeout=self.timeout_s)
+
+    def _loop(self, b: int):
+        row = int((b + 0.5) * self.keys / self.buckets)
+        conn, nxt = None, float(int(time.time()) + 1)
         while not self.stop_ev.is_set():
+            self.stop_ev.wait(max(0.0, nxt - time.time()))
+            sched, nxt = nxt, nxt + 1
+            ok = False
             try:
-                sql([f"REPLACE INTO powder.t VALUES ({i % 40000}, 'p')"])
-                self.ok += 1
+                conn = conn or self._connect()
+                with conn.cursor() as cur:
+                    cur.execute(f"REPLACE INTO powder.t VALUES ({row}, 'p')")
+                ok = time.time() - sched <= self.timeout_s
             except Exception:  # noqa: BLE001
-                self.fail += 1
-            i += 7919
-            self.stop_ev.wait(1)
+                try:
+                    conn and conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                conn = None
+            with self.lock:
+                self.records.append((sched, b, ok))
+            if time.time() > nxt:                      # a slow probe: skip the ticks it covered
+                nxt = float(int(time.time()) + 1)
 
 
 def main() -> int:
@@ -277,6 +338,8 @@ def main() -> int:
         wait(placed, "system-data placement", 900, 15)
         cluster.api("/pd/api/v1/config/placement-rule", rule_bundles(first_user, 3, LABELS, data_isolation="region"))
         results["regions"] = len(cluster.region_map().regions)
+        tid = int(sql(["SELECT TIDB_TABLE_ID FROM information_schema.tables WHERE TABLE_SCHEMA='powder' AND "
+                       "TABLE_NAME='t'"], fetch=True)[0][0])
         save()
 
         # ---- F2: run the schedules
@@ -368,6 +431,24 @@ def main() -> int:
               f"lost after {t1 - t0:.0f}s")
         results["probe"] = {"ok": prober.ok, "fail": prober.fail}
         log(f"  SQL probe: {prober.ok} ok, {prober.fail} failed")
+
+        # ---- F6: availability from the logs vs the probes
+        t_end = time.time() - 6                         # the last probes' outcomes are known
+        applied_all = applied + [{"node": victim, "label": "emulator:isolate", "t_applied": t0},
+                                 {"node": victim, "label": "emulator:unisolate", "t_applied": t1}]
+        logs = {n.name: LA.parse_tikv_log(LA.read_lines([cluster.work / n.name / "tikv.log"])) for n in cluster.tikv}
+        la = LA.compute(LA.Inputs(logs, applied_all, RegionMapSeries(watcher.maps), (t_start, t_end), tid,
+                                  prober.keys, prober.buckets))
+        (out / "log_availability.json").write_text(json.dumps(la, indent=1) + "\n")
+        (out / "probes.jsonl").write_text(FI.dump_jsonl({"ts": t, "bucket": b, "ok": ok}
+                                                        for t, b, ok in prober.records))
+        cmp = compare_with_probes(la, prober.records, t_start, t_end)
+        results["log_vs_probe"] = cmp
+        log(f"  log availability: {la['overall']}")
+        check("F6 failed probes fall inside log-derived unavailability", cmp["precision"] >= 0.9,
+              f"{cmp['failed_ticks_explained']}/{cmp['failed_ticks']} failed probe ticks explained")
+        check("F6 log-derived outages of >= 5 s are seen by the probes", cmp["recall"] >= 0.9,
+              f"{cmp['outages_seen']}/{cmp['outages']} outages")
     finally:
         watcher.stop_ev.set()
         prober.stop_ev.set()

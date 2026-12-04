@@ -158,11 +158,21 @@ def summarize_experiment(exp: Path, cfg: ExperimentConfig, table_id: int, replic
     if log.unparsed:
         errors.append(f"{len(log.unparsed)} PD log lines looked like lifecycle events but did not parse")
 
+    logav = None
+    try:   # RSM availability from TiKV logs + the fault log (docs/plans/log-availability.md)
+        from .log_availability import from_experiment
+        logav = from_experiment(exp, series, window, table_id, cfg.workload.keys, cfg.workload.regions_target)
+        if logav is None:
+            errors.append("no TiKV logs collected: no log-based availability")
+    except (OSError, ValueError, KeyError) as e:
+        errors.append(f"log availability: {e}")
+
     summary = {
         "experiment": cfg.to_dict(),
         "window": {"start": t0, "end": t1, "seconds": t1 - t0},
         "workload": wl.result() if workload_files else None,
         "probe": pr.result() if probe_files else None,
+        "log_availability": logav,
         "repartition": rep,
         "pd_log": {"lines": log.lines, "duplicates_removed": log.duplicates, "unparsed": len(log.unparsed),
                    "operators": len(log.operators), "leader_changes": len(log.leader_changes)},
