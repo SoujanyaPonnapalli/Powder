@@ -448,7 +448,7 @@ def _election_no_prevote(d: dict, path: str) -> None:
 
     lo = [v["nines_ci95"][0] for v in head]
     hi = [math.nan if v["nines_ci95"][1] is None else v["nines_ci95"][1] for v in head]
-    ax.fill_between(T, lo, hi, color=BLUE, alpha=0.25, linewidth=0, label="95% CI (Monte Carlo)")
+    ax.fill_between(T, lo, hi, color=BLUE, alpha=0.25, linewidth=0)
     ax.plot(T, [v["nines"] for v in head], color=BLUE, marker="o", markersize=6, markeredgecolor="white",
             markeredgewidth=1.2, linewidth=1.8, label="Availability")
     best = max(range(len(T)), key=lambda i: head[i]["nines"])
@@ -489,7 +489,6 @@ def _election_no_prevote(d: dict, path: str) -> None:
         ax.text(10, 0.97, " TiKV default: 10 s", transform=ax.get_xaxis_transform(), fontsize=7, color=INK2, va="top")
     ax.set_ylabel("Availability (nines)")
     ax.margins(y=0.15)
-    ax.legend(fontsize=7, loc="lower right", frameon=False)
     ax.set_title("Raft election timeout without pre-vote: 1x faults, loaded hosts,\n"
                  f"{cut['duration_s']:g} s leader interruption once per day "
                  f"({dep['num_rsms']} RSMs, {d['runs']:,} runs/placement)", fontsize=9, loc="left", color=INK)
@@ -511,8 +510,8 @@ def _election_no_prevote(d: dict, path: str) -> None:
              f"Shaded: timeouts up to the longest heartbeat gap in the loaded run ({gap_s * 1e3:.1f} ms), where ordinary "
              "network silences alone trigger elections.\n"
              f"Red dashed: longest heartbeat gap recorded in any run ({stall_s:.3f} s, the 24 h run's Virginia-to-Ohio "
-             "disruption).\nThe interval covers Monte Carlo error only "
-             "(at most +/-0.04 nines), not uncertainty in the measured event rates or the chosen interruption.",
+             "disruption).\nThe 95% Monte Carlo interval is narrower than the line: it covers MC error only "
+             "(at most +/-0.04 nines),\nnot uncertainty in the measured event rates or the chosen interruption.",
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
 
