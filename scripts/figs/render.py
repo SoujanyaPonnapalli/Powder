@@ -462,16 +462,20 @@ def _election_no_prevote(d: dict, path: str) -> None:
     ax2.axhline(required, color=INK2, linestyle="--", linewidth=1.0,
                 label=f"Required: leader actually failed ({required:.3f}/day, MC)")
 
-    vote_s = d["vote_round_s"]
+    # Shade timeouts no longer than the longest heartbeat gap seen under load (outside the chosen interruption):
+    # a timeout there is not disruption-free, because ordinary network silences alone can trigger elections.
+    summary = json.loads((K.ROOT / "outputs/pingpair" / gaps["source_run"] / "analysis/summary.json").read_text())
+    gap_s = max(h["streams"]["tcp_in_gap"]["max_ms"] for h in summary["hosts"].values()) / 1e3
     for a in (ax, ax2):
-        if T[0] < vote_s:
-            a.axvspan(T[0] / 1.1, min(vote_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
+        if T[0] < gap_s:
+            a.axvspan(T[0] / 1.1, min(gap_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
         if T[0] <= 10 <= T[-1]:
             a.axvline(10, color=INK2, linestyle=":", linewidth=0.8)
         a.set_xscale("log")
         a.tick_params(axis="x", which="minor", bottom=False)
-    if T[0] < vote_s:
-        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.97, f"Timeout <=\n2RTT ({vote_s * 1e3:.0f} ms)",
+    if T[0] < gap_s:
+        ax.text(math.sqrt(T[0] / 1.1 * min(gap_s, T[-1])), 0.97,
+                f"Timeout <=\nlongest loaded\nheartbeat gap\n({gap_s * 1e3:.0f} ms)",
                 transform=ax.get_xaxis_transform(),
                 ha="center", va="top", fontsize=7, color=INK2)
     if T[0] <= 10 <= T[-1]:
@@ -496,7 +500,9 @@ def _election_no_prevote(d: dict, path: str) -> None:
              f"Silences from a 1 h loaded Virginia-Ohio run: {st['rate_per_host_day']:,.0f} host stalls/day "
              f"(<= {st['max_s'] * 1e3:.0f} ms), {ls['rate_per_link_day']:,.0f} link silences/day "
              f"(<= {ls['max_s'] * 1e3:.0f} ms).\nThe 1.5 s interruption is chosen, not measured. "
-             "Election durations: measured at T = 1 s, scaled to T.\nThe interval covers Monte Carlo error only "
+             "Election durations: measured at T = 1 s, scaled to T.\n"
+             f"Shaded: timeouts up to the longest heartbeat gap in the loaded run ({gap_s * 1e3:.1f} ms), where ordinary "
+             "network silences alone trigger elections.\nThe interval covers Monte Carlo error only "
              "(at most +/-0.04 nines), not uncertainty in the measured event rates or the chosen interruption.",
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
