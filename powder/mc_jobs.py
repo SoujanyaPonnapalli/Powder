@@ -224,6 +224,8 @@ def protocol_spec(protocol: Protocol, rsm_size: int | None = None) -> dict[str, 
             "commit_rate": protocol.commit_rate,
             "snapshot_interval": protocol.snapshot_interval,
             "log_retention_ops": protocol.log_retention_ops,
+            # Only emitted when off, so pre-vote jobs (and their caches) are unchanged.
+            **({} if protocol.pre_vote else {"pre_vote": False, "election_timeout_s": protocol.election_timeout_s}),
         }
     if isinstance(protocol, LeaderlessProtocol):
         return {

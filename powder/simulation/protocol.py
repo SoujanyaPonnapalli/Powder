@@ -15,6 +15,8 @@ and how nodes sync when they fall behind.
 
 from __future__ import annotations
 
+import math
+
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
@@ -422,9 +424,17 @@ class RaftLikeProtocol(Protocol):
     a leader fails. If no eligible node exists when the election completes,
     another election attempt is scheduled.
 
+    Without pre-vote (``pre_vote=False``, Rust engine only), a member that a network
+    outage cuts off while still running keeps raising its term; when the outage ends
+    the leader steps down and an election runs, if the outage lasted at least the
+    member's randomized timeout (``election_timeout_s`` * (1 + U(0, 1)); a cut-off
+    leader adds one more ``election_timeout_s`` for check-quorum).
+
     Attributes:
         election_time_dist: Distribution for leader election duration, or an
             ``ElectionTimesByRSMSize`` selecting one by the RSM's size.
+        pre_vote: Whether pre-vote is on (the default, and TiKV's default).
+        election_timeout_s: Base election timeout T; required when ``pre_vote`` is False.
     """
 
     def __init__(
@@ -433,6 +443,9 @@ class RaftLikeProtocol(Protocol):
         commit_rate: float = 1.0,
         snapshot_interval: float = 0.0,
         log_retention_ops: float = 0.0,
+        *,
+        pre_vote: bool = True,
+        election_timeout_s: float | None = None,
     ) -> None:
         """Initialize the Raft-like protocol.
 
@@ -445,7 +458,12 @@ class RaftLikeProtocol(Protocol):
             log_retention_ops: Number of committed-data units of log retained.
                 0 means infinite retention.
         """
+        if pre_vote != (election_timeout_s is None) or (
+                election_timeout_s is not None and not (math.isfinite(election_timeout_s) and election_timeout_s > 0)):
+            raise ValueError("election_timeout_s (finite, > 0) is required exactly when pre_vote is False")
         self.election_time_dist = election_time_dist
+        self.pre_vote = pre_vote
+        self.election_timeout_s = election_timeout_s
         self._commit_rate = commit_rate
         self._snapshot_interval = snapshot_interval
         self._log_retention_ops = log_retention_ops
@@ -496,10 +514,12 @@ class RaftLikeProtocol(Protocol):
     @property
     def cache_tag(self) -> str:
         """Non-empty when the election law is not a single distribution, for result caches."""
-        dist = self.election_time_dist
+        dist, tag = self.election_time_dist, ""
         if isinstance(dist, ElectionTimesByRSMSize):
-            return "election-by-size-" + (dist.fingerprint[:16] or "unfingerprinted")
-        return ""
+            tag = "election-by-size-" + (dist.fingerprint[:16] or "unfingerprinted")
+        if not self.pre_vote:
+            tag += ("-" if tag else "") + f"no-prevote-T{self.election_timeout_s!r}"
+        return tag
 
     @staticmethod
     def _rsm_size(cluster: ClusterState) -> int:
@@ -538,6 +558,8 @@ class RaftLikeProtocol(Protocol):
         rng: np.random.Generator,
     ) -> list[Event]:
         """Pick an initial leader from available up-to-date nodes."""
+        if not self.pre_vote:
+            raise NotImplementedError("pre_vote=False (disruptive rejoin) is implemented only in the Rust engine")
         self._leader_id = self._pick_leader(cluster)
         return []
 

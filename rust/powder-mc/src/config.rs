@@ -379,6 +379,12 @@ pub enum ProtocolSpec {
         /// Committed units of log retained; 0 is infinite.
         #[serde(default)]
         log_retention_ops: f64,
+        /// `false` turns pre-vote off: reconnecting members can force an election.
+        #[serde(default = "default_true")]
+        pre_vote: bool,
+        /// Base election timeout (s); required when `pre_vote` is false.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        election_timeout_s: Option<f64>,
     },
 }
 
@@ -406,12 +412,25 @@ impl ProtocolSpec {
                 commit_rate,
                 snapshot_interval,
                 log_retention_ops,
-            } => Box::new(RaftLikeProtocol::with_params(
-                election_time_dist.build()?,
-                *commit_rate,
-                *snapshot_interval,
-                *log_retention_ops,
-            )),
+                pre_vote,
+                election_timeout_s,
+            } => {
+                let p = RaftLikeProtocol::with_params(
+                    election_time_dist.build()?,
+                    *commit_rate,
+                    *snapshot_interval,
+                    *log_retention_ops,
+                );
+                match (*pre_vote, *election_timeout_s) {
+                    (true, None) => Box::new(p),
+                    (false, Some(t)) if t.is_finite() && t > 0.0 => Box::new(p.without_pre_vote(t)),
+                    _ => {
+                        return Err(ConfigError(
+                            "raft: election_timeout_s (finite, > 0) is required exactly when pre_vote is false".into(),
+                        ))
+                    }
+                }
+            }
         })
     }
 }
@@ -1191,6 +1210,101 @@ mod tests {
             Some(7),
             true,
         )
+    }
+
+    fn epoch(sim: &crate::sim::simulator::Simulator) -> u64 {
+        sim.protocol.as_raft().unwrap().election_epoch()
+    }
+
+    fn follower_az_outage(protocol: serde_json::Value) -> crate::sim::simulator::Simulator {
+        use serde_json::json;
+        // b (us-east-1b) is cut off from t = 10 to t = 30; the leader a is not.
+        az_simulator_with_protocol(
+            json!({
+                "outage_dist": {"type": "constant", "value": 1e9},
+                "outage_duration_dist": {"type": "constant", "value": 20},
+                "azs": ["us-east-1b"],
+                "per_az": {"us-east-1b": {"outage_dist": {"type": "constant", "value": 10}}}
+            }),
+            protocol,
+        )
+    }
+
+    #[test]
+    fn with_pre_vote_a_reconnecting_follower_does_not_disrupt() {
+        use serde_json::json;
+        let mut sim = follower_az_outage(json!({
+            "type": "raft", "election_time_dist": {"type": "constant", "value": 2}
+        }));
+        sim.run_for(40.0);
+        assert_eq!(epoch(&sim), 0);
+        assert_eq!(sim.protocol.leader_id(), sim.cluster.sym_of("a"));
+    }
+
+    #[test]
+    fn without_pre_vote_a_follower_cut_off_past_its_timeout_forces_an_election_on_reconnect() {
+        use serde_json::json;
+        let mut sim = follower_az_outage(json!({
+            "type": "raft", "election_time_dist": {"type": "constant", "value": 2},
+            "pre_vote": false, "election_timeout_s": 1.0
+        }));
+        sim.run_for(29.9);
+        assert_eq!(epoch(&sim), 0);
+        assert!(sim.protocol.can_commit(&sim.cluster));
+        sim.run_for(0.2); // t = 30.1: outage over, leader deposed, election running
+        assert_eq!(epoch(&sim), 1);
+        assert!(!sim.protocol.can_commit(&sim.cluster));
+        sim.run_for(2.0); // t = 32.1: election done
+        assert!(sim.protocol.can_commit(&sim.cluster));
+        assert_eq!(sim.metrics.total_leader_elections, 1);
+    }
+
+    #[test]
+    fn without_pre_vote_an_outage_shorter_than_the_timeout_does_not_disrupt() {
+        use serde_json::json;
+        let mut sim = follower_az_outage(json!({
+            "type": "raft", "election_time_dist": {"type": "constant", "value": 2},
+            "pre_vote": false, "election_timeout_s": 25.0
+        }));
+        sim.run_for(40.0);
+        assert_eq!(epoch(&sim), 0);
+    }
+
+    #[test]
+    fn without_pre_vote_a_cut_off_leader_forces_a_second_election_on_reconnect() {
+        use serde_json::json;
+        let mut sim = az_simulator_with_protocol(
+            json!({
+                "outage_dist": {"type": "constant", "value": 1e9},
+                "outage_duration_dist": {"type": "constant", "value": 20},
+                "azs": ["us-east-1a"],
+                "per_az": {"us-east-1a": {"outage_dist": {"type": "constant", "value": 10}}}
+            }),
+            json!({
+                "type": "raft", "election_time_dist": {"type": "constant", "value": 2},
+                "pre_vote": false, "election_timeout_s": 1.0
+            }),
+        );
+        sim.run_for(13.0);
+        assert_eq!((epoch(&sim), sim.protocol.leader_id()), (1, sim.cluster.sym_of("b")));
+        sim.run_for(17.1); // t = 30.1: a reconnects with a higher term
+        assert_eq!(epoch(&sim), 2);
+        sim.run_for(2.0);
+        assert!(sim.protocol.can_commit(&sim.cluster));
+    }
+
+    #[test]
+    fn raft_pre_vote_off_needs_a_timeout_and_vice_versa() {
+        use serde_json::json;
+        for bad in [
+            json!({"type": "raft", "election_time_dist": {"type": "constant", "value": 2}, "pre_vote": false}),
+            json!({"type": "raft", "election_time_dist": {"type": "constant", "value": 2}, "election_timeout_s": 1.0}),
+            json!({"type": "raft", "election_time_dist": {"type": "constant", "value": 2}, "pre_vote": false,
+                   "election_timeout_s": 0.0}),
+        ] {
+            let spec: ProtocolSpec = serde_json::from_value(bad).unwrap();
+            assert!(spec.build().is_err());
+        }
     }
 
     #[test]

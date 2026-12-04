@@ -86,15 +86,18 @@ def scaled_election_law(T: float, n: int):
     return (x - two_rtt) * T + two_rtt, np.asarray(law.weights, dtype=float), two_rtt
 
 
-def scaled_protocol(T: float):
-    """Raft protocol whose per-RSM-size election law is the measured law scaled to timeout T."""
+def scaled_protocol(T: float, pre_vote: bool = True):
+    """Raft protocol whose per-RSM-size election law is the measured law scaled to timeout T.
+
+    ``pre_vote=False`` makes reconnecting members cut off for their timeout force an election (Rust MC)."""
     from powder.simulation import Constant, ElectionTimesByRSMSize, RaftLikeProtocol
     from powder.simulation.distributions import Mixture
     laws = {}
     for rf in TWO_RTT_S:
         values, weights, _ = scaled_election_law(T, rf)
         laws[rf] = Mixture(weights=list(weights), components=[Constant(float(v)) for v in values])
-    return RaftLikeProtocol(election_time_dist=ElectionTimesByRSMSize(laws, fingerprint=f"scaled-T{T!r}"))
+    return RaftLikeProtocol(election_time_dist=ElectionTimesByRSMSize(laws, fingerprint=f"scaled-T{T!r}"),
+                            **({} if pre_vote else {"pre_vote": False, "election_timeout_s": T}))
 
 
 def election_timing(model: str, T: float, n: int, vote_s: float = VOTE_S):
