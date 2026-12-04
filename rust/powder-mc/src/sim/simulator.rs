@@ -14,6 +14,10 @@
 // borrowing the buffer to iterate it would conflict.
 #![allow(clippy::needless_range_loop)]
 
+use std::collections::HashMap;
+
+use rand::SeedableRng;
+
 use super::cluster::{is_effectively_available, ClusterState};
 use super::distributions::{make_rng, Rng, Seconds};
 use super::events::{Event, EventMeta, EventQueue, EventType};
@@ -67,6 +71,62 @@ pub struct SimulationResult {
     pub event_log: Vec<Event>,
 }
 
+/// Shared fault streams, so RSMs simulated one at a time see the same faults.
+///
+/// A joint deployment run simulates each RSM separately, all on the same run
+/// seed.  A node listed in `node_keys` (one original machine) draws its
+/// transient-failure, recovery and data-loss clocks from the stream of its
+/// machine, and every region and AZ outage process draws from the stream of
+/// its domain.  Each stream is consumed in an order fixed by that machine's
+/// (or domain's) own history -- never by the rest of the cluster -- so two
+/// RSMs sharing a machine see identical fault times on it, and each RSM's
+/// marginal law is exactly the independent engine's.  Replacement nodes,
+/// syncs, elections and strategy delays stay on the RSM's own generator:
+/// a replacement is a fresh unit, not the same machine.
+#[derive(Debug, Clone, Default)]
+pub struct SharedStreams {
+    /// The run's seed; every stream is derived from it and its key.
+    pub run_seed: u64,
+    /// Node symbol -> machine stream key, for the template's nodes.
+    pub node_keys: Vec<Option<u64>>,
+    rngs: HashMap<u64, Rng>,
+}
+
+impl SharedStreams {
+    /// Streams for a template whose node `id` sits on machine `machines[id]`.
+    pub fn new(cluster: &ClusterState, machines: &HashMap<String, String>) -> Self {
+        let mut node_keys = vec![None; cluster.sym_count()];
+        for (node, machine) in machines {
+            let sym = cluster.intern(node) as usize;
+            if sym >= node_keys.len() {
+                node_keys.resize(sym + 1, None);
+            }
+            node_keys[sym] = Some(stream_key(&format!("machine:{machine}")));
+        }
+        SharedStreams {
+            run_seed: 0,
+            node_keys,
+            rngs: HashMap::new(),
+        }
+    }
+}
+
+/// 64-bit FNV-1a of a stream name.
+pub fn stream_key(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// SplitMix64 finalizer of a seed and a key: distinct (seed, key) pairs give
+/// unrelated generator seeds.
+pub fn mix_seed(seed: u64, key: u64) -> u64 {
+    let mut z = seed ^ key.rotate_left(32) ^ 0x9e37_79b9_7f4a_7c15;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// Discrete-event simulation engine for RSM clusters.
 pub struct Simulator {
     /// Cluster state, evolving over the run.
@@ -91,6 +151,8 @@ pub struct Simulator {
     /// failure or data-loss clocks of their own; see
     /// [`schedule`](super::schedule) for why that is the same process.
     pub forced: Option<ForcedSchedule>,
+    /// Shared fault streams for joint deployment runs; see [`SharedStreams`].
+    pub shared: Option<SharedStreams>,
 
     initialized: bool,
     /// Reused buffers, so a steady-state event costs no allocation.
@@ -131,6 +193,7 @@ impl Simulator {
             metrics: MetricsCollector::new(),
             event_log: Vec::new(),
             forced: None,
+            shared: None,
             initialized: false,
             scratch_sync: Vec::new(),
             scratch_resched: Vec::new(),
@@ -175,6 +238,9 @@ impl Simulator {
         self.strategy = strategy;
         self.protocol = protocol;
         self.rng = make_rng(seed);
+        if let Some(shared) = self.shared.as_mut() {
+            shared.rngs.clear();
+        }
         self.event_queue.clear();
         self.metrics.reset();
         self.event_log.clear();
@@ -275,8 +341,11 @@ impl Simulator {
             None => (true, true),
         };
 
+        let key = self.node_key(node_id);
         if native_failure {
-            let failure_time = config.failure_dist.sample_at(current_time, &mut self.rng);
+            let failure_time = config
+                .failure_dist
+                .sample_at(current_time, self.stream_rng(key));
             self.event_queue.push(Event::new(
                 current_time + failure_time,
                 EventType::NodeFailure,
@@ -285,7 +354,9 @@ impl Simulator {
         }
 
         if native_loss {
-            let data_loss_time = config.data_loss_dist.sample_at(current_time, &mut self.rng);
+            let data_loss_time = config
+                .data_loss_dist
+                .sample_at(current_time, self.stream_rng(key));
             self.event_queue.push(Event::new(
                 current_time + data_loss_time,
                 EventType::NodeDataLoss,
@@ -305,11 +376,12 @@ impl Simulator {
         } else {
             config.outage_for(domain)
         };
-        let Some(dist) = dist else {
+        let Some(dist) = dist.cloned() else {
             return;
         };
 
-        let outage_delay = dist.sample(&mut self.rng);
+        let key = self.domain_key(domain, is_az);
+        let outage_delay = dist.sample(self.stream_rng(key));
         let current_time = self.cluster.current_time;
         self.event_queue.push(Event::with_meta(
             current_time + outage_delay,
@@ -830,6 +902,33 @@ impl Simulator {
         );
     }
 
+    /// The shared stream a node's own fault clocks draw from, if any.
+    fn node_key(&self, node: Sym) -> Option<u64> {
+        let shared = self.shared.as_ref()?;
+        shared.node_keys.get(node as usize).copied().flatten()
+    }
+
+    /// The shared stream a region's or AZ's outage process draws from.
+    fn domain_key(&self, domain: Sym, is_az: bool) -> Option<u64> {
+        self.shared.as_ref()?;
+        let kind = if is_az { "az" } else { "region" };
+        Some(stream_key(&format!("{kind}:{}", self.cluster.name_of(domain))))
+    }
+
+    /// The generator for `key`'s stream, or the run's own one without a key.
+    fn stream_rng(&mut self, key: Option<u64>) -> &mut Rng {
+        match (key, self.shared.as_mut()) {
+            (Some(k), Some(shared)) => {
+                let seed = shared.run_seed;
+                shared
+                    .rngs
+                    .entry(k)
+                    .or_insert_with(|| Rng::seed_from_u64(mix_seed(seed, k)))
+            }
+            _ => &mut self.rng,
+        }
+    }
+
     /// Apply a transient node failure.
     fn apply_node_failure(&mut self, event: &Event) {
         let Some(node_index) = self.cluster.index_of(event.target_id) else {
@@ -851,7 +950,8 @@ impl Simulator {
         // This node may have been someone's donor.
         self.cancel_syncs_from_donor(event.target_id);
 
-        let recovery_time = config.recovery_dist.sample(&mut self.rng);
+        let key = self.node_key(event.target_id);
+        let recovery_time = config.recovery_dist.sample(self.stream_rng(key));
         let current_time = self.cluster.current_time;
         self.event_queue.push(Event::new(
             current_time + recovery_time,
@@ -871,7 +971,7 @@ impl Simulator {
         // The next failure is measured from the end of this outage.
         let next_failure_time = config
             .failure_dist
-            .sample_at(current_time + recovery_time, &mut self.rng);
+            .sample_at(current_time + recovery_time, self.stream_rng(key));
         self.event_queue.push(Event::new(
             current_time + recovery_time + next_failure_time,
             EventType::NodeFailure,
@@ -1133,7 +1233,9 @@ impl Simulator {
             } else {
                 config.duration_for(domain)
             };
-            let duration = duration_dist.sample(&mut self.rng);
+            let duration_dist = duration_dist.clone();
+            let key = self.domain_key(domain, is_az);
+            let duration = duration_dist.sample(self.stream_rng(key));
             let current_time = self.cluster.current_time;
             self.event_queue.push(Event::with_meta(
                 current_time + duration,

@@ -195,6 +195,9 @@ pub struct JobResult {
     /// Opt-in whole-fleet deterministic replay, absent for legacy jobs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joint: Option<JointRecord>,
+    /// Outcome of a joint `deployment` job, absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<crate::deployment::DeploymentRecord>,
     /// Wall-clock seconds the job took.
     pub elapsed_seconds: f64,
 }
@@ -210,6 +213,7 @@ impl JobResult {
             convergence: None,
             stratified: None,
             joint: None,
+                deployment: None,
             elapsed_seconds,
         }
     }
@@ -397,6 +401,7 @@ pub fn execute(resolved: &ResolvedJob) -> JobResult {
                 convergence: None,
                 stratified: Some(record),
                 joint: None,
+                deployment: None,
                 elapsed_seconds: elapsed(),
             },
             Err(message) => JobResult::failed(resolved.job_id.clone(), message, elapsed()),
@@ -455,6 +460,7 @@ pub fn execute(resolved: &ResolvedJob) -> JobResult {
         convergence,
         stratified: None,
         joint: None,
+                deployment: None,
         elapsed_seconds: started.elapsed().as_secs_f64(),
     }
 }
@@ -475,10 +481,31 @@ pub fn run_job(job: &Job) -> JobResult {
 pub fn run_job_json(text: &str) -> JobResult {
     // Joint jobs use a deliberately separate schema; legacy jobs are parsed
     // and executed exactly as before. This also works in NDJSON stream mode.
-    let joint_probe = (text.contains("joint") || text.contains("\\u"))
+    let joint_probe = (text.contains("joint") || text.contains("deployment") || text.contains("\\u"))
         .then(|| serde_json::from_str::<serde_json::Value>(text).ok())
         .flatten();
     if let Some(value) = joint_probe {
+        if value.get("mode").and_then(|m| m.as_str()) == Some("deployment") {
+            let started = Instant::now();
+            let id = value
+                .get("job_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
+            return match crate::deployment::run_deployment_value(value) {
+                Ok(record) => JobResult {
+                    job_id: id,
+                    error: None,
+                    runs: None,
+                    summary: None,
+                    convergence: None,
+                    stratified: None,
+                    joint: None,
+                    deployment: Some(record),
+                    elapsed_seconds: started.elapsed().as_secs_f64(),
+                },
+                Err(message) => JobResult::failed(id, message, started.elapsed().as_secs_f64()),
+            };
+        }
         if value.get("mode").and_then(|m| m.as_str()) == Some("joint") {
             let started = Instant::now();
             let id = value
@@ -497,6 +524,7 @@ pub fn run_job_json(text: &str) -> JobResult {
                     convergence: None,
                     stratified: None,
                     joint: Some(record),
+                    deployment: None,
                     elapsed_seconds: started.elapsed().as_secs_f64(),
                 },
                 Err(message) => JobResult::failed(id, message, started.elapsed().as_secs_f64()),

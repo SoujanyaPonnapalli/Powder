@@ -94,6 +94,9 @@ pub struct MetricsCollector {
     // Wait for positive available time before closing: simultaneous events
     // with zero available time cannot split a maximal outage.
     pending_episode_end: Option<Seconds>,
+    /// Maximal cannot-commit intervals `[start, end)`, when enabled
+    /// ([`MetricsCollector::record_intervals`]); for joint deployment runs.
+    intervals: Option<Vec<(Seconds, Seconds)>>,
 
     last_update_time: Seconds,
     had_potential_loss: bool,
@@ -130,6 +133,7 @@ impl MetricsCollector {
             episode_metrics: threshold.map(EpisodeMetrics::new),
             open_episode_since: None,
             pending_episode_end: None,
+            intervals: None,
             last_update_time: 0.0,
             had_potential_loss: false,
             had_actual_loss: false,
@@ -139,9 +143,25 @@ impl MetricsCollector {
 
     /// Return every field to its starting value, for reuse across runs.
     pub fn reset(&mut self) {
+        let mut intervals = self.intervals.take();
+        if let Some(v) = intervals.as_mut() {
+            v.clear(); // keep the capacity
+        }
         *self = MetricsCollector::with_episode_threshold(
             self.episode_metrics.map(|m| m.threshold_seconds),
         );
+        self.intervals = intervals;
+    }
+
+    /// Start (or stop) recording the exact cannot-commit intervals.
+    pub fn record_intervals(&mut self, on: bool) {
+        self.intervals = on.then(Vec::new);
+    }
+
+    /// Recorded cannot-commit intervals, sorted and disjoint; adjacent pieces
+    /// with no available time between them are merged.
+    pub fn intervals(&self) -> Option<&[(Seconds, Seconds)]> {
+        self.intervals.as_deref()
     }
 
     /// Attribute the interval since the last call to availability and cost.
@@ -179,6 +199,12 @@ impl MetricsCollector {
                 self.time_available += time_delta;
             } else {
                 self.time_unavailable += time_delta;
+                if let Some(v) = self.intervals.as_mut() {
+                    match v.last_mut() {
+                        Some(last) if last.1 == self.last_update_time => last.1 = current_time,
+                        _ => v.push((self.last_update_time, current_time)),
+                    }
+                }
             }
 
             // Cloud VMs bill from launch through failures until termination,
