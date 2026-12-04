@@ -448,24 +448,31 @@ def _election_no_prevote(d: dict, path: str) -> None:
 
     lo = [v["nines_ci95"][0] for v in head]
     hi = [math.nan if v["nines_ci95"][1] is None else v["nines_ci95"][1] for v in head]
-    ax.fill_between(T, lo, hi, color=BLUE, alpha=0.25, linewidth=0, label="95% confidence interval (Monte Carlo)")
+    ax.fill_between(T, lo, hi, color=BLUE, alpha=0.25, linewidth=0, label="95% CI (Monte Carlo)")
     ax.plot(T, [v["nines"] for v in head], color=BLUE, marker="o", markersize=6, markeredgecolor="white",
             markeredgewidth=1.2, linewidth=1.8, label="Availability")
     best = max(range(len(T)), key=lambda i: head[i]["nines"])
-    ax.annotate(f"{head[best]['nines']:.2f} nines", (T[best], head[best]["nines"]), xytext=(0, 9),
-                textcoords="offset points", ha="center", fontsize=7, color=INK2)
+    ax.annotate(f"{head[best]['nines']:.2f} nines", (T[best], head[best]["nines"]), xytext=(6, 6),
+                textcoords="offset points", ha="left", fontsize=7, color=INK2)
 
     total = [r["network"]["loaded+interruption"]["total_elections_per_rsm_day"] for r in rs]
     ax2.plot(T, total, color=BLUE, marker="o", markersize=6, markeredgecolor="white", markeredgewidth=1.2,
              linewidth=1.8, label="Leader elections")
     required = sum(r["failure_elections_per_rsm_day"] for r in rs) / len(rs)
     ax2.axhline(required, color=INK2, linestyle="--", linewidth=1.0,
-                label=f"Required: leader actually failed ({required:.3f}/day, MC)")
+                label=f"Required: real leader failures ({required:.3f}/day)")
 
     # Shade timeouts no longer than the longest heartbeat gap seen under load (outside the chosen interruption):
     # a timeout there is not disruption-free, because ordinary network silences alone can trigger elections.
     summary = json.loads((K.ROOT / "outputs/pingpair" / gaps["source_run"] / "analysis/summary.json").read_text())
     gap_s = max(h["streams"]["tcp_in_gap"]["max_ms"] for h in summary["hosts"].values()) / 1e3
+    # Longest network stall recorded in any ping-pair run (the 24 h run's Virginia -> Ohio disruption).
+    idle = json.loads((K.ROOT / "outputs/pingpair/pingpair-va-oh-20261201-013343/analysis/summary.json").read_text())
+    stall_s = max(h["streams"]["tcp_in_gap"]["max_ms"] for h in idle["hosts"].values()) / 1e3
+    for a in (ax, ax2):
+        a.axvline(stall_s, color=RED, linestyle="--", linewidth=1.0, zorder=1)
+    ax.text(stall_s, 0.03, f"Longest recorded\nnetwork stall\n({stall_s:.2f} s) ", transform=ax.get_xaxis_transform(),
+            ha="right", va="bottom", fontsize=7, color=INK2)
     for a in (ax, ax2):
         if T[0] < gap_s:
             a.axvspan(T[0] / 1.1, min(gap_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
@@ -492,7 +499,7 @@ def _election_no_prevote(d: dict, path: str) -> None:
     ax2.set_xlim(T[0] / 1.1, T[-1] * 1.1)
     ax2.set_ylabel("Leader elections\nper RSM per day")
     ax2.set_xlabel("Election timeout T (log scale)")
-    ax2.legend(fontsize=7, loc="upper right", frameon=False)
+    ax2.legend(fontsize=7, loc="upper right", bbox_to_anchor=(1, 0.8), frameon=False)
     st, ls = gaps["leader_stalls"], gaps["link_silences"]
     fig.text(0.125, 0.085,
              "Without pre-vote, any member silent past its timeout forces an election. Stalls cost availability only "
@@ -502,7 +509,9 @@ def _election_no_prevote(d: dict, path: str) -> None:
              f"(<= {ls['max_s'] * 1e3:.0f} ms).\nThe 1.5 s interruption is chosen, not measured. "
              "Election durations: measured at T = 1 s, scaled to T.\n"
              f"Shaded: timeouts up to the longest heartbeat gap in the loaded run ({gap_s * 1e3:.1f} ms), where ordinary "
-             "network silences alone trigger elections.\nThe interval covers Monte Carlo error only "
+             "network silences alone trigger elections.\n"
+             f"Red dashed: longest heartbeat gap recorded in any run ({stall_s:.3f} s, the 24 h run's Virginia-to-Ohio "
+             "disruption).\nThe interval covers Monte Carlo error only "
              "(at most +/-0.04 nines), not uncertainty in the measured event rates or the chosen interruption.",
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
