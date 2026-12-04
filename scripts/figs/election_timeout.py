@@ -64,6 +64,8 @@ DEFAULT_ROW = K.ROOT / "outputs/figs/deployments/rows/x1-rho1.json"
 DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json"
 JITTER_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.json"
 GAPS_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-gaps-v5.json"
+NOPREVOTE_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-noprevote-v6.json"
+LOADED_RUN = K.ROOT / "outputs/pingpair/pingpair-va-oh-stress-20261202-041658"
 LEGACY_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
 
 
@@ -173,7 +175,7 @@ def loss_elections_per_s(T: float, n: int, p_loss: float) -> float:
 
 
 def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int = 2001,
-                  vote_s: float = VOTE_S, detection=None, weights=None, regions=None) -> dict:
+                  vote_s: float = VOTE_S, detection=None, weights=None, regions=None, pre_vote: bool = True) -> dict:
     """Additional stall/loss downtime and elections for one otherwise healthy RSM.
 
     Poisson interval coverage gives A_overlay = exp(-rate * E[blocked]). Combining
@@ -205,6 +207,15 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
         loss_rate_s = loss_elections_per_s_empirical(T, n, p_loss, u, w)
     blocked = pre_vote_blocked + vote_s * exceedance
     rate_s = rate / 3600
+    if not pre_vote:
+        # v6: stalls cost availability only through the elections they cause; any one follower that misses
+        # k = ceil(U/h) heartbeats campaigns and, once heard, deposes the leader (one full election).
+        mu, mw = (u, w) if detection is not None else (np.linspace(T, 2 * T, grid), np.full(grid, 1 / grid))
+        election_s = float(np.sum(mw * mu)) + vote_s
+        blocked = election_s * exceedance if scen.get("accounting", "elections-only") == "elections-only" else blocked
+        k = np.maximum(1, np.ceil(mu / (T / 5) - 1e-9))
+        any_missed = 1 - np.power(1 - np.power(float(p_loss), k), n - 1)
+        loss_rate_s = float(np.sum(mw * any_missed)) / (T / 5)
     jitter = scen.get("jitter")
     jitter_rate_s = (HJ.jitter_elections_per_s(T, n, jitter["median_s"], jitter["sigma"]) if jitter else 0.0)
     jitter_load = jitter_rate_s * vote_s
@@ -214,10 +225,15 @@ def network_model(T: float, n: int, scen: dict, p_loss: float = 1e-3, grid: int 
         if regions is None or len(regions) != n:
             raise ValueError("the measured-gap model needs each voter's Region")
         mu, mw = (u, w) if detection is not None else (np.linspace(T, 2 * T, grid), np.full(grid, 1 / grid))
-        measured = MG.overlay(T, list(regions), MG.load(scen["measured"]["run"]), mu, mw, vote_s)
-        measured.pop("measured_disruption_exposed_pairs", None)
+        if pre_vote:
+            measured = MG.overlay(T, list(regions), MG.load(scen["measured"]["run"]), mu, mw, vote_s)
+            measured.pop("measured_disruption_exposed_pairs", None)
+        else:
+            measured = MG.overlay_no_prevote(T, list(regions), MG.load(scen["measured"]["run"]), mu, mw, vote_s,
+                                             interruption=scen.get("interruption"),
+                                             accounting=scen.get("accounting", "elections-only"))
     stall_load = rate_s * blocked
-    loss_load = loss_rate_s * vote_s
+    loss_load = loss_rate_s * (vote_s if pre_vote else election_s)
     return {
         "spurious_per_day": rate_s * exceedance * K.DAY_S,
         "loss_spurious_per_day": loss_rate_s * K.DAY_S,
@@ -249,7 +265,7 @@ def availability_summary(mean: float, se: float) -> dict:
 
 def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *, horizon_h: float,
                       vote_s: float = VOTE_S, p_loss: float = 1e-3, election_model: str = "uniform",
-                      regions: dict | None = None) -> dict:
+                      regions: dict | None = None, pre_vote: bool = True) -> dict:
     """Weight repeated placements, applying each placement's overlay before averaging.
 
     Repeated placements share an MC estimate, so their SE coefficient is their
@@ -264,6 +280,7 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
     for name, scenario in scenarios.items():
         per = [(c, stats[(T, p)], network_model(T, len(p), scenario, p_loss=p_loss, vote_s=timing[p][2],
                                                  detection=timing[p][0], weights=timing[p][1],
+                                                 **({} if pre_vote else {"pre_vote": False}),
                                                  **({"regions": regions[p]} if regions else {})))
                for p, c in counts.items()]
         diagnostics = {key: sum(c * model[key] for c, _, model in per) / n_rsm for key in per[0][2]}
@@ -275,7 +292,8 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
             + diagnostics["loss_spurious_per_day"] + diagnostics["jitter_spurious_per_day"]
             + diagnostics.get("measured_stall_elections_per_day", 0.0)
             + diagnostics.get("measured_link_elections_per_day", 0.0)
-            + diagnostics.get("measured_disruption_elections_per_day", 0.0),
+            + diagnostics.get("measured_disruption_elections_per_day", 0.0)
+            + diagnostics.get("measured_interruption_elections_per_day", 0.0),
         }
     # Idealized region: the timeout is no longer than the vote rounds it must precede.
     vote_max = max(t[2] for t in timing.values())
@@ -290,7 +308,8 @@ def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
               "loss_unavailability", "jitter_unavailability", "failure_elections_per_rsm_day", "spurious_per_day",
               "loss_spurious_per_day", "jitter_spurious_per_day", "jitter_sigma", "measured_unavailability",
               "measured_stall_elections_per_day", "measured_link_elections_per_day",
-              "measured_disruption_elections_per_day", "total_elections_per_rsm_day", "below_vote_round"]
+              "measured_disruption_elections_per_day", "measured_interruption_elections_per_day",
+              "total_elections_per_rsm_day", "below_vote_round"]
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
@@ -308,7 +327,8 @@ def write_csv(path: Path, rows: list[dict], scenarios: dict) -> None:
                     "jitter_sigma": (scenario.get("jitter") or {}).get("sigma"),
                     **{k: model.get(k, 0.0) for k in ("measured_unavailability", "measured_stall_elections_per_day",
                                                        "measured_link_elections_per_day",
-                                                       "measured_disruption_elections_per_day")},
+                                                       "measured_disruption_elections_per_day",
+                                                       "measured_interruption_elections_per_day")},
                     "nines_ci95_low": model["nines_ci95"][0], "nines_ci95_high": model["nines_ci95"][1],
                     "failure_elections_per_rsm_day": row["failure_elections_per_rsm_day"],
                     "below_vote_round": row["below_vote_round"],
@@ -339,12 +359,26 @@ def parse_args(argv=None):
     ap.add_argument("--jitter-median-s", type=float, default=HJ.JITTER_MEDIAN_S)
     ap.add_argument("--reuse-mc", type=Path, default=None,
                     help="reuse failure-only MC per-placement results from a previous run with identical inputs")
+    ap.add_argument("--no-pre-vote", action="store_true",
+                    help="v6: Raft without pre-vote (MC and overlay); loaded-run events plus a daily interruption")
+    ap.add_argument("--interruption-s", type=float, default=1.5, help="--no-pre-vote: leader cut-off duration")
+    ap.add_argument("--interruptions-per-day", type=float, default=1.0, help="--no-pre-vote: per RSM-day")
     ap.add_argument("--runs", type=int, default=500_000)
     ap.add_argument("--horizon-h", type=float, default=24.0)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--output", type=Path, default=None,
                     help=f"default {DEFAULT_OUTPUT.name} (measured-scaled) or {LEGACY_OUTPUT.name} (uniform)")
     a = ap.parse_args(argv)
+    if a.no_pre_vote:
+        if a.election_model != "measured-scaled" or a.no_measured_gaps or a.jitter_sigmas:
+            ap.error("--no-pre-vote needs the measured-scaled law and measured gaps, without jitter scenarios")
+        if not (math.isfinite(a.interruption_s) and a.interruption_s > 0 and math.isfinite(a.interruptions_per_day)
+                and a.interruptions_per_day >= 0):
+            ap.error("interruption duration must be positive and its rate nonnegative")
+        if a.measured_gaps == MG.DEFAULT_RUN:
+            a.measured_gaps = LOADED_RUN
+    if a.output is None and a.no_pre_vote:
+        a.output = NOPREVOTE_OUTPUT
     if a.output is None:
         a.output = (LEGACY_OUTPUT if a.election_model == "uniform" else JITTER_OUTPUT if a.jitter_sigmas
                     else DEFAULT_OUTPUT if a.no_measured_gaps else GAPS_OUTPUT)
@@ -378,6 +412,7 @@ def reuse_mc(a, counts: Counter, *, row_sha: str):
         "row": dep["row_sha256"] == row_sha, "budget": dep["budget"] == a.budget,
         "catalogue": prev["catalogue_sha256"] == hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
         "scenario": prev["scenario_id"] == K.SCENARIO,
+        "pre_vote": prev.get("pre_vote", True) == (not a.no_pre_vote),
         "election_model": (isinstance(model, dict) and model.get("name") == a.election_model) if a.election_model
         == "measured-scaled" else model == "effective timeout Uniform(T, 2T), then one successful vote round",
     }
@@ -406,7 +441,15 @@ def main(argv=None) -> int:
     a = parse_args(argv)
     t0 = time.time()
     scenarios = {}
-    for name, rate in zip(("low", "high"), a.stall_rates_per_h):
+    if a.no_pre_vote:
+        run = {"run": str(a.measured_gaps.resolve())}
+        cut = {"duration_s": a.interruption_s, "per_day": a.interruptions_per_day}
+        none = {"rate_per_h": 0.0, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
+        scenarios = {"loaded+interruption": {**none, "measured": run, "interruption": cut},
+                     "loaded": {**none, "measured": run},
+                     "loaded+interruption every-second": {**none, "measured": run, "interruption": cut,
+                                                          "accounting": "every-second"}}
+    for name, rate in zip(("low", "high"), a.stall_rates_per_h if not a.no_pre_vote else ()):
         stall = {"rate_per_h": rate, "x_m": a.stall_min_s, "alpha": a.stall_alpha, "max_s": a.stall_max_s}
         scenarios[name] = stall
         for jname in a.jitter_sigmas:
@@ -430,7 +473,7 @@ def main(argv=None) -> int:
     if min(a.timeouts_s) <= vote_floor:
         print(f"WARNING: T <= {vote_floor:g}s is idealized: the timeout is shorter than the vote rounds.", flush=True)
     jobs = [(T, p) for T in a.timeouts_s for p in counts]
-    protocols = {T: scaled_protocol(T) if a.election_model == "measured-scaled" else K.protocol(T, a.vote_round_s)
+    protocols = {T: scaled_protocol(T, pre_vote=not a.no_pre_vote) if a.election_model == "measured-scaled" else K.protocol(T, a.vote_round_s)
                  for T in a.timeouts_s}
 
     def run(job):
@@ -450,7 +493,8 @@ def main(argv=None) -> int:
                     print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
     regions = {p: [by[m].node_config.region for m in p] for p in counts} if not a.no_measured_gaps else None
     rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h, vote_s=a.vote_round_s,
-                              p_loss=a.packet_loss, election_model=a.election_model, regions=regions)
+                              p_loss=a.packet_loss, election_model=a.election_model, regions=regions,
+                              pre_vote=not a.no_pre_vote)
             for T in a.timeouts_s]
     for r in rows:
         values = []
@@ -496,7 +540,7 @@ def main(argv=None) -> int:
         ]
     out = {
         "schema_version": 3 if measured else 2, "timeouts_s": a.timeouts_s, "runs": a.runs, "horizon_h": a.horizon_h,
-        "scenario_id": K.SCENARIO, "catalogue": K.CATALOGUE,
+        "scenario_id": K.SCENARIO, "catalogue": K.CATALOGUE, "pre_vote": not a.no_pre_vote,
         "catalogue_sha256": hashlib.sha256((K.ROOT / K.CATALOGUE).read_bytes()).hexdigest(),
         "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "vote_round_s": vote_floor, "client_slo_s": 0.0, "packet_loss_probability": a.packet_loss,
@@ -555,6 +599,20 @@ def main(argv=None) -> int:
             "description": MG.__doc__.strip().split("\n\n")[0],
             "placement_regions": {"|".join(p): r for p, r in regions.items()},
         }
+    if a.no_pre_vote:
+        out["no_pre_vote_model"] = {
+            "interruption": {"duration_s": a.interruption_s, "per_rsm_day": a.interruptions_per_day,
+                             "what": "the leader is cut off from every follower (user-chosen, not a measured rate)"},
+            "monte_carlo": "a network outage that cut off a live member forces one election when it ends if it "
+                           "outlasted the earliest campaign: T(1 + min U) (followers), T(2 + U) (cut-off leader)",
+            "overlay": MG.overlay_no_prevote.__doc__.strip(),
+            "stall_accounting": "elections-only (headline): stalls cost availability only via the elections they "
+                                "cause (user decision 2026-12-04); every-second shown as sensitivity",
+        }
+        out["stall_model"] = "no pre-vote: every silence outlasting some member's timeout costs one election"
+        out["composition"] = "per-placement A_MC * exp(-election load from measured events and interruption)"
+        out["scenario_note"] = ("measured: loaded 1 h ping-pair events; interruption duration and rate user-chosen; "
+                                "election law measured at T = 1 s with pre-vote on and scaled")
     if reused is not None:
         out["mc_reused_from"] = reused
     a.output.parent.mkdir(parents=True, exist_ok=True)

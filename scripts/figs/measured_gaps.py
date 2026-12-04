@@ -172,3 +172,74 @@ def overlay(T: float, regions: list[str], model: dict, detection, weights, vote_
             "measured_disruption_elections_per_day": dis_elections * 86400,
             "measured_disruption_exposed_pairs": exposed,
             "measured_unavailability": -math.expm1(-load), "measured_load": load}
+
+
+def overlay_no_prevote(T: float, regions: list[str], model: dict, detection, weights, vote_s: float, *,
+                       interruption: dict | None = None, accounting: str = "elections-only") -> dict:
+    """Measured-event downtime and elections for one RSM when Raft runs WITHOUT pre-vote (v6).
+
+    Without pre-vote any member whose randomized timeout expires campaigns at a higher term; once its link is
+    back the leader steps down, so every silence outlasting some member's timeout costs one election (a draw of
+    the measured-scaled law: detection U + vote_s), with no quorum condition.
+
+    - Leader-host stalls (duration D) silence every follower: election iff D > U.
+    - Per-link silences (outage + heartbeat phase): one election per WAN follower whose silence reaches its own U.
+    - ``interruption`` = {"duration_s": D, "per_day": r}: the leader is cut off for D, r times per RSM-day; election
+      iff U < D, plus a second one at reconnect when the cut-off old leader campaigned, i.e. D >= T (2 + V),
+      V ~ U(0, 1) (check-quorum step-down, then its own timeout).
+
+    ``accounting="elections-only"`` (the v6 rule, user decision 2026-12-04): stalls cost availability only through
+    the elections they cause. ``"every-second"`` also counts a stall's frozen time (v5 rule: min(D, U) instead of
+    U for the first election; D when no election follows).
+    """
+    if accounting not in ("elections-only", "every-second"):
+        raise ValueError("accounting must be 'elections-only' or 'every-second'")
+    n = len(regions)
+    if n < 3:
+        raise ValueError("require at least 3 voters")
+    u, w = np.asarray(detection, dtype=float), np.asarray(weights, dtype=float)
+    election_s = float(np.sum(w * u)) + vote_s                          # mean cost of one election
+    per_region = Counter(regions)
+
+    def stall_terms(durations, rate_per_day):
+        if len(durations) == 0 or rate_per_day <= 0:
+            return 0.0, 0.0
+        d = np.asarray(durations, dtype=float)[:, None]
+        hit = d > u[None, :]
+        p = (w * hit).sum(axis=1)
+        if accounting == "elections-only":
+            cost = (w * hit * (u + vote_s)[None, :]).sum(axis=1)
+        else:
+            cost = (w * np.minimum(d, u[None, :])).sum(axis=1) + vote_s * p
+        return rate_per_day / 86400 * float(cost.mean()), rate_per_day / 86400 * float(p.mean())
+
+    st = model["leader_stalls"]
+    stall_load, stall_el = stall_terms(st["durations_s"], st["rate_per_host_day"])
+
+    ls = model["link_silences"]
+    link_el = 0.0
+    if ls["outages_s"] and ls["rate_per_link_day"] > 0:
+        silence = np.asarray(ls["outages_s"], dtype=float)[:, None] + np.linspace(0, T / 5, 65)[None, :]
+        cross = float(sum(wj * (silence >= uj).mean() for uj, wj in zip(u, w)))   # P(silence >= own U)
+        wan = sum(n - per_region[r] for r in regions) / n                         # WAN followers, mean over leaders
+        link_el = ls["rate_per_link_day"] / 86400 * cross * wan
+    link_load = link_el * election_s
+
+    int_load = int_el = 0.0
+    if interruption:
+        D, r = float(interruption["duration_s"]), float(interruption["per_day"]) / 86400
+        first = u < D
+        p1 = float(np.sum(w * first))
+        p2 = float(np.clip(D / T - 2, 0.0, 1.0))                        # old leader campaigned before reconnect
+        if accounting == "elections-only":
+            c1 = float(np.sum(w * first * (u + vote_s)))
+        else:
+            c1 = float(np.sum(w * np.where(first, u + vote_s, D)))
+        int_el, int_load = r * (p1 + p2), r * (c1 + p2 * election_s)
+
+    load = stall_load + link_load + int_load
+    return {"measured_stall_elections_per_day": stall_el * 86400,
+            "measured_link_elections_per_day": link_el * 86400,
+            "measured_disruption_elections_per_day": 0.0,
+            "measured_interruption_elections_per_day": int_el * 86400,
+            "measured_unavailability": -math.expm1(-load), "measured_load": load}

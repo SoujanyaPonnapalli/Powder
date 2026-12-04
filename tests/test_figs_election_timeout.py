@@ -554,3 +554,74 @@ def test_main_v5_records_measured_model_and_regions(monkeypatch, tmp_path):
     assert r[2.0]["network"]["low"]["measured_unavailability"] == 0
     for t in (0.005, 2.0):
         assert r[t]["network"]["low+measured"]["mean_availability"] < r[t]["network"]["low"]["mean_availability"]
+
+
+# -- v6: no pre-vote ---------------------------------------------------------------------------------------
+
+def _mg():
+    return E.MG
+
+
+def _events(stalls=(), stall_rate=0.0, outages=(), link_rate=0.0):
+    return {"leader_stalls": {"durations_s": list(stalls), "rate_per_host_day": stall_rate},
+            "link_silences": {"outages_s": list(outages), "rate_per_link_day": link_rate}}
+
+
+@pytest.mark.parametrize("T,u,expect_elections", [(1.0, 1.2, 1.0), (0.5, 0.6, 2.0), (2.0, 2.5, 0.0)])
+def test_no_prevote_interruption_costs_elections_only(T, u, expect_elections):
+    v, r = 0.03, 4.0
+    out = _mg().overlay_no_prevote(T, ["a", "b", "c"], _events(), [u], [1.0], v,
+                                   interruption={"duration_s": 1.5, "per_day": r})
+    assert out["measured_interruption_elections_per_day"] == pytest.approx(r * expect_elections)
+    assert out["measured_load"] == pytest.approx(r / 86400 * expect_elections * (u + v))
+
+
+def test_no_prevote_interruption_every_second_counts_the_freeze_when_no_election_follows():
+    out = _mg().overlay_no_prevote(2.0, ["a", "b", "c"], _events(), [2.5], [1.0], 0.03,
+                                   interruption={"duration_s": 1.5, "per_day": 1.0}, accounting="every-second")
+    assert out["measured_interruption_elections_per_day"] == 0
+    assert out["measured_load"] == pytest.approx(1.5 / 86400)
+
+
+def test_no_prevote_stalls_cost_only_their_elections():
+    v, R = 0.03, 86400.0
+    ev = _events(stalls=[0.003, 0.02], stall_rate=R)
+    out = _mg().overlay_no_prevote(0.01, ["a", "b", "c"], ev, [0.01], [1.0], v)
+    assert out["measured_stall_elections_per_day"] == pytest.approx(R * 0.5)
+    assert out["measured_load"] == pytest.approx(0.5 * (0.01 + v))
+    every = _mg().overlay_no_prevote(0.01, ["a", "b", "c"], ev, [0.01], [1.0], v, accounting="every-second")
+    assert every["measured_load"] == pytest.approx((0.003 + 0.01) / 2 + v * 0.5)
+
+
+def test_no_prevote_any_wan_follower_silence_forces_an_election_without_a_quorum():
+    v, rate = 0.03, 10.0
+    regions = ["A", "A", "B", "B", "C"]          # WAN followers per leader: 3, 3, 3, 3, 4 -> mean 3.2
+    out = _mg().overlay_no_prevote(0.01, regions, _events(outages=[0.05], link_rate=rate), [0.02], [1.0], v)
+    assert out["measured_link_elections_per_day"] == pytest.approx(rate * 3.2)
+    assert out["measured_load"] == pytest.approx(rate * 3.2 / 86400 * (0.02 + v))
+    short = _mg().overlay_no_prevote(1.0, regions, _events(outages=[0.05], link_rate=rate), [1.2], [1.0], v)
+    assert short["measured_link_elections_per_day"] == 0
+
+
+def test_no_prevote_loss_needs_only_one_follower():
+    T, n, p = 0.01, 5, 0.2
+    scen = {"rate_per_h": 0.0, "x_m": 0.05, "alpha": 1.5}
+    u, w = np.array([0.012]), np.array([1.0])         # k = ceil(0.012 / 0.002) = 6
+    on = E.network_model(T, n, scen, p_loss=p, vote_s=0.03, detection=u, weights=w)
+    off = E.network_model(T, n, scen, p_loss=p, vote_s=0.03, detection=u, weights=w, pre_vote=False)
+    any_rate = (1 - (1 - p ** 6) ** 4) / (T / 5)
+    assert off["loss_spurious_per_day"] == pytest.approx(any_rate * 86400)
+    assert off["loss_spurious_per_day"] > on["loss_spurious_per_day"]
+    assert off["loss_unavailability"] == pytest.approx(-math.expm1(-any_rate * (0.012 + 0.03)))
+
+
+def test_no_prevote_cli_defaults_and_guards():
+    a = E.parse_args(["--no-pre-vote"])
+    assert a.output == E.NOPREVOTE_OUTPUT and a.measured_gaps == E.LOADED_RUN
+    assert (a.interruption_s, a.interruptions_per_day) == (1.5, 1.0)
+    for bad in (["--no-pre-vote", "--no-measured-gaps"], ["--no-pre-vote", "--election-model", "uniform"],
+                ["--no-pre-vote", "--interruption-s", "0"]):
+        with pytest.raises(SystemExit):
+            E.parse_args(bad)
+    proto = E.scaled_protocol(0.05, pre_vote=False)
+    assert proto.pre_vote is False and proto.election_timeout_s == 0.05
