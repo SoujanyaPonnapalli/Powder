@@ -1,6 +1,6 @@
 # Sensitivity figure (Fig 11) rerun: 1,000 on-demand machines, current fleet ILP, joint-model check
 
-Status: **APPROVED 2026-12-05, running.** User decisions: "Do the new ILP generation, optimize product availability,
+Status: **DONE 2026-12-05** (results below; VM torn down and verified). Previously: APPROVED 2026-12-05. User decisions: "Do the new ILP generation, optimize product availability,
 and then plot joint availability" -- i.e. the current default candidate generation (open question 1 below), the ILP
 objective stays the per-RSM independence product (no gates, open question 2), and the plotted truth is the joint
 estimate at 1x. Violation rule: the default (joint point estimate < SLA). Stage 1 started locally. Branch `sensitivity-ondemand-joint` (off
@@ -136,7 +136,47 @@ Fallback: stage 2 can also run locally (~16-24 h, $0) if you prefer no VM.
 ## Checklist
 - [x] 0 code + tests (`tests/test_sensitivity_joint.py` 6/6; render smoke on synthetic data)
 - [x] 1 m = 1 local, grid check -> failed usefully (5 nines never binds on-demand); revised above
-- [ ] 2 VM sweep (8 m)
-- [ ] 3 joint selection + truths
-- [ ] 4 conditional re-runs
-- [ ] 5 figure + results + commit
+- [x] 2 VM sweep (all 9 m; x0.35 rerun alone after a Gurobi licence error)
+- [x] 3 4x joint test (target 5.40) + joint selection + truths
+- [x] 4 conditional re-runs: none needed (0 joint violations)
+- [x] 5 figure + results + commit
+
+## Results (2026-12-05, `outputs/figs/sensitivity-ondemand/`, code at 0f8ae9c)
+
+Figure: `outputs/figs/sensitivity-ondemand/sensitivity-joint.{png,svg}`. Data: `sensitivity-joint.json`,
+`target.json`, rows in `rows/`, 4x joint test in `joint/x4-rho1.json`, logs in `logs/`.
+
+**Target from the 4x test.** Joint MC (1M runs, no gates) of the 12 saved 4x deployments ($9.79-26.78/h) gave 4.59-5.44
+nines. The best was 5.442 at $26.78/h, so the target is **5.40 nines**. At 4x, joint and validated product agree to
+<= 0.013 nines at every budget. As expected without gates, the joint mean is not lower than the product. The
+all-RSMs-up fraction is much lower: 0.9989-0.9999 at 4x and 0.99988-0.99998 at 1x (about 4 nines).
+
+| m | $/h | RF mix | validated @ m | joint @ m | true joint @ 1x (95% CI) | per-placement truth | candidates |
+|---|---|---|---|---|---|---|---|
+| 0.25 | 9.79 | 50x RF3 | 6.05 | 6.04 | 5.39 [5.38, 5.39] | 5.38 | 12 |
+| 0.35 | 9.79 | 50x RF3 | 5.89 | 5.89 | 5.39 [5.38, 5.40] | 5.39 | 12 |
+| 0.5 | 9.79 | 50x RF3 | 5.74 | 5.74 | 5.40 [5.39, 5.40] | 5.39 | 12 |
+| 0.7 | 9.79 | 50x RF3 | 5.58 | 5.58 | 5.40 [5.40, 5.41] | 5.40 | 12 |
+| 1 | 10.08 | 50x RF3 | 5.68 | 5.67 | 5.68 [5.67, 5.69] | 5.69 | 11 |
+| 1.4 | 10.08 | 50x RF3 | 5.51 | 5.51 | 5.67 [5.66, 5.69] | 5.68 | 11 |
+| 2 | 10.36 | 50x RF3 | 5.44 | 5.44 | 5.77 [5.76, 5.78] | 5.78 | 10 |
+| 2.8 | 12.89 | 50x RF3 | 5.43 | 5.43 | 5.87 [5.83, 5.92] | 5.91 | 6 |
+| 4 | 22.81 | 50x RF5 | 5.42 | 5.42 | 6.01 [5.99, 6.02] | 6.01 | 2 |
+
+- **No joint violations.** At every m the cheapest deployment that validated at the target also passed the joint
+  check at the assumed rates, on fresh seeds. Joint and product differ by <= 0.01 nines throughout, so no re-selection
+  or pipeline re-run was triggered.
+- **Optimistic side (m <= 0.7).** Every m picks the cheapest feasible on-demand fleet ($9.79/h, 50x RF3), whose true
+  availability is 5.39-5.40 nines, i.e. at the target. 0.25-0.5x miss by <= 0.01 nines (CI upper bound 5.39-5.40). On
+  this catalogue an optimistic operator loses almost nothing, because there is nothing cheaper to buy. In the
+  2026-11-17 spot + on-demand run, the same error cost 0.6-1.3 nines.
+- **Pessimistic side (m > 1).** Over-provisioning: true availability rises to 6.01 nines and cost rises from
+  $10.08/h at 1x to $12.89/h at 2.8x (+28%) and $22.81/h at 4x (+126%, the switch to RF5).
+- **1x** pays $10.08/h for 5.68 nines. The $9.79/h fleet validates at ~5.39 at 1x, just under the target.
+- Joint 1x truth vs per-placement truth: <= 0.04 nines apart (2.8x has the widest CI).
+
+**Run notes.** VM c7i.16xlarge 07:05-12:11 UTC (5.1 h, ~$14.6 of the $20 cap); torn down, `status` empty, instance
+terminated. The 9-worker sweep lost x0.35 at its last budget to `GurobiError: Overage for too long, 3 active sessions`
+(WLS licence session limit). Rerun alone with the same cache (`outputs/figs/sensitivity-ondemand-x035/`, 4 min) and
+its row copied into `rows/`. The driver therefore wrote `logs/FAILED` after the 4x test, and the selection was run by
+hand at `--sla-nines 5.4`.

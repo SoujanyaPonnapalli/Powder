@@ -211,7 +211,7 @@ def sensitivity_joint(path: str | None = None) -> None:
     if old_path.exists():
         opts = sorted(json.loads(old_path.read_text())["points"], key=lambda p: p["assumed_multiplier"])
         ax.plot([p["assumed_multiplier"] for p in opts], [p["true_nines"] for p in opts], color=MUTED, marker="o",
-                markersize=3, linewidth=1, alpha=0.6, label="True, spot + on-demand catalogue (2026-11-17)")
+                markersize=3, linewidth=1, alpha=0.6, label="True, spot + on-demand catalogue, SLA 5 (2026-11-17)")
         ax2.plot([p["assumed_multiplier"] for p in opts], [p["cost_per_hour"] for p in opts], color=MUTED,
                  marker="o", markersize=3, linewidth=1, alpha=0.6, label="spot + on-demand (2026-11-17)")
     ax.plot(ms, [p["joint_at_m"]["nines"] for p in pts], color=BLUE, linestyle=":", marker="o", markersize=3,
