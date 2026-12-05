@@ -68,3 +68,19 @@ elections, 12%): elections are ~all of the downtime, and scaling by 13.06/11.68 
 ranks rf5-blind ahead, as the ILP and the placement verification did; the two live runs came out the other way,
 within single-run noise. Client/prober measures sit below both: they miss up to the 5 s timeout of each outage.
 Engine checks: tests/test_planned_engine.py (planned windows vs the emulator, restart delay, shared windows).
+
+### 5.1 How surprising are the runs under the model (`scripts/exec09_mc_surprise.py`, `outputs/exec09-mc-match/surprise.json`)
+
+The model's distribution of one 12 h run (500k runs, per-run output, `record_runs` in deployment jobs):
+
+| | ILP fleet | rf5-blind |
+|---|---|---|
+| model mean / median / 95th pct | 1.80e-4 / 1.43e-4 / 3.49e-4 | 1.57e-4 / 1.42e-4 / 3.12e-4 |
+| runs with no downtime | 7.3% | 1.7% |
+| observed (logs) = model quantile | 2.22e-4 = 75th pct (P(X >= obs) = 0.25) | 2.33e-4 = 83rd pct (P = 0.17) |
+
+Each run alone is unsurprising. Both landing above the median is about 0.04 if the runs were independent; they are
+not (same run seed: identical planned windows and outages), so the joint figure is larger. The election law is the
+part the data do reject: the 32 live RF5 crash elections average 13.06 s (sd 2.55) against the law's 11.68 s (sd
+2.19), z = 3.6 if independent; elections after one kill are correlated, so the effective n is smaller (z ~ 2 at
+n_eff = 10), but the derived law is fast either way.
