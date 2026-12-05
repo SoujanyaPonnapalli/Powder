@@ -1,0 +1,11 @@
+[Unit]
+Description=powder-pingpair-sampler
+After=network-online.target
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 -I /home/ubuntu/pingpair/sampler.py /data/pingpair 86400
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

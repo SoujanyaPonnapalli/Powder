@@ -1,0 +1,7 @@
+{
+  "rate_usd_per_instance_h_quote": 0.686,
+  "instances": 2,
+  "provisioning_through_cleanup_h": 24.068718149722223,
+  "compute_estimate_usd": 33.02228130141889,
+  "note": "estimate, not a bill; inter-Region transfer and EBS extra"
+}

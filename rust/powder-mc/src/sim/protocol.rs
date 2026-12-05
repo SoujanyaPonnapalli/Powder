@@ -20,6 +20,7 @@ use super::distributions::{Distribution, Rng, Seconds};
 use super::events::{Event, EventMeta, EventType};
 use super::ids::{Sym, SYM_PROTOCOL};
 use super::util::snapshot_boundary;
+use rand::RngExt as _;
 
 /// Upcast helper so a `&dyn Protocol` can be downcast to its concrete type.
 ///
@@ -359,6 +360,17 @@ pub fn collect_start_events(
 /// If no node is eligible when an election completes, the election *stalls*
 /// and restarts on the next event that could make a node eligible.  Losing
 /// quorum mid-election invalidates it the same way.
+///
+/// **Without pre-vote** (`rejoin_disruption = Some(T)`, the base election
+/// timeout): a member that a network outage cuts off while it is still running
+/// keeps timing out and raising its term (check-quorum also makes a cut-off
+/// leader step down and campaign).  When the outage ends, the leader sees the
+/// higher term, steps down, and a new election runs.  A cut-off follower first
+/// campaigns after its randomized timeout `T * (1 + V)`, `V ~ U(0, 1)` (the
+/// earliest of `k` cut-off followers: `T * (1 + min V)`); a cut-off leader
+/// after `T` (check-quorum) plus that timeout.  An outage at least that long
+/// forces one election at its end unless one is already running.  With
+/// pre-vote (`None`, the default) a reconnecting member cannot disrupt.
 #[derive(Debug, Clone)]
 pub struct RaftLikeProtocol {
     /// Time to complete a leader election after the leader is lost.
@@ -370,6 +382,10 @@ pub struct RaftLikeProtocol {
     election_in_progress: bool,
     election_stalled: bool,
     election_epoch: u64,
+    /// `Some(base election timeout)` when pre-vote is off; see the type docs.
+    rejoin_disruption: Option<f64>,
+    /// Open outages that cut off a live member: (domain, start, followers cut, leader cut).
+    open_outages: Vec<(Sym, f64, usize, bool)>,
 }
 
 /// Events that may have made a node eligible, so a stalled election can
@@ -411,7 +427,70 @@ impl RaftLikeProtocol {
             election_in_progress: false,
             election_stalled: false,
             election_epoch: 0,
+            rejoin_disruption: None,
+            open_outages: Vec::new(),
         }
+    }
+
+    /// Turn pre-vote off: reconnecting members cut off for at least their
+    /// election timeout force an election (`election_timeout` is the base
+    /// timeout `T`, finite and positive).
+    pub fn without_pre_vote(mut self, election_timeout: f64) -> Self {
+        assert!(election_timeout.is_finite() && election_timeout > 0.0);
+        self.rejoin_disruption = Some(election_timeout);
+        self
+    }
+
+    /// Base election timeout when pre-vote is off, else `None`.
+    pub fn rejoin_disruption(&self) -> Option<f64> {
+        self.rejoin_disruption
+    }
+
+    fn outage_domain(event: &Event) -> Sym {
+        match &event.metadata {
+            EventMeta::Region(sym) | EventMeta::Az(sym) => *sym,
+            _ => event.target_id,
+        }
+    }
+
+    /// Record which live members an outage cut off (called after the simulator applied it).
+    fn note_outage_start(&mut self, event: &Event, cluster: &ClusterState) {
+        let (mut followers, mut leader) = (0usize, false);
+        for node in cluster.active() {
+            if node.is_available && node.has_data && !cluster.node_effectively_available(node) {
+                if self.leader_id == Some(node.node_id) {
+                    leader = true;
+                } else {
+                    followers += 1;
+                }
+            }
+        }
+        if followers > 0 || leader {
+            self.open_outages
+                .push((Self::outage_domain(event), cluster.current_time, followers, leader));
+        }
+    }
+
+    /// Whether an ending outage was long enough for a cut-off member to campaign.
+    fn outage_end_disrupts(&mut self, event: &Event, cluster: &ClusterState, rng: &mut Rng) -> bool {
+        let (Some(t), domain) = (self.rejoin_disruption, Self::outage_domain(event)) else {
+            return false;
+        };
+        let Some(i) = self.open_outages.iter().position(|o| o.0 == domain) else {
+            return false;
+        };
+        let (_, start, followers, leader) = self.open_outages.swap_remove(i);
+        let mut first = f64::INFINITY;
+        if followers > 0 {
+            // min of k U(0,1) by inversion: 1 - U^(1/k)
+            let u: f64 = rng.random();
+            first = t * (1.0 + (1.0 - u.powf(1.0 / followers as f64)));
+        }
+        if leader {
+            let v: f64 = rng.random();
+            first = first.min(t * (2.0 + v));
+        }
+        cluster.current_time - start >= first
     }
 
     /// Rate at which elections complete (`1 / mean election time`).
@@ -604,6 +683,19 @@ impl Protocol for RaftLikeProtocol {
         if event.event_type == EventType::LeaderElectionComplete {
             self.handle_election_complete(event, cluster);
             return;
+        }
+
+        if self.rejoin_disruption.is_some() {
+            if event.event_type == EventType::NetworkOutageStart {
+                self.note_outage_start(event, cluster);
+            } else if event.event_type == EventType::NetworkOutageEnd
+                && self.outage_end_disrupts(event, cluster, rng)
+                && self.leader_id.is_some()
+                && !self.election_in_progress
+            {
+                self.start_election(cluster, rng, out);
+                return;
+            }
         }
 
         if self.election_stalled && AVAILABILITY_EVENTS.contains(&event.event_type) {

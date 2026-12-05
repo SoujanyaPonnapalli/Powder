@@ -472,3 +472,244 @@ quorum-specific delays, split votes or the time to first successful commit. The 
 the RTT-only proposal with actual TiKV leader-isolation trials: 1 s timeout, 3,000 samples each for RF3/RF5/RF7,
 in parallel across three Regions. The current experiment proposal is
 `docs/plans/figs-04-tikv-election-calibration.md`; no calibration VMs have launched.
+
+## v3 (2026-11-27): measured TiKV elections scaled to the timeout
+
+User request: rerun the what-if with the measured election laws, extrapolating each to timeout T as
+**x_T = (x − 2RTT)·T + 2RTT** for every measured T = 1 s duration x, with the same X axis. Run on a 32-vCPU VM.
+
+- **Election law per RSM:** the audited RF3/RF5/RF7 profile for that RSM's size (`data/election_profiles/`, 3,000
+  trials each; this deployment is RF5×20 and RF7×30), scaled as above, weights kept. At T = 1 s it is exactly the
+  measurement. **2RTT** (pre-vote + real-vote round) is the median winner pre-candidate → Leader interval over every
+  single-term election in attempt `electcal-rf357-batch-h0-t1-20261126b`'s TiKV logs: **RF3 95 ms, RF5 27 ms, RF7
+  28 ms** (n ≈ 2,600–2,850 each; asynchronous log times). RF5/RF7 quorums can stay in Virginia+Ohio; RF3's often need
+  Oregon.
+- **Stall/loss overlay:** detection U = T·(x − 2RTT) (empirical) replaces Uniform(T, 2T); the vote term is 2RTT
+  instead of a fixed 100 ms. The heartbeat-loss term uses the same empirical U with heartbeats every T/5.
+- **Unchanged from v2:** 14 timeouts 5 ms–60 s, saved 1x rho1 50%-budget deployment (50 RSMs, 10 placements),
+  500,000 runs per placement and timeout, 24 h horizon, 600 s replacement timeout, placement seeds, Pareto stalls
+  (50 ms, alpha 1.5, unbounded) at 1/day and 1/hour per leader, 0.1% independent heartbeat loss.
+- **Idealized region** is now T ≤ 2RTT = 28 ms (was T ≤ 100 ms).
+
+Run: `infra/cpu/election_timeout.sh` (source `c2cb87f`), c7i.8xlarge us-west-2, handle
+`raft-election-1x-v3-20261127-035541`; sweep 371 s; launched 03:55:59 UTC, terminated 04:03:56 UTC; all owned
+resources verified removed; about **$0.19** compute. Outputs: `outputs/figs/whatif/election_timeout-1x-measured-v3.{json,csv,png,svg}`.
+
+| T | Failure-only v2 → v3 | Low stalls v2 → v3 | High stalls v2 → v3 |
+|---:|---:|---:|---:|
+| 5 ms | 7.284 → 7.412 | 5.887 → 6.373 | 4.524 → 5.033 |
+| 100 ms | 7.111 → 7.237 | 5.862 → 5.953 | 4.506 → 4.595 |
+| 1 s | 6.497 → 6.621 | 5.733 → 5.761 | 4.432 → 4.443 |
+| 10 s | 5.564 → 5.688 | 5.357 → 5.430 | 4.369 → 4.378 |
+| 60 s | 4.793 → 4.916 | 4.749 → 4.859 | 4.243 → 4.275 |
+
+(nines; conditional MC intervals and every timeout in the JSON/CSV.)
+
+Reading: the measured elections are faster than Uniform(T, 2T) + 100 ms (RF5 mean 1.16·T + 0.027 s, RF7 1.11·T + 0.028 s,
+versus 1.5·T + 0.1 s), so failure-only availability rises by a nearly constant ~0.12 nines at every T. With stalls, the
+largest gain is at short timeouts, where nearly every stall triggers an election and its cost is now dominated by a 28 ms
+vote instead of 100 ms; v3 availability therefore keeps improving as T shrinks rather than flattening below ~200 ms as in
+v2. Spurious-election counts are essentially unchanged, because they depend on the detection time, not the vote.
+
+Limits: only T = 1 s is measured. The scaling assumes split-vote odds, heartbeat phase and tick granularity scale with T;
+at short T a real system's fixed 100 ms tick and RTT jitter would not shrink, so the T ≤ 2RTT region and the neighbouring
+points are an extrapolation, not a prediction. Stall rates and shape remain assumptions.
+
+## v4 (2026-12-01): lognormal heartbeat jitter
+
+User request: model heartbeat-delivery jitter as a lognormal with a standard deviation taken from prior work. User
+decisions: **both σ fits as scenarios**, and jitter **independent per link** (leader-side host pauses stay in the
+stall scenarios, so nothing is double counted).
+
+**Source.** Pingmesh (Guo et al., SIGCOMM 2015), DC1 inter-pod TCP RTT on a normal working day: P50 268 µs, P99 1.34 ms,
+P99.9 23.35 ms, P99.99 1,397.63 ms. A lognormal through P50–P99 gives **σ = 0.692**; through P50–P99.9, **σ = 1.446**.
+The measured tail is heavier than lognormal (the σ = 0.692 fit predicts P99.9 = 2.27 ms, not 23 ms), so the two fits
+bracket it. No AWS-specific published jitter distribution was found (see the stall-literature note in this plan's
+discussion). Our own inter-Region vote round trips (13 / 51 / 56 ms medians; p10–p90 within ±2–6 ms) cannot resolve a
+sub-millisecond-scale jitter tail.
+
+**Model** (`scripts/figs/heartbeat_jitter.py`). Heartbeats every h = T/5; each message's delay = fixed propagation +
+J ~ lognormal(median 268 µs, σ), independent per message and per link; in-order (TCP) delivery,
+A_k = max(A_{k−1}, k·h + J_k). Propagation shifts all arrivals equally and cancels from gaps. Exact stationary results:
+lateness W_k = max(W_{k−1} − h, J_k), F_W(w) = ∏ F_J(w + i·h); P(gap > u) = E_W[P(J > W + u − h)];
+fraction silent ≥ T: S(T) = (1/h)∫_T^∞ P(gap > x) dx. Candidate threshold U ~ Uniform(T, 2T). With pre-vote and
+leases, an election needs at least q − 1 of the other m − 1 followers silent ≥ T at the candidate's crossing:
+rate = m · E_U[P(gap > U)]/h · P(Binomial(m−1, S(T)) ≥ q−1). Each jitter election costs 2RTT of downtime.
+Validated against direct simulation: single-link gap tail and S(T) within sampling error (e.g. 3.003e-5 vs
+2.965e-5 ± 0.054e-5); RF5 joint election rate 1.226/s analytic vs 1.216/s simulated (24,323 elections).
+
+**Run.** Overlay-only, local, 48 s, no VM: the failure-only Monte Carlo is unaffected by jitter, so v3's 70 M runs are
+reused via `--reuse-mc` after checks of runs, horizon, timeouts, deployment row, budget, catalogue, scenario,
+election model, profile fingerprints, 2RTT, placements and seeds. Outputs:
+`outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.{json,csv,png,svg}` and `-run.json`.
+
+| T | Jitter elections/RSM-day, σ 0.69 | σ 1.45 | Low stalls: none / σ 0.69 / σ 1.45 (nines) | High stalls: none / σ 0.69 / σ 1.45 |
+|---:|---:|---:|---:|---:|
+| 5 ms | 1.1e-6 | 79,940 | 6.373 / 6.373 / 1.602 | 5.033 / 5.033 / 1.602 |
+| 10 ms | 4e-13 | 710 | 6.310 / 6.310 / 3.650 | 4.965 / 4.965 / 3.631 |
+| 20 ms | 8e-21 | 3.49 | 6.206 / 6.206 / 5.766 | 4.855 / 4.855 / 4.822 |
+| 50 ms | ~0 | 0.0013 | 6.019 / 6.019 / 6.018 | 4.660 / 4.660 / 4.660 |
+| ≥ 100 ms | ~0 | ≤ 1.5e-6 | unchanged from v3 | unchanged from v3 |
+
+**Reading.** With the body fit (σ = 0.69), independent per-link jitter essentially never silences a quorum: no visible
+effect at any timeout. With the tail fit (σ = 1.45), timeouts of 20 ms or less collapse, because individual heartbeats
+are often delayed beyond T and in-order delivery holds back the ones behind them. With high stalls, availability then
+peaks near T ≈ 20 ms (4.86 nines) instead of improving all the way down to 5 ms; with low stalls, near T ≈ 50 ms
+(6.02 nines). From 50 ms upward both fits agree with v3. The real answer for short timeouts therefore hinges on the
+heartbeat-delay tail between 1 and 25 ms, which neither the literature nor our data pins down for AWS.
+
+**Limits.** Jitter independent across links and messages (no correlated bursts beyond the stall model);
+datacenter jitter applied to inter-Region links with no added WAN-backbone jitter; Pingmesh RTT used as one
+message's jitter (conservative); TiKV's 100 ms tick ignored; at thousands of elections per day the
+one-election-at-a-time cost model is outside its range, so the 5–10 ms σ = 1.45 points mean only "unusable".
+
+## v5 (2026-12-02): measured heartbeat silences replace the lognormal
+
+User request: measure the delay between machines (24 h Virginia ↔ Ohio ping-pair run,
+`docs/plans/pingpair-va-oh-24h.md`) and re-run the what-if with it. The assumed Pingmesh lognormal of v4 does not
+match the measurement (its body fit has too thin a tail, its tail fit far too heavy), so v5 drops it and overlays
+three measured event types (`scripts/figs/measured_gaps.py`, module docstring has the exact rules):
+
+1. **Leader-host stalls** — both 1 kHz senders on a host ≥ 2 ms late together: 88 incidents (84 on `pp-b`, from
+   hypervisor steal on one physical core), 43.9 per host-day (95% CI 35–54). Correlated across every follower of a
+   leader on that host; enter like the stall scenarios (blocked = D if D ≤ U, else U + 2RTT).
+2. **Independent per-link silences** — TCP heartbeat gaps ≥ 5 ms not explained by a sender stall: 112 outages,
+   55.9 per directed link-day (46 more excluded as sender stalls). Binomial quorum rule as in v4.
+3. **Directional Region-pair disruptions** — one (Va → Oh, 16:40 UTC; TCP gaps up to 1.57 s), 0.50 per Region-pair-day
+   (CI 0.013–2.8). Only matters when ≥ q followers sit in one other Region than the leader; no RSM in this
+   deployment row has that, so it contributes nothing here.
+
+**Run.** Overlay-only, local, 25 s, reusing v3's Monte Carlo (`--reuse-mc`, same checks as v4). Outputs:
+`outputs/figs/whatif/election_timeout-1x-measured-gaps-v5.{json,csv,png,svg}`.
+
+| T | Low stalls: v3 → v5 (nines) | High stalls: v3 → v5 | Measured elections / RSM-day | v5 low downtime (s/day) |
+|---:|---:|---:|---:|---:|
+| 5 ms | 6.373 → 5.074 | 5.033 → 4.762 | 18.4 | 0.729 |
+| 10 ms | 6.310 → 5.225 | 4.965 → 4.788 | 7.9 | 0.515 |
+| 20 ms | 6.206 → 5.316 | 4.855 → 4.740 | 2.3 | 0.418 |
+| 50 ms | 6.019 → 5.337 | 4.660 → 4.593 | 0 | 0.397 |
+| 100 ms | 5.953 → 5.323 | 4.595 → 4.537 | 0 | 0.411 |
+| 1 s | 5.761 → 5.270 | 4.443 → 4.401 | 0 | 0.464 |
+| 10 s | 5.430 → 5.134 | 4.378 → 4.342 | 0 | 0.635 |
+| 60 s | 4.859 → 4.758 | 4.275 → 4.247 | 0 | 1.510 |
+
+**Reading.** Measured silences cost elections only below 50 ms (all from leader-host stalls; independent link
+silences essentially never reach a quorum). Every timeout also gains a floor of ≈ 0.31 s/day: leader-host stalls
+freeze commits for their duration whether or not an election follows. That floor caps the low-stall curve near
+5.3 nines and moves its optimum from 5 ms (v3) to ≈ 50 ms (5.34 nines); with high stalls the optimum stays at the
+shortest timeouts but the curve is flat (4.74–4.79 nines for 5–20 ms).
+
+**Limits.** One 24 h run on two idle hosts and one Region pair; 84 of 88 stalls come from one host, so the pooled
+stall rate is uncertain to well beyond its Poisson CI; intra-Region links assumed silent-free; 1 kHz TCP
+recovers lost segments faster than sparse Raft traffic. A 1 h run under full CPU/memory/disk load (same doc,
+follow-up section) checks whether loaded hosts stay under 50 ms.
+
+## v6 plan (revised 2026-12-04, awaiting approval): no pre-vote, loaded-host silences, one 1.5 s interruption per day
+
+User requests: (2026-12-02) take typical stalls from the 1 h loaded run
+(`outputs/pingpair/pingpair-va-oh-stress-20261202-041658`) and add one 1.5 s network interruption per day;
+(2026-12-04) **assume pre-vote is off**, so any member whose election timeout expires eventually forces a new
+election, and extend the Monte Carlo to match. Done so far: the Monte Carlo change and its tests (below). Not yet
+done: the overlay changes, the run, the figure.
+
+### Raft without pre-vote: what changes
+
+TiKV uses raft-rs with check-quorum. With pre-vote off, a member that times out campaigns at term + 1 even though it
+cannot win. Followers that still hear the leader ignore its vote requests (leader lease), but when its link comes
+back the leader sees the higher term in its replies and steps down. Then a full election follows. So **every
+silence that outlasts some member's randomized timeout costs one election**, whether or not that member's
+silence threatened the quorum. The quorum rule of v4/v5 (q − 1 followers silent at once) no longer applies.
+
+**Monte Carlo (implemented).** `RaftLikeProtocol(..., pre_vote=False, election_timeout_s=T)` → Rust job fields
+`"pre_vote": false, "election_timeout_s": T` (omitted when pre-vote is on, so existing jobs and caches are
+unchanged). In the engine, a network outage (AZ, Region, global) that cuts off a live member is remembered. At its
+end the leader is deposed and an election starts (one draw of the RSM's election law) if the outage lasted at
+least the earliest campaign time: T·(1 + min of k U(0,1)) for k cut-off followers, or T·(2 + U(0,1)) for a cut-off
+leader (check-quorum step-down, then its own timeout). No extra election if one is already running. Node
+failures (crashes, reboots, preemptions, planned restarts) do not count: a stopped process does not raise its
+term. Tests: 5 Rust (no disruption with pre-vote; follower and leader cases; outage shorter than the timeout;
+config validation) and 8 Python (job format, validation, cache tag, Python simulator refuses, end-to-end Rust
+run: a minority-Region outage costs exactly one 2 s election per outage, none with pre-vote). Rust 391/391 and
+Python 1,302 pass.
+
+**Overlay (to implement).** Detection U and election cost come from the measured-scaled law as before;
+"election" below costs one draw of that law, x_T = U + 2RTT.
+
+| Event (source) | With pre-vote (v5) | Without pre-vote (v6) |
+|---|---|---|
+| Leader-host stall D (loaded run) | if D > U: blocked U + 2RTT | same: all followers go silent together |
+| Per-link silence (loaded run) | election only if q − 1 others silent too | **any WAN follower silent ≥ U → one election** |
+| Independent heartbeat loss (p = 1e-3) | a majority must miss k heartbeats | **any one follower misses k → one election** |
+| 1.5 s interruption, 1 per RSM-day | leader cut: U + 2RTT if U < 1.5 s, else 1.5 s frozen | same, **plus** one more election at reconnect when the cut-off old leader campaigned (1.5 s ≥ T·(2 + V)) |
+
+Short stalls under load (2–20 ms, about 70 a minute) count only through the elections they cause, not as frozen
+time (recommended in the earlier draft; the v5 rule, every stalled second, would add 325 s/day at every timeout
+and is reported as a sensitivity line). The assumed Pareto low/high stall scenarios become a sensitivity row;
+the headline is failures + loaded measured events + interruption.
+
+### Run (after approval)
+
+1. Implement the overlay rows above behind `--no-pre-vote` (with unit tests: hand-computed rates for each row;
+   with pre-vote the v5 numbers are reproduced exactly).
+2. Monte Carlo: the v3 results cannot be reused (the protocol changed). Same inputs as v3: deployment row
+   `x1-rho1`, 500,000 runs × 24 h per placement and timeout, 10 placements, the same 14 timeouts and seeds.
+   **Locally on this 8-core host: about 25–30 min, $0.** (v3 took 6 min on a 32-core c7i.8xlarge; a VM is not
+   needed.)
+3. `python scripts/figs/election_timeout.py --no-pre-vote --measured-gaps
+   outputs/pingpair/pingpair-va-oh-stress-20261202-041658 --interruption-s 1.5 --interruptions-per-day 1
+   --stall-accounting elections-only --output outputs/figs/whatif/election_timeout-1x-noprevote-v6.json`
+   (flags finalized with the code), then render. Same X axis. v3–v5 files untouched.
+
+### Expected effect (to be confirmed by the run)
+
+- Monte Carlo: each AZ/Region outage that cuts off a live member adds one election at its end. Small next to the
+  outages themselves except at long timeouts (one more x_T, e.g. ≈ 90 s at T = 60 s).
+- Link silences: under load they last at most ≈ 12 ms (+ up to h = T/5 of heartbeat phase), so they add
+  elections only at T ≤ 10 ms. There they become per-link events (thousands per day at 5 ms) instead of
+  quorum events (≈ 0). T ≤ 10 ms gets worse; the earlier estimate already put it below 4.3 nines.
+- Interruption: unchanged from the earlier estimate (≈ U + 2RTT per day below 1.5 s, 1.5 s/day above), plus a
+  second election for T ≤ 0.75 s. Optimum still expected near T ≈ 50 ms, about 6 nines; long timeouts capped
+  near 4.75 nines.
+
+**Limits.** As before (one loaded hour, two hosts, stress-ng is not TiKV, user-chosen interruption), plus: the
+election law was measured with pre-vote on. Without pre-vote, an election skips the pre-vote round (about one RTT
+shorter) but split votes may change; we keep the measured law unchanged (conservative by ≈ 1 RTT per election).
+
+### v6 results (2026-12-04)
+
+User decisions: pre-vote off; network stalls cost availability only through the elections they cause, never by
+themselves (2026-12-04). Run locally (8 cores, 1,282 s of MC, $0) at commit a796f99 plus the v6 renderer:
+`python scripts/figs/election_timeout.py --no-pre-vote` (500,000 × 24 h runs per placement and timeout; loaded
+run `pingpair-va-oh-stress-20261202-041658`; leader cut off 1.5 s once per RSM-day). Outputs:
+`outputs/figs/whatif/election_timeout-1x-noprevote-v6.{json,csv,png,svg}`, log in `election-timeout-v6-logs/`.
+
+| T | Failures only (MC, no pre-vote) | + loaded stalls & link silences | **+ interruption (headline)** | Every-second sensitivity | Elections/RSM-day: stalls / links / interruption |
+|---:|---:|---:|---:|---:|---:|
+| 5 ms | 7.406 | 2.151 | **2.151** | 1.986 | 6,210 / 12,300 / 2 |
+| 10 ms | 7.395 | 3.782 | **3.780** | 2.408 | 118 / 252 / 2 |
+| 20 ms | 7.372 | 5.756 | **5.535** | 2.425 | 3.2 / 0 / 2 |
+| 50 ms | 7.310 | 7.310 | **5.700** | 2.425 | 0 / 0 / 2 |
+| 100 ms | 7.223 | 7.223 | **5.480** | 2.425 | 0 / 0 / 2 |
+| 500 ms | 6.833 | 6.833 | **4.859** | 2.423 | 0 / 0 / 2 |
+| 1 s | 6.592 | 6.592 | **4.888** | 2.424 | 0 / 0 / 0.97 |
+| 2 s | 6.325 | 6.325 | **6.325** | 2.423 | 0 / 0 / 0 |
+| 10 s | 5.655 | 5.655 | **5.655** | 2.423 | 0 / 0 / 0 |
+| 60 s | 4.883 | 4.883 | **4.883** | 2.422 | 0 / 0 / 0 |
+
+**Reading.**
+- *Monte Carlo without pre-vote:* disruptive rejoins after AZ/Region outages raise failure-driven elections from
+  0.0154 to 0.0167 per RSM-day and cost 0.006–0.033 nines against v3. Small.
+- *Loaded-host events* (elections only) matter only for T ≤ 20 ms. At 5 ms, about 18,500 elections a day (two
+  thirds from single-link silences, which now count without a quorum) leave 2.15 nines; at 20 ms, 3 a day.
+- *The interruption* costs two elections a day for T ≤ 0.75 s (the leader's loss, then the old leader's
+  higher-term rejoin) and one at 1 s. From T ≥ 1.5 s (U ≥ T exceeds 1.5 s) no member times out, so under the
+  elections-only rule it costs nothing. Hence the jump from 4.89 nines at 1 s to 6.33 at 2 s: **with this rule
+  the best timeout is T ≈ 2 s (6.33 nines)**, just above the interruption length. Below that, the local optimum
+  is 50 ms (5.70 nines).
+- *Every-second sensitivity:* counting the loaded stalls' frozen time adds ≈ 325 s/day and flattens everything to
+  ≈ 2.42 nines.
+
+**Caveat on the rule.** Elections-only treats the 1.5 s leader cut-off as free when no election follows, although
+commits wait for those 1.5 s. Counting just the interruption's frozen time (not the ms-scale stalls) would cost
+1.5 s/day at T ≥ 2 s (≈ 4.76 nines) and remove the jump; the result then depends on the choice of interruption
+duration, which is user-chosen rather than measured.
