@@ -77,6 +77,7 @@ def test_no_prevote_is_opt_in_only_every_default_protocol_keeps_pre_vote():
     common = importlib.util.module_from_spec(spec)
     import sys
     sys.path.insert(0, str(ROOT / "scripts/figs"))
+    sys.modules[spec.name] = common
     spec.loader.exec_module(common)
     for proto in (RaftLikeProtocol(Constant(2.0)), measured_raft_protocol(), common.protocol(),
                   common.protocol(legacy_exponential=True)):
