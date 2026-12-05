@@ -67,3 +67,19 @@ def test_rust_minority_region_outage_costs_one_election_per_outage_only_without_
         # ~ 200 runs x 24 h / (2 h + 10 min) outages; each costs exactly one 2 s election
         assert 1_800 < elections < 2_700
         assert downtime / elections == pytest.approx(2.0, rel=1e-6)
+
+
+def test_no_prevote_is_opt_in_only_every_default_protocol_keeps_pre_vote():
+    """The disruptive-rejoin logic is a standalone mode: nothing turns it on unless asked."""
+    import importlib.util
+    from powder.faults.election_profiles import measured_raft_protocol
+    spec = importlib.util.spec_from_file_location("figs_common_prevote", ROOT / "scripts/figs/common.py")
+    common = importlib.util.module_from_spec(spec)
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts/figs"))
+    spec.loader.exec_module(common)
+    for proto in (RaftLikeProtocol(Constant(2.0)), measured_raft_protocol(), common.protocol(),
+                  common.protocol(legacy_exponential=True)):
+        assert proto.pre_vote is True and proto.election_timeout_s is None and "no-prevote" not in proto.cache_tag
+        spec_json = protocol_spec(proto, rsm_size=5)
+        assert "pre_vote" not in spec_json and "election_timeout_s" not in spec_json
