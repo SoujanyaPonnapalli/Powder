@@ -11,7 +11,10 @@ component (wall and CPU seconds):
    centroid-table machine score, Gurobi knapsack fleets at fractions of ``rf5-blind``'s cost, a covering plus
    randomized packing passes per fleet -- and exact MC (500k runs) on every candidate.
 3. ``ilp``: min-cost Gurobi ILP (pilot_fleet_frontier.cost_tiebreak) with summed per-RSM unavailability capped at
-   N x (1 - target), i.e. the product bound at the target; budget = ``rf5-blind``'s cost.
+   N x (1 - target), i.e. the product bound at the target; budget = ``rf5-blind``'s cost. Winner's-curse guard
+   (``--min-batches``, default 3): every placement the ILP picks gets fresh-seed exact batches until it has
+   ``min_batches`` and the ILP re-solves on the updated means until all picks are fully scored, so the cost of
+   the guard scales with the picks, not with the candidates. Timed inside ``ilp`` (``rescore_mc_s``).
 4. ``joint``: the chosen deployment's joint availability (powder.faults.joint_mc deployment jobs).
 5. ``reilp`` (only if the joint availability is below the target): the cap is tightened by the observed
    joint/product unavailability ratio (x ``--reilp-margin``) and the ILP re-solved, then re-scored jointly; at most
@@ -109,6 +112,40 @@ def joint_weighted(placements, by_id, protocol, strategy, horizon_s, network, *,
             "runs": int(n.sum()), "chunks": k, "distinct_placements": len(users), "seed": seed}
 
 
+class TrackedExact(P.Exact):
+    """pilot_fleet_frontier.Exact that also keeps every batch's mean, so the picks' batch-to-batch spread
+    (relative noise) and first-batch optimism (winner's curse) can be measured."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.hist: dict[tuple[str, ...], list[float]] = {}
+
+    def _record(self, ids, mean: float) -> None:
+        self.hist.setdefault(ids, []).append(mean)
+        super()._record(ids, mean)
+
+
+def curse_stats(placements, exact: TrackedExact) -> dict:
+    """Over the deployment's distinct placements with >= 2 batches: unavailability of batch 0 (the screening
+    score the ILP selected on) vs the mean of the later, fresh-seed batches, and the batches' relative spread."""
+    first = later = 0.0
+    rel = []
+    n = 0
+    for ids, k in Counter(tuple(sorted(p)) for p in placements).items():
+        h = exact.hist.get(ids, [])
+        if len(h) < 2:
+            continue
+        u = [1 - x for x in h]
+        first += k * u[0]
+        later += k * float(np.mean(u[1:]))
+        if np.mean(u) > 0:
+            rel.append(float(np.std(u, ddof=1) / np.mean(u)))
+        n += 1
+    return {"placements_rescored": n, "batch0_unavailability_sum": first, "later_unavailability_sum": later,
+            "later_over_batch0": later / first if first > 0 else None,
+            "median_rel_sd_per_batch": float(np.median(rel)) if rel else None}
+
+
 def deployment_row(placements, price, exact) -> dict:
     used = {m for p in placements for m in p}
     mean = sum(exact(p) for p in placements) / len(placements)
@@ -138,7 +175,8 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
             by_id = {m.machine_id: m for m in machines}
             price = {m.machine_id: m.node_config.cost_per_hour for m in machines}
             n_exact = a.exact_runs or P.simple_exact_runs(1.0)
-            exact = P.Exact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
+            exact = TrackedExact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
+                                 min_batches=a.min_batches,
                             cache_path=cache / "exact.json")
         joint = lambda pls, seed: joint_weighted(pls, by_id, protocol, strategy, horizon_s, network,  # noqa: E731
                                                  runs=a.joint_runs, threads=a.mc_threads, seed=seed)
@@ -196,7 +234,7 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                     f"{len(placements)} placements so far")
             pool = list(dict.fromkeys([*placements, *base_pl]))
         with clock("candidates_exact"):
-            exact.batch(pool)
+            exact.batch([p for p in pool if p not in exact.counts])   # one screening batch each
         log(f"{len(pool)} candidates exactly scored ({n_exact} runs each); table {len(table.memo)} entries")
 
         # 3-5. min-cost ILP at the product bound, joint check, re-ILP with a tighter bound while below target
@@ -211,10 +249,10 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                 sol, rounds, ilp_s, mc_s = P.cost_tiebreak(
                     pool, warm, price, exact, exact, n_rsms, a.capacity, base["cost_per_hour"] * (1 + 1e-9),
                     tolerance_nines=0.0, cap_ppm=cap_ppm, threads=a.gurobi_threads,
-                    time_limit=a.ilp_time_limit)
+                    time_limit=a.ilp_time_limit, rounds=a.ilp_rounds)
             entry = {"iteration": it, "cap_ppm": cap_ppm, "product_bound_availability": 1 - cap_ppm / n_rsms / 1e6,
                      "rounds": rounds, "gurobi_s": ilp_s, "mc_s": mc_s, "wall_s": time.time() - t_ilp,
-                     "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
+                     "rescore_mc_s": mc_s, "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
             if sol is None:
                 entry["feasible"] = False
                 iters.append(entry)
@@ -229,6 +267,7 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                 t_j = time.time()
                 dep["joint"] = joint(pls, a.joint_seed)
                 entry["joint_s"] = time.time() - t_j
+            dep["winners_curse"] = curse_stats(pls, exact)
             entry.update(feasible=True, deployment=dep)
             iters.append(entry)
             ja = dep["joint"]["mean_availability"]
@@ -237,7 +276,9 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
             last_ok_cap = cap_ppm
             log(f"{name} {it}: ${dep['cost_per_hour']:.2f}/h ({dep['cost_per_hour'] / base['cost_per_hour']:.0%} "
                 f"of rf5-blind), product {dep['product_nines']:.3f}, joint {dep['joint']['nines']:.3f} vs target "
-                f"{nines(target):.3f} (Gurobi {ilp_s:.1f}s, joint {entry['joint_s']:.1f}s)")
+                f"{nines(target):.3f} (Gurobi {ilp_s:.1f}s, {rounds} rounds, pick re-scoring {mc_s:.1f}s, joint "
+                f"{entry['joint_s']:.1f}s; picks' later/first-batch unavailability "
+                f"{dep['winners_curse']['later_over_batch0']})")
             if ja >= target:
                 break
             # tighten the product cap by the observed joint/product unavailability gap
@@ -282,7 +323,13 @@ def main() -> int:
     ap.add_argument("--alpha", type=float, default=0.9)
     ap.add_argument("--passes", type=int, default=4)
     ap.add_argument("--exact-runs", type=int, default=None, help="default: pilot's 500k at 1x")
-    ap.add_argument("--joint-runs", type=int, default=500_000)
+    ap.add_argument("--min-batches", type=int, default=10,
+                    help="exact-MC batches (fresh seeds, --exact-runs each) a placement needs before the ILP may "
+                         "keep it: candidates get 1 when screened, the ILP's picks are re-scored until they have "
+                         "this many (pilot_fleet_frontier.Exact); 1 = screening scores only (the first sweep)")
+    ap.add_argument("--ilp-rounds", type=int, default=30, help="ILP <-> pick re-scoring rounds per solve")
+    ap.add_argument("--joint-runs", type=int, default=5_000_000,
+                    help="joint MC runs (rare long outages dominate: ~100 events needed for ~10%% s.e.)")
     ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
     ap.add_argument("--max-reilp", type=int, default=3)
     ap.add_argument("--reilp-margin", type=float, default=0.95,
