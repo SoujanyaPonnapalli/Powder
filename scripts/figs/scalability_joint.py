@@ -1,0 +1,310 @@
+"""Scalability of the fleet ILP at matched availability: cheapest deployment as available as ``rf5-blind`` (joint MC).
+
+    python scripts/figs/scalability_joint.py --num-rsms 1 10 100 1000 10000 --prices rho0 rho1 --capacity 500
+
+Plan: docs/plans/figs-06-scalability-joint.md. Per (N RSMs, price model), each in its own process, timing every
+component (wall and CPU seconds):
+
+1. ``baseline``: ``rf5-blind`` (scripts/experiment_sizing.baseline: region-balanced, blind to faults and prices);
+   its per-placement exact MC (the product bound) and its **joint** availability. The joint value is the target.
+2. ``candidates``: the default (simplified) candidate generation of scripts/pilot_fleet_frontier.py -- clusters +
+   centroid-table machine score, Gurobi knapsack fleets at fractions of ``rf5-blind``'s cost, a covering plus
+   randomized packing passes per fleet -- and exact MC (500k runs) on every candidate.
+3. ``ilp``: min-cost Gurobi ILP (pilot_fleet_frontier.cost_tiebreak) with summed per-RSM unavailability capped at
+   N x (1 - target), i.e. the product bound at the target; budget = ``rf5-blind``'s cost.
+4. ``joint``: the chosen deployment's joint availability (powder.faults.joint_mc deployment jobs).
+5. ``reilp`` (only if the joint availability is below the target): the cap is tightened by the observed
+   joint/product unavailability ratio (x ``--reilp-margin``) and the ILP re-solved, then re-scored jointly; at most
+   ``--max-reilp`` times.
+
+No caching: every run uses a fresh, empty cache directory (deleted afterwards), so all MC work is inside the timed
+run. Joint MC: the deployment job gets every *distinct* placement once and the user-RSM mean is weighted by
+multiplicity (with no gate RSMs the mean over users is linear in per-user availability and RSMs with the same
+machines have the same law, so this is the same estimand; the engine cost no longer grows with N for repeated
+placements). Rows: ``<output>/rows/<price>-n<N>.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import shutil
+import sys
+import tempfile
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+import scripts.pilot_fleet_frontier as P  # noqa: E402
+from powder.faults import FaultLibrary  # noqa: E402
+from powder.faults import catalogue as C  # noqa: E402
+from powder.faults import fleets as F  # noqa: E402
+from powder.faults.centroid_table import CentroidTable  # noqa: E402
+from powder.faults.convert import scenario_network_config  # noqa: E402
+from powder.faults.ilp import catalogue_machines  # noqa: E402
+from powder.faults.joint_mc import deployment_job, run_deployment_job  # noqa: E402
+from powder.simulation import Exponential, NodeReplacementStrategy, RaftLikeProtocol  # noqa: E402
+from scripts.experiment_sizing import baseline  # noqa: E402
+
+nines = P.nines
+
+
+class Clock:
+    """Wall and CPU seconds per named component (CPU includes threads and reaped children: Rust MC)."""
+
+    def __init__(self):
+        self.t: dict[str, dict[str, float]] = {}
+
+    def __call__(self, name: str):
+        clock = self
+
+        class _C:
+            def __enter__(self):
+                self.w, self.c = time.time(), P.cpu_s()
+
+            def __exit__(self, *exc):
+                d = clock.t.setdefault(name, {"wall_s": 0.0, "cpu_s": 0.0})
+                d["wall_s"] += time.time() - self.w
+                d["cpu_s"] += P.cpu_s() - self.c
+        return _C()
+
+
+def joint_weighted(placements, by_id, protocol, strategy, horizon_s, network, *, runs: int, threads: int,
+                   seed: int, chunk_runs: int = 2_000) -> dict:
+    """Joint availability of a deployment (no gates): distinct placements once, mean weighted by multiplicity.
+    The s.e. is from the spread of the per-chunk weighted means (chunks are independent run blocks)."""
+    counts = Counter(tuple(sorted(p)) for p in placements)
+    users = list(counts)
+    w = np.array([counts[u] for u in users], dtype=float)
+    w /= w.sum()
+    chunks = max(1, -(-runs // chunk_runs))
+    size = -(-runs // chunks)
+    spans = [(lo, min(runs, lo + size)) for lo in range(0, runs, size)]
+
+    def one(span):
+        lo, hi = span
+        rec = run_deployment_job(deployment_job(users, [], by_id, protocol, strategy, horizon_s, network,
+                                                runs=hi - lo, seed=seed + lo))
+        return rec["num_runs"], float(np.dot(w, rec["per_user_availability"])), rec["all_users_up"]["mean"]
+
+    with ThreadPoolExecutor(max(1, threads)) as tp:
+        parts = list(tp.map(one, spans))
+    n = np.array([p[0] for p in parts], dtype=float)
+    m = np.array([p[1] for p in parts])
+    mean = float(np.dot(n, m) / n.sum())
+    k = len(parts)
+    se = float(math.sqrt(np.dot(n, (m - mean) ** 2) / n.sum() / max(1, k - 1))) if k > 1 else float("nan")
+    return {"mean_availability": mean, "se": se, "nines": nines(mean),
+            "nines_ci95": [nines(mean - 1.96 * se), nines(min(mean + 1.96 * se, 1 - 1e-15))],
+            "all_users_up": float(np.dot(n, [p[2] for p in parts]) / n.sum()),
+            "runs": int(n.sum()), "chunks": k, "distinct_placements": len(users), "seed": seed}
+
+
+def deployment_row(placements, price, exact) -> dict:
+    used = {m for p in placements for m in p}
+    mean = sum(exact(p) for p in placements) / len(placements)
+    return {"cost_per_hour": sum(price[m] for m in used), "product_availability": mean,
+            "product_nines": nines(mean), "machines_used": len(used),
+            "spot": sum(int(m[1:]) >= 1000 for m in used),
+            "rf_counts": dict(sorted(Counter(len(p) for p in placements).items())),
+            "distinct_placements": len(set(tuple(sorted(p)) for p in placements)),
+            "placements": [list(p) for p in sorted(Counter(tuple(sorted(p)) for p in placements).items())]}
+
+
+def run_one(a, n_rsms: int, price_model: str) -> dict:
+    t0 = time.time()
+    clock = Clock()
+    log = lambda msg: print(f"[n{n_rsms} {price_model} {time.time() - t0:7.1f}s] {msg}", flush=True)  # noqa: E731
+    cache = Path(tempfile.mkdtemp(prefix=f"scal-{price_model}-n{n_rsms}-"))
+    P.MIP_GAP = float(a.mip_gap)
+    try:
+        with clock("setup"):
+            lib = FaultLibrary.load()
+            cat = P.filter_tier(C.load(ROOT / P.CATALOGUE), a.tier)
+            protocol = RaftLikeProtocol(election_time_dist=Exponential(0.2))
+            strategy = NodeReplacementStrategy(failure_timeout=600.0, default_node_config=None)
+            network = scenario_network_config(lib, P.SCENARIO).as_network_config(engine=True)
+            horizon_s = cat["horizon_h"] * 3600.0
+            machines = catalogue_machines(lib, cat, scenario_id=P.SCENARIO, price=price_model, capacity=a.capacity)
+            by_id = {m.machine_id: m for m in machines}
+            price = {m.machine_id: m.node_config.cost_per_hour for m in machines}
+            n_exact = a.exact_runs or P.simple_exact_runs(1.0)
+            exact = P.Exact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
+                            cache_path=cache / "exact.json")
+        joint = lambda pls, seed: joint_weighted(pls, by_id, protocol, strategy, horizon_s, network,  # noqa: E731
+                                                 runs=a.joint_runs, threads=a.mc_threads, seed=seed)
+
+        # 1. rf5-blind: product (exact per placement) and joint availability; the joint value is the target
+        with clock("baseline_build"):
+            dummy = lambda ms: type("S", (), {"availability": 0.0})()  # noqa: E731
+            b = baseline(machines, n_rsms, 5, a.capacity, cheap=False, seed=0, scorer=dummy)
+            base_pl = [tuple(sorted(p)) for p in b["placements"]]
+        with clock("baseline_exact"):
+            exact.batch(base_pl)
+        base = deployment_row(base_pl, price, exact)
+        with clock("baseline_joint"):
+            base["joint"] = joint(base_pl, a.joint_seed)
+        target = base["joint"]["mean_availability"]
+        log(f"rf5-blind ${base['cost_per_hour']:.2f}/h, {base['machines_used']} machines, "
+            f"{base['distinct_placements']} distinct placements: product {base['product_nines']:.3f}, "
+            f"joint {base['joint']['nines']:.3f} nines")
+
+        # 2. candidates: clusters + table score, fleets at fractions of rf5-blind's cost, packing, exact MC on all
+        with clock("candidates_gen"):
+            feats = F.features(machines)
+            labels, cent = F.kmeans_log(feats, k=a.clusters, seed=0)
+            med = F.medoids(feats, labels, cent)
+            table = CentroidTable([machines[i].node_config for i in med],
+                                  {f.machine_id: int(l) for f, l in zip(feats, labels)}, P.REGIONS,
+                                  {f.machine_id: f.region for f in feats}, protocol, strategy, horizon_s=horizon_s,
+                                  network=network, runs=max(2_000, P.exact_runs(1.0) // 5),
+                                  cache_path=cache / "table.json")
+            with ThreadPoolExecutor(a.mc_threads) as tp:
+                u_c = [1 - x for x in tp.map(lambda j: table.availability([j, j, j], (1, 1, 1)), range(len(cent)))]
+            lam = np.array([f.lam_t + f.lam_p for f in feats])
+            u = np.array([u_c[l] * lam[i] / lam[med[l]] for i, l in enumerate(labels)])
+            u_of = {f.machine_id: float(x) for f, x in zip(feats, u)}
+            feat_of = {f.machine_id: f for f in feats}
+            budgets = [fr * base["cost_per_hour"] for fr in a.budget_fractions]
+            placements, fleets_per_budget = set(), []
+            for bi, bud in enumerate(budgets):
+                fleets = F.fleets_for_budget(feats, u, bud, num_rsms=n_rsms, capacity=a.capacity,
+                                             sizes=a.fleet_sizes, repeats=a.fleet_repeats, alpha=a.alpha,
+                                             solver="gurobi")
+                fleets_per_budget.append(len(fleets))
+                for i, fl in enumerate(fleets):
+                    rng = random.Random(1000 * bi + i)
+                    ff = [feat_of[m] for m in sorted(fl)]
+                    rfs = [r for r in (3, 5, 7) if F.pack_pass(ff, r, 1, a.capacity, u_of, rng)]
+                    if not rfs:
+                        continue
+                    mix = F.balanced_mix(n_rsms, a.capacity * len(ff), rfs)
+                    for r, n_pass in F.split_passes(mix, a.passes).items():
+                        placements.update(F.pack_pass(ff, r, n_rsms, a.capacity, u_of, rng))
+                        for _ in range(n_pass):
+                            placements.update(F.pack_pass(ff, r, n_rsms, a.capacity, u_of, rng, noise=0.5, near=0.1))
+                log(f"budget {a.budget_fractions[bi]:g} x rf5 (${bud:.2f}/h): {len(fleets)} fleets, "
+                    f"{len(placements)} placements so far")
+            pool = list(dict.fromkeys([*placements, *base_pl]))
+        with clock("candidates_exact"):
+            exact.batch(pool)
+        log(f"{len(pool)} candidates exactly scored ({n_exact} runs each); table {len(table.memo)} entries")
+
+        # 3-5. min-cost ILP at the product bound, joint check, re-ILP with a tighter bound while below target
+        cap_ppm = n_rsms * (1.0 - target) * 1e6
+        iters = []
+        warm = base_pl
+        chosen, last_ok_cap = None, None
+        for it in range(1 + a.max_reilp):
+            name = "ilp" if it == 0 else "reilp"
+            t_ilp = time.time()
+            with clock(name):
+                sol, rounds, ilp_s, mc_s = P.cost_tiebreak(
+                    pool, warm, price, exact, exact, n_rsms, a.capacity, base["cost_per_hour"] * (1 + 1e-9),
+                    tolerance_nines=0.0, cap_ppm=cap_ppm, threads=a.gurobi_threads,
+                    time_limit=a.ilp_time_limit)
+            entry = {"iteration": it, "cap_ppm": cap_ppm, "product_bound_availability": 1 - cap_ppm / n_rsms / 1e6,
+                     "rounds": rounds, "gurobi_s": ilp_s, "mc_s": mc_s, "wall_s": time.time() - t_ilp,
+                     "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
+            if sol is None:
+                entry["feasible"] = False
+                iters.append(entry)
+                log(f"{name} {it}: infeasible at product bound {nines(entry['product_bound_availability']):.3f}")
+                if last_ok_cap is None:
+                    break
+                cap_ppm = math.sqrt(cap_ppm * last_ok_cap)   # back off halfway (geometrically) to the last cap
+                continue
+            pls = [it_.candidate.machine_ids for it_ in sol.selected for _ in range(it_.count)]
+            dep = deployment_row(pls, price, exact)
+            with clock("joint" if it == 0 else "rejoint"):
+                t_j = time.time()
+                dep["joint"] = joint(pls, a.joint_seed)
+                entry["joint_s"] = time.time() - t_j
+            entry.update(feasible=True, deployment=dep)
+            iters.append(entry)
+            ja = dep["joint"]["mean_availability"]
+            if chosen is None or ja >= target or ja > chosen["joint"]["mean_availability"]:
+                chosen = dep   # the reported deployment: the first match, else the most available so far
+            last_ok_cap = cap_ppm
+            log(f"{name} {it}: ${dep['cost_per_hour']:.2f}/h ({dep['cost_per_hour'] / base['cost_per_hour']:.0%} "
+                f"of rf5-blind), product {dep['product_nines']:.3f}, joint {dep['joint']['nines']:.3f} vs target "
+                f"{nines(target):.3f} (Gurobi {ilp_s:.1f}s, joint {entry['joint_s']:.1f}s)")
+            if ja >= target:
+                break
+            # tighten the product cap by the observed joint/product unavailability gap
+            # assume the joint/product unavailability ratio of this deployment carries over to the next one
+            cap_ppm = (n_rsms * (1.0 - target) * 1e6 * (1.0 - dep["product_availability"]) / max(1.0 - ja, 1e-300)
+                       * a.reilp_margin)
+            warm = base_pl
+        matched = chosen is not None and chosen["joint"]["mean_availability"] >= target
+        row = {"num_rsms": n_rsms, "price": price_model, "capacity": a.capacity, "tier": a.tier,
+               "exact_runs": n_exact, "joint_runs": a.joint_runs, "joint_seed": a.joint_seed,
+               "budget_fractions": a.budget_fractions, "fleets_per_budget": fleets_per_budget,
+               "candidates": len(pool), "table_entries": len(table.memo),
+               "rf5_blind": base, "target_joint_availability": target, "target_nines": nines(target),
+               "iterations": iters, "matched": matched, "ilp": chosen,
+               "savings_per_hour": (base["cost_per_hour"] - chosen["cost_per_hour"]) if chosen else None,
+               "times": clock.t, "seconds": time.time() - t0,
+               "optimizer_wall_s": sum(clock.t.get(k, {}).get("wall_s", 0.0) for k in
+                                       ("candidates_gen", "candidates_exact", "ilp", "joint", "reilp", "rejoint")),
+               "optimizer_cpu_s": sum(clock.t.get(k, {}).get("cpu_s", 0.0) for k in
+                                      ("candidates_gen", "candidates_exact", "ilp", "joint", "reilp", "rejoint")),
+               "args": {k: v for k, v in vars(a).items() if k not in ("num_rsms", "prices")},
+               "cpus": os.cpu_count()}
+        import gurobipy
+        row["gurobi_version"] = ".".join(map(str, gurobipy.gurobi.version()))
+        log(f"done: matched={matched}, optimizer {row['optimizer_wall_s']:.0f}s wall / {row['optimizer_cpu_s']:.0f}s CPU")
+        return row
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--num-rsms", type=int, nargs="+", default=[1, 10, 100, 1000, 10000])
+    ap.add_argument("--prices", nargs="+", default=["rho0", "rho1"])
+    ap.add_argument("--capacity", type=int, default=500, help="RSM replicas per machine")
+    ap.add_argument("--tier", choices=["all", "ondemand", "spot"], default="all")
+    ap.add_argument("--budget-fractions", type=float, nargs="+", default=[0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0],
+                    help="candidate fleets are built at these fractions of rf5-blind's $/h")
+    ap.add_argument("--clusters", type=int, default=16)
+    ap.add_argument("--fleet-sizes", type=int, default=4)
+    ap.add_argument("--fleet-repeats", type=int, default=2)
+    ap.add_argument("--alpha", type=float, default=0.9)
+    ap.add_argument("--passes", type=int, default=4)
+    ap.add_argument("--exact-runs", type=int, default=None, help="default: pilot's 500k at 1x")
+    ap.add_argument("--joint-runs", type=int, default=500_000)
+    ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
+    ap.add_argument("--max-reilp", type=int, default=3)
+    ap.add_argument("--reilp-margin", type=float, default=0.95,
+                    help="extra tightening factor on the unavailability cap per re-ILP")
+    ap.add_argument("--mip-gap", type=float, default=1e-5)
+    ap.add_argument("--ilp-time-limit", type=float, default=600.0)
+    ap.add_argument("--mc-threads", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--gurobi-threads", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--output", default="outputs/figs/scalability/joint-matched")
+    ap.add_argument("--resume", action="store_true", help="skip configurations whose row exists")
+    a = ap.parse_args()
+    rows = ROOT / a.output / "rows"
+    rows.mkdir(parents=True, exist_ok=True)
+    for n in a.num_rsms:          # sequential: timings never contend for CPU
+        for pm in a.prices:
+            out = rows / f"{pm}-n{n}.json"
+            if a.resume and out.exists():
+                continue
+            row = run_one(a, n, pm)
+            out.write_text(json.dumps(row, indent=1, default=str) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
