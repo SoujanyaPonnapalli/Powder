@@ -26,6 +26,10 @@ class NodeConfig:
         snapshot_download_time_dist: Distribution for wall-clock time (seconds) to
             download a full snapshot from a donor node.
         spawn_dist: Distribution for time (seconds) to spawn a fresh replacement node.
+        planned_period / planned_duration / planned_gap_max: periodic planned downtime (Rust engine only), drawn
+            as ``powder.faults.planned_downtime.schedule`` does with the ``equilibrium`` phase; None = none.
+        restart_delay: seconds a node stays down after an outage or planned window before it serves again
+            (Rust engine only; 0 = immediately).
     """
 
     region: str
@@ -37,6 +41,10 @@ class NodeConfig:
     snapshot_download_time_dist: Distribution
     spawn_dist: Distribution
     az: str | None = None
+    planned_period: Distribution | None = None
+    planned_duration: Distribution | None = None
+    planned_gap_max: float = 0.0
+    restart_delay: float = 0.0
 
     def __deepcopy__(self, memo: dict) -> "NodeConfig":
         # NodeConfig is effectively immutable (only distributions and primitives).
