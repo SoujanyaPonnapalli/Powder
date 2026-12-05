@@ -1,6 +1,9 @@
 # Sensitivity figure (Fig 11) rerun: 1,000 on-demand machines, current fleet ILP, joint-model check
 
-Status: **PLAN, awaiting approval** (2026-12-05). Nothing has run yet. Branch `sensitivity-ondemand-joint` (off
+Status: **APPROVED 2026-12-05, running.** User decisions: "Do the new ILP generation, optimize product availability,
+and then plot joint availability" -- i.e. the current default candidate generation (open question 1 below), the ILP
+objective stays the per-RSM independence product (no gates, open question 2), and the plotted truth is the joint
+estimate at 1x. Violation rule: the default (joint point estimate < SLA). Stage 1 started locally. Branch `sensitivity-ondemand-joint` (off
 `main` 11fbe49).
 
 ## Question
@@ -114,7 +117,7 @@ Fallback: stage 2 can also run locally (~16-24 h, $0) if you prefer no VM.
 4. **Where to run:** VM (default, about $5-8, cap $20) or local only.
 
 ## Checklist
-- [ ] 0 code + tests
+- [x] 0 code + tests (`tests/test_sensitivity_joint.py` 6/6; render smoke on synthetic data)
 - [ ] 1 m = 1 local, grid check
 - [ ] 2 VM sweep (8 m)
 - [ ] 3 joint selection + truths
