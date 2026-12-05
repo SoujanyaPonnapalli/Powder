@@ -1,0 +1,122 @@
+# Sensitivity figure (Fig 11) rerun: 1,000 on-demand machines, current fleet ILP, joint-model check
+
+Status: **PLAN, awaiting approval** (2026-12-05). Nothing has run yet. Branch `sensitivity-ondemand-joint` (off
+`main` 11fbe49).
+
+## Question
+Fig 11 asks what happens when the operator's assumed fault rates are m x the truth (the truth is 1x). The last run
+(2026-11-17, `outputs/figs/sensitivity-new/`, section "Sensitivity with the new scoring" of
+`figs-01-whatif-modeling-scale-sensitivity.md`) used three things that are now out of date: the 2,000-machine
+spot + on-demand catalogue, the old pipeline (min-batches 3, ILP <-> MC loop), and per-placement validation only.
+This rerun changes three things:
+1. **Catalogue:** the 1,000 on-demand machines only (`--tier ondemand` on
+   `machines-od1000-spot1000-seed0-az`).
+2. **Optimizer:** the current default fleet-ILP pipeline (merged 44cf1ff): Gurobi knapsack fleets, a
+   deterministic covering plus randomized packing passes ranked by the centroid-table score, exact MC on every
+   candidate (max(100k, 500k/sqrt(m)) runs), one Gurobi ILP, then the 0.01-nines cost tie-break.
+3. **Joint-model check:** a deployment is accepted only if the joint estimator (`powder/faults/joint_mc.py`, all
+   RSMs on shared fault timelines) at the **assumed** rates m also meets the SLA. If it does not, we re-select.
+
+## Fixed inputs (same as the 2026-11-17 run unless noted)
+- Scenario `canonical-central-az-aware@v3`, rho1 prices, 50 RSMs, capacity 5, 720 h horizon, Raft with
+  Exp(0.2/s) elections, node replacement after 600 s, and region/AZ outages unscaled.
+- SLA **5.0 nines**. The 1x on-demand frontier from the earlier pipeline (`outputs/figs/pareto-gates/ondemand`)
+  reached 5.39 nines at $9.79/h, so 5 nines lies inside the range.
+- No gate RSMs, as in Fig 11 (see open question 2).
+
+## Grid
+- m in **{0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4}**.
+- Budget fractions **{0.1, 0.125, 0.15, 0.175, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.75}** plus `--cheapest-budgets`.
+  These are denser than in the last run around the on-demand SLA cost, which is about 0.3-0.35 at 1x. Stage 1
+  checks that this grid brackets the SLA.
+- `--validate-runs 1000000`: each budget's final deployment is re-scored at rates m on independent seeds.
+
+## Selection with the joint check (new: `scripts/figs/sensitivity_joint.py`)
+For each m:
+1. Sort the saved deployments (`new_ilp`, feasible) by $/h. Candidates are the deployments whose validated
+   availability at rate m is at least the SLA.
+2. Starting from the cheapest candidate, run the joint MC **at rates m**: 1M runs, base seed 3e9 (disjoint from
+   the optimizer seeds, the validation seeds and `joint_validate`'s 2e9).
+3. If the joint point estimate is at least 5.0 nines, **accept**. Otherwise record a *joint violation*
+   (deployment, joint nines with its 95% CI) and move to the next-cheapest candidate. Repeat until one passes.
+4. If no saved deployment passes, re-run the pipeline for that m once, with budget fractions extended past the
+   largest that passed validation ({1.0, 1.25, 1.5}), and repeat steps 1-3 (stage 4). If that also fails, report
+   the point as "SLA unreachable at m".
+5. **Truth** for the accepted deployment, scored at 1x: (a) joint MC, 1M runs, seed 4e9 (the headline); (b) the
+   existing per-placement independent 1M-run truth (`sensitivity.py`, `SEED_OFFSET`), so the result can be
+   compared with the old Fig 11.
+
+Output: `outputs/figs/sensitivity-ondemand/sensitivity-joint.json`. It has one record per m: the accepted
+deployment, its cost, believed/validated/joint-at-m nines, every rejected deployment with its joint value, and both
+truths with CIs.
+
+Note: without gates, the joint mean is the same estimand as the per-RSM mean, because sharing machines changes no
+marginal law (`joint-final-estimator.md`). A joint violation therefore means that a fresh, whole-deployment estimate
+at the operator's own rates disagrees with the optimizer's scores (winner's curse or rare-event noise). It does not
+come from correlation. The joint run's per-run variance is higher because of shared region outages, which is why it
+uses 1M runs.
+
+## Figure
+The layout matches Fig 11. Top: true nines (joint at 1x, 95% CI) vs m, with the SLA line and the violating region
+shaded. Points that needed re-selection get a hollow marker at the first pick's joint-at-m value. Bottom: $/h vs m.
+An optional grey overlay shows the 2026-11-17 mixed-catalogue curve. Rendering: `render.py sensitivity-joint`,
+output `outputs/figs/sensitivity-ondemand/sensitivity-joint.{png,svg}`.
+
+## Code (stage 0; no experiment compute)
+- `scripts/figs/sensitivity_joint.py`: the selection loop above. It reuses `joint_availability`,
+  `common.machines(m, price)` and `sensitivity.py`'s truth function. `--joint-runs`, `--sla-nines`, `--threads`,
+  `--rows`. The joint function is injectable for tests.
+- `scripts/joint_validate.py`: add `--rate-scale` (score a row's deployments at rates other than the row's), so
+  the 1x truth can also be recomputed on its own.
+- `render.py`: a `sensitivity-joint` panel.
+- Tests (`tests/test_sensitivity_joint.py`, using a stub joint function): the cheapest candidate passes; one
+  violation followed by acceptance; none passes, which requests the stage-4 re-run; validated-below-SLA
+  deployments are skipped; the seeds are disjoint.
+
+## Stages and commands
+0. Code + tests (local): `python -m pytest tests/test_sensitivity_joint.py tests/test_joint_mc.py`.
+1. **m = 1 locally (8 cores, ~1 h, $0).** This checks the grid and timing, and gives the m = 1 point:
+   ```
+   python scripts/pilot_fleet_frontier.py --tier ondemand --scales 1 --prices rho1 \
+     --budget-fractions 0.1 0.125 0.15 0.175 0.2 0.25 0.3 0.35 0.4 0.5 0.75 --cheapest-budgets \
+     --validate-runs 1000000 --workers 1 --mc-threads 8 --gurobi-threads 8 \
+     --output outputs/figs/sensitivity-ondemand --cache-dir outputs/figs/sensitivity-ondemand/cache
+   ```
+   Gate: some validated deployment is below 5 nines and some is above. If not, I adjust the fractions and report
+   before stage 2.
+2. **The other 8 m values on a VM.** `infra/cpu/cpu_vm.sh` on a c7i.8xlarge (32 vCPU, ~$1.4/h),
+   `POWDER_CPU_HANDLE=sens-ondemand`, `POWDER_CPU_MAX_MIN=420`. The command is the same with
+   `--scales 0.25 0.35 0.5 0.7 1.4 2 2.8 4 --workers 4 --mc-threads 8 --gurobi-threads 8 --resume`.
+   Estimate 3-5 h (the 2026-11-17 sweep took 75 min; the simplified pipeline uses ~3x the CPU), about $5-8.
+   **Hard cap $20**: I tear down and report if spend would pass it.
+3. Joint selection + truth on the same VM, right after stage 2 (~30-60 min at 32 threads; 9 m x 2-4 joint runs
+   of 1M at ~1 min each, plus 1M per-placement truths):
+   `python scripts/figs/sensitivity_joint.py --rows outputs/figs/sensitivity-ondemand/rows --joint-runs 1000000 --threads 32`.
+   Then rsync the results back, run `down`, and verify teardown.
+4. Conditional: the extended-budget pipeline re-run for any m with no passing deployment (same VM if it is still
+   up; counted in the same $20 cap).
+5. Render, write the results section here, and commit on this branch. Merging into local main happens only when
+   you ask.
+
+Fallback: stage 2 can also run locally (~16-24 h, $0) if you prefer no VM.
+
+## Open questions
+1. **"New ILP Markov generation strategy":** I read this as the current default candidate generation
+   (knapsack fleets + coverings + randomized passes ranked by the centroid-table MC score, exact MC on every
+   candidate). Main has no separate Markov-based candidate generator; Markov is used only by the legacy
+   random-menu comparison and by PD's gradient table. If you mean something else, such as unmerged work on
+   another branch, point me to it.
+2. **Gates:** should the run add TiDB gates (`--gate meta:45 --gate system:45`)? With gates, the joint check
+   also tests the gate-overlap and correlation effects. Without them it is purely an independent re-check.
+   Default: no gates, as in Fig 11.
+3. **Violation rule:** a joint point estimate below 5.0 nines (default; stricter for the operator). The
+   alternative is the joint 95% upper bound below 5.0, i.e. a statistically clear miss.
+4. **Where to run:** VM (default, about $5-8, cap $20) or local only.
+
+## Checklist
+- [ ] 0 code + tests
+- [ ] 1 m = 1 local, grid check
+- [ ] 2 VM sweep (8 m)
+- [ ] 3 joint selection + truths
+- [ ] 4 conditional re-runs
+- [ ] 5 figure + results + commit
