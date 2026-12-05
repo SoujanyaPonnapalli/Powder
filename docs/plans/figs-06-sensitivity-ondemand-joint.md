@@ -6,6 +6,23 @@ objective stays the per-RSM independence product (no gates, open question 2), an
 estimate at 1x. Violation rule: the default (joint point estimate < SLA). Stage 1 started locally. Branch `sensitivity-ondemand-joint` (off
 `main` 11fbe49).
 
+## Revision 2026-12-05 (after stage 1; supersedes the SLA, grid and VM size below)
+- Stage 1 (m = 1, fraction grid, local) was stopped after 2 budgets. On-demand only, every budget below
+  $11.08/h was infeasible (cheapest feasible fleet ~$9.8/h, from the RF3 cheapest-first baseline), and $11.08/h
+  already validated at 5.84 nines. The 1x on-demand frontier spans ~5.4-6.0 nines, so a 5-nine SLA never binds.
+  Partial output: `outputs/figs/sensitivity-ondemand-stage1-fractions/` (its exact cache is reused).
+- **SLA target (user decision):** a test at the high-fault end sets it. Joint MC (1M runs, no gates, seed 2e9) of
+  every 4x deployment; target = the best joint nines at 4x rounded down to 0.05 (`target.json`). Then for every m,
+  pick the cheapest deployment whose product (validated) availability meets the target, check it with the joint
+  estimator at m (seed 3e9), and re-select on a violation, as below.
+- **Budgets (user decision):** absolute, shared by every m: `--budgets-usd 10.1 10.4 10.8 11.3 12.25 13.5 16 20 31`
+  plus `--cheapest-budgets` (adds the RF 3/5/7 cheapest-first costs, ~$9.79 / $17.5 / $24.9 at 1x).
+- **VM (user decision: VM):** c7i.16xlarge (64 vCPU, ~$2.86/h), `POWDER_CPU_HANDLE=sens-ondemand`,
+  `POWDER_CPU_MAX_MIN=390`, hard cap $20 total. Driver: `scripts/figs/run_sensitivity_ondemand.sh` (all 9 m in
+  parallel; 4x joint test as soon as its row lands; then selection at the target).
+- Note: without gates the joint *mean* has the same expectation as the product; the joint run also reports the
+  all-RSMs-up fraction (`all_users_up`), which is much lower. The target uses the mean.
+
 ## Question
 Fig 11 asks what happens when the operator's assumed fault rates are m x the truth (the truth is 1x). The last run
 (2026-11-17, `outputs/figs/sensitivity-new/`, section "Sensitivity with the new scoring" of
@@ -118,7 +135,7 @@ Fallback: stage 2 can also run locally (~16-24 h, $0) if you prefer no VM.
 
 ## Checklist
 - [x] 0 code + tests (`tests/test_sensitivity_joint.py` 6/6; render smoke on synthetic data)
-- [ ] 1 m = 1 local, grid check
+- [x] 1 m = 1 local, grid check -> failed usefully (5 nines never binds on-demand); revised above
 - [ ] 2 VM sweep (8 m)
 - [ ] 3 joint selection + truths
 - [ ] 4 conditional re-runs
