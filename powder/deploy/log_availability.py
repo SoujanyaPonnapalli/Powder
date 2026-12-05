@@ -372,7 +372,9 @@ def compute(inp: Inputs) -> dict:
         rsms[str(rid)] = {"class": klass.get(rid, "user"), "present_s": present,
                           "unavailable_s": sum(inside.values()), "by_cause": dict(inside),
                           "unavailability": sum(inside.values()) / present if present else None,
-                          "intervals": [[s, e, c] for s, e, c in segs][:MAX_INTERVALS]}
+                          # clipped to the Region's lifetime (a merged-away Region otherwise ran on to the window end)
+                          "intervals": [[max(s, a), min(e, b), c] for s, e, c in segs for a, b in iv
+                                        if min(e, b) > max(s, a)][:MAX_INTERVALS]}
     user = [v for v in rsms.values() if v["class"] == "user"]
     any_user: Intervals = []
     for rid, v in rsms.items():
