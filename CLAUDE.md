@@ -24,6 +24,8 @@ Each chat will detail a specific action item to take. We will make a plan that w
 - Powder mode (PD places replicas with Markov gradients): plan `docs/plans/tidb-pd-gradient-live.md`, patch
   `infra/tidb/patches/pd-powder-gradients.patch`, build `bash infra/tidb/build_pd_powder.sh`, code in `powder/deploy/`
   (`live_table`, `powder_install`, `table_updater`, `repair_worker`, `powder_agent`, `powder_report`).
+- Paper figures: LazyLog (SOSP '24) style, gnuplot EPS + LaTeX snippet. Read `paper/figs/STYLE.md` first; every
+  figure loads `paper/figs/lazylog.gp`; reference figure `paper/figs/pareto/`.
 
 ## Conventions
 

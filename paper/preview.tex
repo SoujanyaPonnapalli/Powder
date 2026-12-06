@@ -1,0 +1,14 @@
+% Preview of the Pareto figure at paper scale, in the ACM sigplan 10pt format SOSP uses (as LazyLog did).
+%   cd paper && pdflatex preview.tex
+\documentclass[sigplan,10pt,nonacm]{acmart}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{lipsum}
+\settopmatter{printfolios=false,printccs=false,printacmref=false}
+\begin{document}
+\title{Pareto figure preview}
+\maketitle
+\section{Evaluation}
+\input{figs/pareto/pareto-figure.tex}
+\lipsum[1-3]
+\end{document}
