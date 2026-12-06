@@ -124,6 +124,16 @@ class TrackedExact(P.Exact):
         self.hist.setdefault(ids, []).append(mean)
         super()._record(ids, mean)
 
+    #: after screening: each batch() call brings every listed placement to ``min_batches`` (Exact.batch adds one
+    #: per call, so a pick would otherwise have to be picked ``min_batches`` ILP rounds running before it counts)
+    full = False
+
+    def batch(self, placements) -> None:
+        todo = [tuple(sorted(p)) for p in placements]
+        super().batch(todo)
+        while self.full and any(self.needs(p) for p in todo):
+            super().batch([p for p in todo if self.needs(p)])
+
 
 def curse_stats(placements, exact: TrackedExact) -> dict:
     """Over the deployment's distinct placements with >= 2 batches: unavailability of batch 0 (the screening
@@ -235,6 +245,7 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
             pool = list(dict.fromkeys([*placements, *base_pl]))
         with clock("candidates_exact"):
             exact.batch([p for p in pool if p not in exact.counts])   # one screening batch each
+        exact.full = True   # from here on, a pick is re-scored to min_batches in the round it is picked
         log(f"{len(pool)} candidates exactly scored ({n_exact} runs each); table {len(table.memo)} entries")
 
         # 3-5. min-cost ILP at the product bound, joint check, re-ILP with a tighter bound while below target
@@ -255,8 +266,11 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                      "rescore_mc_s": mc_s, "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
             if sol is None:
                 entry["feasible"] = False
+                entry["reason"] = ("no fully re-scored selection within the round limit" if rounds >= a.ilp_rounds
+                                   else "infeasible")
                 iters.append(entry)
-                log(f"{name} {it}: infeasible at product bound {nines(entry['product_bound_availability']):.3f}")
+                log(f"{name} {it}: {entry['reason']} at product bound {nines(entry['product_bound_availability']):.3f} "
+                    f"({rounds} rounds, Gurobi {ilp_s:.1f}s, re-scoring {mc_s:.1f}s)")
                 if last_ok_cap is None:
                     break
                 cap_ppm = math.sqrt(cap_ppm * last_ok_cap)   # back off halfway (geometrically) to the last cap
@@ -327,7 +341,7 @@ def main() -> int:
                     help="exact-MC batches (fresh seeds, --exact-runs each) a placement needs before the ILP may "
                          "keep it: candidates get 1 when screened, the ILP's picks are re-scored until they have "
                          "this many (pilot_fleet_frontier.Exact); 1 = screening scores only (the first sweep)")
-    ap.add_argument("--ilp-rounds", type=int, default=30, help="ILP <-> pick re-scoring rounds per solve")
+    ap.add_argument("--ilp-rounds", type=int, default=200, help="ILP <-> pick re-scoring rounds per solve")
     ap.add_argument("--joint-runs", type=int, default=5_000_000,
                     help="joint MC runs (rare long outages dominate: ~100 events needed for ~10%% s.e.)")
     ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
