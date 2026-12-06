@@ -47,7 +47,12 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(ROOT / "outputs/ilp-ablation"))
     ap.add_argument("--arm", default="G500K")
+    ap.add_argument("--names", choices=["paper", "powder"], default="paper",
+                    help="legend names: paper (ILP / price-blind / cheapest-first) or powder (Powder / random / min cost)")
     a = ap.parse_args()
+    powder = a.names == "powder"
+    base_names = ({"blind": ("Random placement", "o"), "cheap": ("Min cost placement", "s")} if powder
+                  else PARETO_BASELINES)
     root = Path(a.root)
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.6), squeeze=False)
     for ax, pm in zip(axes[0], ("rho0", "rho1")):
@@ -63,21 +68,21 @@ def main() -> int:
             ax.errorbar([c], [n], yerr=[[n - lo], [hi - n]], fmt="o", ms=5.5, color=BLUE, mec="white", mew=1.2,
                         ecolor=BLUE, elinewidth=0.8, zorder=5)
         for name, (bc, bn) in sorted(baselines(root, a.arm, pm).items()):
-            ax.plot([bc], [bn], PARETO_BASELINES[name.split("-")[1]][1], ms=7, mfc="white", mec=INK2, mew=1.3, zorder=4)
+            ax.plot([bc], [bn], base_names[name.split("-")[1]][1], ms=7, mfc="white", mec=INK2, mew=1.3, zorder=4)
             ax.annotate(f"RF{name[2]}", (bc, bn), xytext=(6, -3), textcoords="offset points", fontsize=7, color=INK2)
         ax.set_xlabel("Cluster cost, $/h (machines)")
         ax.set_ylabel("Availability (nines)")
-    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="ILP Pareto frontier"),
+    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="Powder Pareto frontier" if powder else "ILP Pareto frontier"),
                plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white",
-                          label="ILP (Gurobi, 500k runs): max availability at budget"),
+                          label="Powder placement" if powder else "ILP (Gurobi, 500k runs): max availability at budget"),
                *[plt.Line2D([], [], ls="", marker=mk, ms=7, mfc="white", mec=INK2, label=lb)
-                 for lb, mk in PARETO_BASELINES.values()]]
+                 for lb, mk in base_names.values()]]
     fig.legend(handles=handles, loc="upper center", ncol=2, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
-    fig.text(0.01, -0.01, "ILP: budgets 10-100% of the unrestricted cost, mean of 3 seeds (whiskers: seed range), "
+    fig.text(0.01, -0.01, ("Powder" if powder else "ILP") + ": budgets 10-100% of the unrestricted cost, mean of 3 seeds (whiskers: seed range), "
              "independent validation at 500k runs per placement. Baselines: 500k-run scores. 50 RSMs, 720 h, "
              "no network cost.", fontsize=6.5, color=MUTED)
     fig.tight_layout(rect=(0, 0.01, 1, 0.9))
-    R.save(fig, root / "pareto-x1")
+    R.save(fig, root / ("pareto-x1-powder" if powder else "pareto-x1"))
     return 0
 
 
