@@ -38,6 +38,20 @@ class TransitionProblem:
     max_replica_moves: int | None = None
 
 
+#: What the fleet ILP minimizes per RSM: "sum" = unavailability 1 - a (max mean availability), "product" = -log a
+#: (max product of availabilities, i.e. all RSMs up if independent). Set per process, like a solver option.
+LOSS = "sum"
+
+
+def loss(a: float) -> float:
+    """Per-RSM loss of availability ``a`` under :data:`LOSS` (the ILP's objective and cap use it)."""
+    if LOSS == "sum":
+        return 1.0 - a
+    if LOSS == "product":
+        return -math.log(max(a, 1e-300))
+    raise ValueError(f"unknown LOSS {LOSS!r}")
+
+
 def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: dict[str, float], *,
                              capacity: int, num_rsms: int, budget: float | None,
                              warm_start: Sequence[tuple[str, ...]] = (), time_limit: float = 120.0,
@@ -102,9 +116,9 @@ def solve_unique_cost_gurobi(candidates: Sequence[PlacementCandidate], price: di
         bill += gp.quicksum(rsm_cost[j] * x[j] for j in range(len(candidates)) if rsm_cost[j])
     if budget is not None:
         model.addConstr(bill <= budget)
-    unavailability = gp.quicksum((1.0 - c.availability) * 1e6 * x[j] for j, c in enumerate(candidates))
+    unavailability = gp.quicksum(loss(c.availability) * 1e6 * x[j] for j, c in enumerate(candidates))
     if gates:
-        unavailability += gp.quicksum(weight * (1.0 - gates[g][k].availability) * 1e6 * v for (g, k), v in z.items())
+        unavailability += gp.quicksum(weight * loss(gates[g][k].availability) * 1e6 * v for (g, k), v in z.items())
     if minimize_cost:
         if max_unavailability_ppm is None:
             raise ValueError("minimize_cost needs max_unavailability_ppm")
