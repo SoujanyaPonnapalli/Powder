@@ -1,0 +1,4357 @@
+{
+ "schema_version": 3,
+ "timeouts_s": [
+  0.005,
+  0.01,
+  0.02,
+  0.05,
+  0.1,
+  0.2,
+  0.5,
+  1,
+  2,
+  5,
+  10,
+  20,
+  30,
+  60
+ ],
+ "runs": 500000,
+ "horizon_h": 24.0,
+ "scenario_id": "scenario/canonical-central-az-aware@v3",
+ "catalogue": "data/fault_library/catalogue/machines-od1000-spot1000-seed0-az.json.gz",
+ "pre_vote": false,
+ "catalogue_sha256": "84cae6506a02e12e3850751c2bb75d9dc152ff315b9e4e2619be5ee8ba556975",
+ "script_sha256": "51520153f80a179a3c255b79e7476f14fe418aa4bf98392cd2b193371d72574e",
+ "vote_round_s": 0.028,
+ "client_slo_s": 0.0,
+ "packet_loss_probability": 0.001,
+ "availability_metric": "protocol time availability; every unavailable second counted for failures and stalls",
+ "election_model": {
+  "name": "measured-scaled",
+  "description": "x_T = (x - 2RTT) * T + 2RTT for each measured T=1s duration x of the RSM's size, weights kept",
+  "two_rtt_s": {
+   "3": 0.095,
+   "5": 0.027,
+   "7": 0.028
+  },
+  "profiles": {
+   "3": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf3-t1-va-oh-or@v1.json",
+    "profile_sha256": "f22ba7b02dabd3e593836744c1aea02a175fdb2930c7ca68be7e160ffcb00cb0"
+   },
+   "5": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf5-t1-va-oh-or@v1.json",
+    "profile_sha256": "b2dc39c6a0af76558a3bf1f4e184b3d7fb342d80cc8ecca95cda4decffa77a82"
+   },
+   "7": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf7-t1-va-oh-or@v1.json",
+    "profile_sha256": "494f5968a87764c4ffc73e127c2020849455970bf78193b7f6bb76dc4e863acb"
+   }
+  },
+  "rsm_size_to_profile": {
+   "5": 5,
+   "7": 7
+  },
+  "detection_for_stalls": "U = T * (x - 2RTT) (empirical); vote = 2RTT"
+ },
+ "stall_model": "no pre-vote: every silence outlasting some member's timeout costs one election",
+ "arrival_model": "Poisson stall onsets; exponential inter-arrival times; rate per otherwise healthy leader",
+ "composition": "per-placement A_MC * exp(-election load from measured events and interruption)",
+ "scenarios": {
+  "loaded+interruption": {
+   "rate_per_h": 0.0,
+   "x_m": 0.05,
+   "alpha": 1.5,
+   "max_s": null,
+   "measured": {
+    "run": "/home/ubuntu/Powder/.claude/worktrees/election-whatif-joint/outputs/pingpair/pingpair-va-oh-stress-20261202-041658"
+   },
+   "interruption": {
+    "duration_s": 1.5,
+    "per_day": 1.0
+   }
+  },
+  "loaded": {
+   "rate_per_h": 0.0,
+   "x_m": 0.05,
+   "alpha": 1.5,
+   "max_s": null,
+   "measured": {
+    "run": "/home/ubuntu/Powder/.claude/worktrees/election-whatif-joint/outputs/pingpair/pingpair-va-oh-stress-20261202-041658"
+   }
+  },
+  "loaded+interruption every-second": {
+   "rate_per_h": 0.0,
+   "x_m": 0.05,
+   "alpha": 1.5,
+   "max_s": null,
+   "measured": {
+    "run": "/home/ubuntu/Powder/.claude/worktrees/election-whatif-joint/outputs/pingpair/pingpair-va-oh-stress-20261202-041658"
+   },
+   "interruption": {
+    "duration_s": 1.5,
+    "per_day": 1.0
+   },
+   "accounting": "every-second"
+  }
+ },
+ "scenario_note": "measured: loaded 1 h ping-pair events; interruption duration and rate user-chosen; election law measured at T = 1 s with pre-vote on and scaled",
+ "ci_note": "95% normal MC intervals conditional on fixed overlay parameters; exclude stall-model uncertainty",
+ "limitations": [
+  "the T-scaling is an extrapolation of one T = 1 s measurement: split-vote odds, tick granularity and heartbeat phase are assumed to scale with T; only T = 1 s is measured",
+  "2RTT is a per-RF median from asynchronous TiKV log times, held fixed for every T",
+  "T <= 2RTT is idealized: the timeout is no longer than the vote rounds it precedes",
+  "measured laws: TiKV 8.5.8, hibernation off, Virginia/Ohio/Oregon, low load, peer-network blackhole faults",
+  "stationary independent residual stalls; no correlated host stalls or load-induced election feedback",
+  "independent heartbeat-loss rare-event approximation; not TCP or correlated burst loss",
+  "residual non-crash stalls only; exclude baseline restart/reboot, maintenance and regional-failure episodes",
+  "heartbeat interval T/5 co-varies with T; not a sweep of only one TiKV configuration option",
+  "protocol time availability is not request-success probability with retries and deadlines"
+ ],
+ "deployments": {
+  "1x": {
+   "row": "outputs/figs/deployments/rows/x1-rho1.json",
+   "row_sha256": "2c43152c36a867d4a7630cea86050d8eb5e39689ffe2ed6bf9405fdd2e8c3203",
+   "budget": "0.5",
+   "rate_scale": 1.0,
+   "price": "rho1",
+   "num_rsms": 50,
+   "rf_counts": {
+    "5": 20,
+    "7": 30
+   },
+   "unique_placements": 10,
+   "results": [
+    {
+     "timeout_s": 0.005,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999733489909,
+      "downtime_s_per_day": 0.002302647183327622,
+      "se": 1.4301056782153208e-08,
+      "nines": 7.57428634297414,
+      "availability_ci95": [
+       0.9999999453189197,
+       1.0
+      ],
+      "nines_ci95": [
+       7.262162913693157,
+       null
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166844,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-07,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.03324467851849534,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 6209.64725344645,
+       "measured_link_elections_per_day": 12253.03977331172,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.007063000083190893,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 4.0055587123592366e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.007063000083230653,
+       "uptime_factor": 0.9929369999167693,
+       "mean_availability": 0.9929369734221286,
+       "downtime_s_per_day": 610.245496328088,
+       "se": 1.4200048416910573e-08,
+       "nines": 2.1510091595139227,
+       "availability_ci95": [
+        0.9929369455900338,
+        0.9929370012542235
+       ],
+       "nines_ci95": [
+        2.1510074481652164,
+        2.151010870869373
+       ],
+       "total_elections_per_rsm_day": 18464.703711261987
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-07,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.03324467851849534,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 6209.64725344645,
+       "measured_link_elections_per_day": 12253.03977331172,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.007062235976169398,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 4.0055587123592366e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.007062235976209157,
+       "uptime_factor": 0.9929377640237909,
+       "mean_availability": 0.99293773752913,
+       "downtime_s_per_day": 610.1794774831724,
+       "se": 1.4200059344448475e-08,
+       "nines": 2.1510561458026203,
+       "availability_ci95": [
+        0.9929377096970137,
+        0.9929377653612462
+       ],
+       "nines_ci95": [
+        2.1510544342674356,
+        2.15105785734455
+       ],
+       "total_elections_per_rsm_day": 18462.703711261987
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-07,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.03324467851849534,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 6209.64725344645,
+       "measured_link_elections_per_day": 12253.03977331172,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.010333687210294894,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 4.0055587123592366e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.010333687210334518,
+       "uptime_factor": 0.9896663127896655,
+       "mean_availability": 0.9896662863829415,
+       "downtime_s_per_day": 892.8328565138529,
+       "se": 1.4153274134589207e-08,
+       "nines": 1.985743578425602,
+       "availability_ci95": [
+        0.9896662586425242,
+        0.9896663141233588
+       ],
+       "nines_ci95": [
+        1.985742412581992,
+        1.9857447442723415
+       ],
+       "total_elections_per_rsm_day": 18464.703711261987
+      }
+     }
+    },
+    {
+     "timeout_s": 0.01,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999722540924,
+      "downtime_s_per_day": 0.0023972464141763794,
+      "se": 1.4301639755528346e-08,
+      "nines": 7.556801064800373,
+      "availability_ci95": [
+       0.9999999442228785,
+       1.0
+      ],
+      "nines_ci95": [
+       7.253543902383977,
+       null
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166844,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944776e-08,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.038889357036990674,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 117.75397667020148,
+       "measured_link_elections_per_day": 251.82466007714424,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.00016597862177120557,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 2.3398511404852854e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.00016597862179459997,
+       "uptime_factor": 0.9998340213782054,
+       "mean_availability": 0.9998339936361166,
+       "downtime_s_per_day": 14.342949839527463,
+       "se": 1.4299265989072322e-08,
+       "nines": 3.7798752628847847,
+       "availability_ci95": [
+        0.9998339656095553,
+        0.9998340216626779
+       ],
+       "nines_ci95": [
+        3.779801947902892,
+        3.779948590245361
+       ],
+       "total_elections_per_rsm_day": 371.59532119925365
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944776e-08,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.038889357036990674,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 117.75397667020148,
+       "measured_link_elections_per_day": 251.82466007714424,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.00016507855434924352,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 2.3398511404852854e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.00016507855437263797,
+       "uptime_factor": 0.9998349214456274,
+       "mean_availability": 0.9998348937035137,
+       "downtime_s_per_day": 14.265184016412036,
+       "se": 1.4299278861512344e-08,
+       "nines": 3.7822363641866836,
+       "availability_ci95": [
+        0.9998348656769271,
+        0.9998349217301004
+       ],
+       "nines_ci95": [
+        3.782162649499765,
+        3.7823100913876395
+       ],
+       "total_elections_per_rsm_day": 369.59532119925365
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944776e-08,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.038889357036990674,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 117.75397667020148,
+       "measured_link_elections_per_day": 251.82466007714424,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.0039067310015182604,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 2.3398511404852854e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.003906731001541567,
+       "uptime_factor": 0.9960932689984584,
+       "mean_availability": 0.9960932413601893,
+       "downtime_s_per_day": 337.54394647964574,
+       "se": 1.4245767096122542e-08,
+       "nines": 2.4081834187307396,
+       "availability_ci95": [
+        0.9960932134384858,
+        0.9960932692818928
+       ],
+       "nines_ci95": [
+        2.408180314828108,
+        2.4081865226555554
+       ],
+       "total_elections_per_rsm_day": 371.59532119925365
+      }
+     }
+    },
+    {
+     "timeout_s": 0.02,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.999999970064011,
+      "downtime_s_per_day": 0.0025864694514154962,
+      "se": 1.4302693701886518e-08,
+      "nines": 7.523806389121005,
+      "availability_ci95": [
+       0.9999999420307313,
+       0.9999999980972907
+      ],
+      "nines_ci95": [
+       7.2368021782126775,
+       8.720627553737176
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166846,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972388e-08,
+       "timeout_exceedance_probability": 0.9997434022841614,
+       "mean_blocked_s_per_stall": 0.05016582944440765,
+       "mean_vote_s_per_stall": 0.027593017488906236,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 3.1457051961823974,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 2.8738268038738223e-06,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.506997354548298e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 2.873826818943752e-06,
+       "uptime_factor": 0.9999971261731812,
+       "mean_availability": 0.9999970962372742,
+       "downtime_s_per_day": 0.2508850995113221,
+       "se": 1.4302652598421775e-08,
+       "nines": 5.537038873879206,
+       "availability_ci95": [
+        0.9999970682040751,
+        0.9999971242704733
+       ],
+       "nines_ci95": [
+        5.53286626314595,
+        5.541251963411709
+       ],
+       "total_elections_per_rsm_day": 5.162389822136356
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972388e-08,
+       "timeout_exceedance_probability": 0.9997434022841614,
+       "mean_blocked_s_per_stall": 0.05016582944440765,
+       "mean_vote_s_per_stall": 0.027593017488906236,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 3.1457051961823974,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 1.7122851599304983e-06,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.506997354548298e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 1.712285175000445e-06,
+       "uptime_factor": 0.999998287714825,
+       "mean_availability": 0.9999982577788833,
+       "downtime_s_per_day": 0.1505279044835106,
+       "se": 1.430266921159613e-08,
+       "nines": 5.758896726669518,
+       "availability_ci95": [
+        0.9999982297456517,
+        0.9999982858121149
+       ],
+       "nines_ci95": [
+        5.751964330168563,
+        5.7659415785723525
+       ],
+       "total_elections_per_rsm_day": 3.1623898221363564
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972388e-08,
+       "timeout_exceedance_probability": 0.9997434022841614,
+       "mean_blocked_s_per_stall": 0.05016997301761636,
+       "mean_vote_s_per_stall": 0.027593017488906236,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 3.1457051961823974,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.003759996119564649,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.506997354548298e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.003759996119579662,
+       "uptime_factor": 0.9962400038804203,
+       "mean_availability": 0.9962399740569882,
+       "downtime_s_per_day": 324.86624147622257,
+       "se": 1.4248915629067888e-08,
+       "nines": 2.424809158564888,
+       "availability_ci95": [
+        0.9962399461291135,
+        0.9962400019848628
+       ],
+       "nines_ci95": [
+        2.424805932822033,
+        2.4248123843317027
+       ],
+       "total_elections_per_rsm_day": 5.162389822136356
+      }
+     }
+    },
+    {
+     "timeout_s": 0.05,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999634943743,
+      "downtime_s_per_day": 0.0031540860643275437,
+      "se": 1.4306151317834435e-08,
+      "nines": 7.437640202898632,
+      "availability_ci95": [
+       0.9999999354543176,
+       0.9999999915344309
+      ],
+      "nines_ci95": [
+       7.1901328036274625,
+       8.072343839244201
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166846,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-08,
+       "timeout_exceedance_probability": 0.853048212518464,
+       "mean_blocked_s_per_stall": 0.07167645970140613,
+       "mean_vote_s_per_stall": 0.02355544772177696,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 1.9455255421087027e-06,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.0072850829861023e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 1.945525552181534e-06,
+       "uptime_factor": 0.9999980544744479,
+       "mean_availability": 0.9999980179688935,
+       "downtime_s_per_day": 0.17124748759833608,
+       "se": 1.4306123484851493e-08,
+       "nines": 5.702889533877542,
+       "availability_ci95": [
+        0.9999979899288916,
+        0.9999980460088955
+       ],
+       "nines_ci95": [
+        5.696788578668638,
+        5.709077417733984
+       ],
+       "total_elections_per_rsm_day": 2.0166846103815836
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-08,
+       "timeout_exceedance_probability": 0.853048212518464,
+       "mean_blocked_s_per_stall": 0.07167645970140613,
+       "mean_vote_s_per_stall": 0.02355544772177696,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.0072850829861023e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 1.0072850829861023e-14,
+       "uptime_factor": 0.99999999999999,
+       "mean_availability": 0.9999999634943643,
+       "downtime_s_per_day": 0.0031540869276369676,
+       "se": 1.4306151317834293e-08,
+       "nines": 7.437640084027283,
+       "availability_ci95": [
+        0.9999999354543077,
+        0.9999999915344209
+       ],
+       "nines_ci95": [
+        7.190132736396424,
+        8.072343326641803
+       ],
+       "total_elections_per_rsm_day": 0.016684610381583594
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788955e-08,
+       "timeout_exceedance_probability": 0.853048212518464,
+       "mean_blocked_s_per_stall": 0.07865301115016513,
+       "mean_vote_s_per_stall": 0.02355544772177696,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.003759806640492541,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 1.0072850829861023e-14,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037598066405025764,
+       "uptime_factor": 0.9962401933594974,
+       "mean_availability": 0.9962401569911263,
+       "downtime_s_per_day": 324.8504359666846,
+       "se": 1.4252362955109605e-08,
+       "nines": 2.4248302885306585,
+       "availability_ci95": [
+        0.996240129056495,
+        0.9962401849257577
+       ],
+       "nines_ci95": [
+        2.424827061850404,
+        2.4248335152348863
+       ],
+       "total_elections_per_rsm_day": 2.0166846103815836
+      }
+     }
+    },
+    {
+     "timeout_s": 0.1,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.999999952545021,
+      "downtime_s_per_day": 0.004100110180971228,
+      "se": 1.4312292693813386e-08,
+      "nines": 7.323718214943336,
+      "availability_ci95": [
+       0.9999999244929274,
+       0.9999999805971147
+      ],
+      "nines_ci95": [
+       7.122012366981889,
+       7.712133683676932
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166846,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944775e-09,
+       "timeout_exceedance_probability": 0.30662606571294865,
+       "mean_blocked_s_per_stall": 0.043060504007083146,
+       "mean_vote_s_per_stall": 0.008467037327834513,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 3.2521606912277204e-06,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 8.407143257987031e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 3.252160699634836e-06,
+       "uptime_factor": 0.9999967478393004,
+       "mean_availability": 0.9999967003844772,
+       "downtime_s_per_day": 0.2850867811709179,
+       "se": 1.4312246147937563e-08,
+       "nines": 5.481536661955196,
+       "availability_ci95": [
+        0.9999966723324747,
+        0.9999967284364797
+       ],
+       "nines_ci95": [
+        5.477860071544825,
+        5.485244643070475
+       ],
+       "total_elections_per_rsm_day": 2.016684605190792
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944775e-09,
+       "timeout_exceedance_probability": 0.30662606571294865,
+       "mean_blocked_s_per_stall": 0.043060504007083146,
+       "mean_vote_s_per_stall": 0.008467037327834513,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 8.407143257987031e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 8.407143257987031e-15,
+       "uptime_factor": 0.9999999999999916,
+       "mean_availability": 0.9999999525450127,
+       "downtime_s_per_day": 0.004100110900395748,
+       "se": 1.4312292693813265e-08,
+       "nines": 7.323718138740001,
+       "availability_ci95": [
+        0.9999999244929191,
+        0.9999999805971064
+       ],
+       "nines_ci95": [
+        7.122012319089318,
+        7.712133497301186
+       ],
+       "total_elections_per_rsm_day": 0.016684605190791797
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944775e-09,
+       "timeout_exceedance_probability": 0.30662606571294865,
+       "mean_blocked_s_per_stall": 0.0913452769657831,
+       "mean_vote_s_per_stall": 0.008467037327834513,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.0037611083654786894,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 8.407143257987031e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037611083654870646,
+       "uptime_factor": 0.9962388916345131,
+       "mean_availability": 0.9962388443580187,
+       "downtime_s_per_day": 324.9638474671858,
+       "se": 1.4258462610033388e-08,
+       "nines": 2.4246786944810728,
+       "availability_ci95": [
+        0.996238816411432,
+        0.9962388723046054
+       ],
+       "nines_ci95": [
+        2.4246754675464652,
+        2.4246819214396576
+       ],
+       "total_elections_per_rsm_day": 2.016684605190792
+      }
+     }
+    },
+    {
+     "timeout_s": 0.2,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.999999930646315,
+      "downtime_s_per_day": 0.005992158385481616,
+      "se": 1.4326059226499903e-08,
+      "nines": 7.15893045830958,
+      "availability_ci95": [
+       0.9999999025672389,
+       0.999999958725391
+      ],
+      "nines_ci95": [
+       7.011294990096824,
+       7.384317032672462
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166846,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972387e-09,
+       "timeout_exceedance_probability": 0.10840868517708895,
+       "mean_blocked_s_per_stall": 0.027454824629183295,
+       "mean_vote_s_per_stall": 0.002993549755535705,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 5.865425864711016e-06,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.574289472050034e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 5.865425872285261e-06,
+       "uptime_factor": 0.9999941345741277,
+       "mean_availability": 0.9999940652208523,
+       "downtime_s_per_day": 0.5127649183592098,
+       "se": 1.4325975198061467e-08,
+       "nines": 5.226595437910778,
+       "availability_ci95": [
+        0.9999940371419409,
+        0.9999940932997637
+       ],
+       "nines_ci95": [
+        5.224545528552268,
+        5.228655068932721
+       ],
+       "total_elections_per_rsm_day": 2.016684602595396
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972387e-09,
+       "timeout_exceedance_probability": 0.10840868517708895,
+       "mean_blocked_s_per_stall": 0.027454824629183295,
+       "mean_vote_s_per_stall": 0.002993549755535705,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.574289472050034e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 7.574289472050034e-15,
+       "uptime_factor": 0.9999999999999925,
+       "mean_availability": 0.9999999306463074,
+       "downtime_s_per_day": 0.005992159037759848,
+       "se": 1.4326059226499796e-08,
+       "nines": 7.158930411034325,
+       "availability_ci95": [
+        0.9999999025672314,
+        0.9999999587253835
+       ],
+       "nines_ci95": [
+        7.01129495644579,
+        7.384316953235898
+       ],
+       "total_elections_per_rsm_day": 0.0166846025953959
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972387e-09,
+       "timeout_exceedance_probability": 0.10840868517708895,
+       "mean_blocked_s_per_stall": 0.10553129783835075,
+       "mean_vote_s_per_stall": 0.002993549755535705,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 2.0,
+       "measured_unavailability": 0.0037637118103454885,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.574289472050034e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.003763711810353034,
+       "uptime_factor": 0.996236288189647,
+       "mean_availability": 0.9962362190969921,
+       "downtime_s_per_day": 325.1906700198813,
+       "se": 1.427214006819331e-08,
+       "nines": 2.424375665633764,
+       "availability_ci95": [
+        0.9962361911235976,
+        0.9962362470703866
+       ],
+       "nines_ci95": [
+        2.424372437856687,
+        2.4243788934348305
+       ],
+       "total_elections_per_rsm_day": 2.016684602595396
+      }
+     }
+    },
+    {
+     "timeout_s": 0.5,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999998649501962,
+      "downtime_s_per_day": 0.011668303046974415,
+      "se": 1.4378841495601793e-08,
+      "nines": 6.8695060424680365,
+      "availability_ci95": [
+       0.9999998367676669,
+       0.9999998931327255
+      ],
+      "nines_ci95": [
+       6.787193811919294,
+       6.97115526664511
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166844,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788956e-09,
+       "timeout_exceedance_probability": 0.02742546906429883,
+       "mean_blocked_s_per_stall": 0.016227983455757416,
+       "mean_vote_s_per_stall": 0.0007573148413226459,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 1.9998666666666667,
+       "measured_unavailability": 1.370196551699623e-05,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.074577200487832e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 1.3701965524070712e-05,
+       "uptime_factor": 0.9999862980344758,
+       "mean_availability": 0.9999861629865306,
+       "downtime_s_per_day": 1.195517963752124,
+       "se": 1.4378644477211343e-08,
+       "nines": 4.858957636305805,
+       "availability_ci95": [
+        0.9999861348043875,
+        0.9999861911686738
+       ],
+       "nines_ci95": [
+        4.8580739989427935,
+        4.859843075227936
+       ],
+       "total_elections_per_rsm_day": 2.016551067704825
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788956e-09,
+       "timeout_exceedance_probability": 0.02742546906429883,
+       "mean_blocked_s_per_stall": 0.016227983455757416,
+       "mean_vote_s_per_stall": 0.0007573148413226459,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.074577200487832e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 7.074577200487832e-15,
+       "uptime_factor": 0.9999999999999929,
+       "mean_availability": 0.9999998649501893,
+       "downtime_s_per_day": 0.011668303641698685,
+       "se": 1.4378841495601692e-08,
+       "nines": 6.869506020332388,
+       "availability_ci95": [
+        0.99999983676766,
+        0.9999998931327186
+       ],
+       "nines_ci95": [
+        6.787193793605428,
+        6.971155238671953
+       ],
+       "total_elections_per_rsm_day": 0.016684401038158356
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788956e-09,
+       "timeout_exceedance_probability": 0.02742546906429883,
+       "mean_blocked_s_per_stall": 0.12073955105352308,
+       "mean_vote_s_per_stall": 0.0007573148413226459,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 1.9998666666666667,
+       "measured_unavailability": 0.0037715212073964567,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 7.074577200487832e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.003771521207403505,
+       "uptime_factor": 0.9962284787925966,
+       "mean_availability": 0.9962283442521439,
+       "downtime_s_per_day": 325.87105661476664,
+       "se": 1.4324611389963236e-08,
+       "nines": 2.4234679536943267,
+       "availability_ci95": [
+        0.9962283161759056,
+        0.9962283723283822
+       ],
+       "nines_ci95": [
+        2.4234647208144424,
+        2.4234711865982765
+       ],
+       "total_elections_per_rsm_day": 2.016551067704825
+      }
+     }
+    },
+    {
+     "timeout_s": 1,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999997554566653,
+      "downtime_s_per_day": 0.02112854411748799,
+      "se": 1.450508060709807e-08,
+      "nines": 6.61164416987167,
+      "availability_ci95": [
+       0.9999997270267074,
+       0.9999997838866233
+      ],
+      "nines_ci95": [
+       6.563879841706384,
+       6.665318350799269
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166844,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.190791796394478e-10,
+       "timeout_exceedance_probability": 0.009696367576293791,
+       "mean_blocked_s_per_stall": 0.011207165916652944,
+       "mean_vote_s_per_stall": 0.00026775122989622856,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.9679333333333333,
+       "measured_unavailability": 1.269288995808011e-05,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.908006443300434e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 1.269288996498803e-05,
+       "uptime_factor": 0.999987307110035,
+       "mean_availability": 0.999987062569804,
+       "downtime_s_per_day": 1.1177939689375194,
+       "se": 1.4504896495705993e-08,
+       "nines": 4.888151980430552,
+       "availability_ci95": [
+        0.9999870341402068,
+        0.9999870909994011
+       ],
+       "nines_ci95": [
+        4.887198678968458,
+        4.8891073790486175
+       ],
+       "total_elections_per_rsm_day": 0.9846177338524125
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.190791796394478e-10,
+       "timeout_exceedance_probability": 0.009696367576293791,
+       "mean_blocked_s_per_stall": 0.011207165916652944,
+       "mean_vote_s_per_stall": 0.00026775122989622856,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.908006443300434e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.908006443300434e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999997554566584,
+       "downtime_s_per_day": 0.02112854471221226,
+       "se": 1.4505080607097973e-08,
+       "nines": 6.61164415764719,
+       "availability_ci95": [
+        0.9999997270267005,
+        0.9999997838866164
+       ],
+       "nines_ci95": [
+        6.563879830755074,
+        6.665318336966645
+       ],
+       "total_elections_per_rsm_day": 0.016684400519079177
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.190791796394478e-10,
+       "timeout_exceedance_probability": 0.009696367576293791,
+       "mean_blocked_s_per_stall": 0.1290419868994872,
+       "mean_vote_s_per_stall": 0.00026775122989622856,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.9679333333333333,
+       "measured_unavailability": 0.003771068231406444,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.908006443300434e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037710682314133267,
+       "uptime_factor": 0.9962289317685866,
+       "mean_availability": 0.9962286881474494,
+       "downtime_s_per_day": 325.8413440603754,
+       "se": 1.4450380958426554e-08,
+       "nines": 2.4235075539793938,
+       "availability_ci95": [
+        0.9962286598247027,
+        0.9962287164701961
+       ],
+       "nines_ci95": [
+        2.423504292417662,
+        2.4235108155656206
+       ],
+       "total_elections_per_rsm_day": 0.9846177338524125
+      }
+     }
+    },
+    {
+     "timeout_s": 2,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999995364696029,
+      "downtime_s_per_day": 0.040049026306476776,
+      "se": 1.4895629669123643e-08,
+      "nines": 6.333921780731912,
+      "availability_ci95": [
+       0.9999995072741688,
+       0.9999995656650371
+      ],
+      "nines_ci95": [
+       6.3073946691560145,
+       6.362175209604868
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166842,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.595395898197239e-10,
+       "timeout_exceedance_probability": 0.0034281836330373535,
+       "mean_blocked_s_per_stall": 0.007829998662382714,
+       "mean_vote_s_per_stall": 9.466435516533073e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.824721064706734e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.824721064706734e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999995364695962,
+       "downtime_s_per_day": 0.04004902689160872,
+       "se": 1.4895629669123542e-08,
+       "nines": 6.3339217743867,
+       "availability_ci95": [
+        0.999999507274162,
+        0.9999995656650303
+       ],
+       "nines_ci95": [
+        6.307394663186775,
+        6.362175202833139
+       ],
+       "total_elections_per_rsm_day": 0.01668420025953959
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.595395898197239e-10,
+       "timeout_exceedance_probability": 0.0034281836330373535,
+       "mean_blocked_s_per_stall": 0.007829998662382714,
+       "mean_vote_s_per_stall": 9.466435516533073e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.824721064706734e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.824721064706734e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999995364695962,
+       "downtime_s_per_day": 0.04004902689160872,
+       "se": 1.4895629669123542e-08,
+       "nines": 6.3339217743867,
+       "availability_ci95": [
+        0.999999507274162,
+        0.9999995656650303
+       ],
+       "nines_ci95": [
+        6.307394663186775,
+        6.362175202833139
+       ],
+       "total_elections_per_rsm_day": 0.01668420025953959
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.595395898197239e-10,
+       "timeout_exceedance_probability": 0.0034281836330373535,
+       "mean_blocked_s_per_stall": 0.13508578246126557,
+       "mean_vote_s_per_stall": 9.466435516533073e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.824721064706734e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037751641461891707,
+       "uptime_factor": 0.9962248358538107,
+       "mean_availability": 0.9962243740733172,
+       "downtime_s_per_day": 326.2140800653931,
+       "se": 1.4839396222061855e-08,
+       "nines": 2.423011040333994,
+       "availability_ci95": [
+        0.9962243449881006,
+        0.9962244031585338
+       ],
+       "nines_ci95": [
+        2.423007694795889,
+        2.423014385897871
+       ],
+       "total_elections_per_rsm_day": 0.01668420025953959
+      }
+     }
+    },
+    {
+     "timeout_s": 5,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.999998879515614,
+      "downtime_s_per_day": 0.09680985095492645,
+      "se": 1.7019661596676975e-08,
+      "nines": 5.950594190979464,
+      "availability_ci95": [
+       0.9999988461570772,
+       0.9999989128741507
+      ],
+      "nines_ci95": [
+       5.937853309395526,
+       5.963720177614758
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166834,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788957e-10,
+       "timeout_exceedance_probability": 0.0008672694814167118,
+       "mean_blocked_s_per_stall": 0.004916203372773802,
+       "mean_vote_s_per_stall": 2.3948398044285644e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.774749837550514e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.774749837550514e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999988795156071,
+       "downtime_s_per_day": 0.09680985154965072,
+       "se": 1.701966159667686e-08,
+       "nines": 5.950594188311498,
+       "availability_ci95": [
+        0.9999988461570704,
+        0.9999989128741438
+       ],
+       "nines_ci95": [
+        5.9378533068046915,
+        5.963720174864925
+       ],
+       "total_elections_per_rsm_day": 0.016683400103815835
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788957e-10,
+       "timeout_exceedance_probability": 0.0008672694814167118,
+       "mean_blocked_s_per_stall": 0.004916203372773802,
+       "mean_vote_s_per_stall": 2.3948398044285644e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.774749837550514e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.774749837550514e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999988795156071,
+       "downtime_s_per_day": 0.09680985154965072,
+       "se": 1.701966159667686e-08,
+       "nines": 5.950594188311498,
+       "availability_ci95": [
+        0.9999988461570704,
+        0.9999989128741438
+       ],
+       "nines_ci95": [
+        5.9378533068046915,
+        5.963720174864925
+       ],
+       "total_elections_per_rsm_day": 0.016683400103815835
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.0381583592788957e-10,
+       "timeout_exceedance_probability": 0.0008672694814167118,
+       "mean_blocked_s_per_stall": 0.14053149801460732,
+       "mean_vote_s_per_stall": 2.3948398044285644e-05,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.774749837550514e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037751641461891213,
+       "uptime_factor": 0.9962248358538109,
+       "mean_availability": 0.9962237195994372,
+       "downtime_s_per_day": 326.2706266086234,
+       "se": 1.6955409580436927e-08,
+       "nines": 2.422935765460864,
+       "availability_ci95": [
+        0.9962236863668344,
+        0.99622375283204
+       ],
+       "nines_ci95": [
+        2.422931943532678,
+        2.4229395874226842
+       ],
+       "total_elections_per_rsm_day": 0.016683400103815835
+      }
+     }
+    },
+    {
+     "timeout_s": 10,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999977845914387,
+      "downtime_s_per_day": 0.19141129969355575,
+      "se": 2.268684413134696e-08,
+      "nines": 5.654546170324876,
+      "availability_ci95": [
+       0.9999977401252242,
+       0.9999978290576532
+      ],
+      "nines_ci95": [
+       5.6459156253237435,
+       5.663351709851843
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166822,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944785e-11,
+       "timeout_exceedance_probability": 0.0003066260657129487,
+       "mean_blocked_s_per_stall": 0.003467813705252698,
+       "mean_vote_s_per_stall": 8.467037327834515e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.758092761831775e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.758092761831775e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999977845914318,
+       "downtime_s_per_day": 0.19141130028828002,
+       "se": 2.2686844131346805e-08,
+       "nines": 5.654546168975502,
+       "availability_ci95": [
+        0.9999977401252174,
+        0.9999978290576463
+       ],
+       "nines_ci95": [
+        5.64591562400092,
+        5.66335170847483
+       ],
+       "total_elections_per_rsm_day": 0.01668220005190792
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944785e-11,
+       "timeout_exceedance_probability": 0.0003066260657129487,
+       "mean_blocked_s_per_stall": 0.003467813705252698,
+       "mean_vote_s_per_stall": 8.467037327834515e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.758092761831775e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.758092761831775e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999977845914318,
+       "downtime_s_per_day": 0.19141130028828002,
+       "se": 2.2686844131346805e-08,
+       "nines": 5.654546168975502,
+       "availability_ci95": [
+        0.9999977401252174,
+        0.9999978290576463
+       ],
+       "nines_ci95": [
+        5.64591562400092,
+        5.66335170847483
+       ],
+       "total_elections_per_rsm_day": 0.01668220005190792
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 5.1907917963944785e-11,
+       "timeout_exceedance_probability": 0.0003066260657129487,
+       "mean_blocked_s_per_stall": 0.1432962910011227,
+       "mean_vote_s_per_stall": 8.467037327834515e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.758092761831775e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.003775164146189104,
+       "uptime_factor": 0.9962248358538109,
+       "mean_availability": 0.9962226288087807,
+       "downtime_s_per_day": 326.3648709213516,
+       "se": 2.260119757079212e-08,
+       "nines": 2.42281033622691,
+       "availability_ci95": [
+        0.9962225845104334,
+        0.9962226731071279
+       ],
+       "nines_ci95": [
+        2.422805243157161,
+        2.4228154293563873
+       ],
+       "total_elections_per_rsm_day": 0.01668220005190792
+      }
+     }
+    },
+    {
+     "timeout_s": 20,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999955949130853,
+      "downtime_s_per_day": 0.3805995094285919,
+      "se": 3.7201094702289224e-08,
+      "nines": 5.356045518308745,
+      "availability_ci95": [
+       0.9999955219989397,
+       0.9999956678272309
+      ],
+      "nines_ci95": [
+       5.348915807925519,
+       5.363294231834647
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166786,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972393e-11,
+       "timeout_exceedance_probability": 0.00010840868517708897,
+       "mean_blocked_s_per_stall": 0.002449121037120294,
+       "mean_vote_s_per_stall": 2.9935497555357055e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.749764223972404e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.749764223972404e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999955949130785,
+       "downtime_s_per_day": 0.38059951001372383,
+       "se": 3.720109470228897e-08,
+       "nines": 5.356045517641062,
+       "availability_ci95": [
+        0.9999955219989329,
+        0.9999956678272242
+       ],
+       "nines_ci95": [
+        5.348915807268708,
+        5.363294231155727
+       ],
+       "total_elections_per_rsm_day": 0.016678600025953956
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972393e-11,
+       "timeout_exceedance_probability": 0.00010840868517708897,
+       "mean_blocked_s_per_stall": 0.002449121037120294,
+       "mean_vote_s_per_stall": 2.9935497555357055e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.749764223972404e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.749764223972404e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999955949130785,
+       "downtime_s_per_day": 0.38059951001372383,
+       "se": 3.720109470228897e-08,
+       "nines": 5.356045517641062,
+       "availability_ci95": [
+        0.9999955219989329,
+        0.9999956678272242
+       ],
+       "nines_ci95": [
+        5.348915807268708,
+        5.363294231155727
+       ],
+       "total_elections_per_rsm_day": 0.016678600025953956
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 2.5953958981972393e-11,
+       "timeout_exceedance_probability": 0.00010840868517708897,
+       "mean_blocked_s_per_stall": 0.14525676835803705,
+       "mean_vote_s_per_stall": 2.9935497555357055e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.749764223972404e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037751641461890957,
+       "uptime_factor": 0.9962248358538109,
+       "mean_availability": 0.9962204473968224,
+       "downtime_s_per_day": 326.55334491454795,
+       "se": 3.7060654463370154e-08,
+       "nines": 2.422559605842872,
+       "availability_ci95": [
+        0.9962203747579396,
+        0.9962205200357052
+       ],
+       "nines_ci95": [
+        2.422551259256347,
+        2.422567952589811
+       ],
+       "total_elections_per_rsm_day": 0.016678600025953956
+      }
+     }
+    },
+    {
+     "timeout_s": 30,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999934054103642,
+      "downtime_s_per_day": 0.5697725445340751,
+      "se": 5.302338989748617e-08,
+      "nines": 5.180812224294684,
+      "availability_ci95": [
+       0.99999330148452,
+       0.9999935093362083
+      ],
+      "nines_ci95": [
+       5.174021434656759,
+       5.187710886202279
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0166766,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.7302639321314922e-11,
+       "timeout_exceedance_probability": 5.90102138599756e-05,
+       "mean_blocked_s_per_stall": 0.001998884212040142,
+       "mean_vote_s_per_stall": 1.6294820934879557e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.7469880446859466e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.7469880446859466e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999934054103573,
+       "downtime_s_per_day": 0.5697725451287994,
+       "se": 5.3023389897485816e-08,
+       "nines": 5.180812223841371,
+       "availability_ci95": [
+        0.9999933014845132,
+        0.9999935093362015
+       ],
+       "nines_ci95": [
+        5.174021434210479,
+        5.187710885741707
+       ],
+       "total_elections_per_rsm_day": 0.016676600017302638
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.7302639321314922e-11,
+       "timeout_exceedance_probability": 5.90102138599756e-05,
+       "mean_blocked_s_per_stall": 0.001998884212040142,
+       "mean_vote_s_per_stall": 1.6294820934879557e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.7469880446859466e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.7469880446859466e-15,
+       "uptime_factor": 0.9999999999999932,
+       "mean_availability": 0.9999934054103573,
+       "downtime_s_per_day": 0.5697725451287994,
+       "se": 5.3023389897485816e-08,
+       "nines": 5.180812223841371,
+       "availability_ci95": [
+        0.9999933014845132,
+        0.9999935093362015
+       ],
+       "nines_ci95": [
+        5.174021434210479,
+        5.187710885741707
+       ],
+       "total_elections_per_rsm_day": 0.016676600017302638
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 1.7302639321314922e-11,
+       "timeout_exceedance_probability": 5.90102138599756e-05,
+       "mean_blocked_s_per_stall": 0.14612635284074232,
+       "mean_vote_s_per_stall": 1.6294820934879557e-06,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.7469880446859466e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037751641461890935,
+       "uptime_factor": 0.9962248358538109,
+       "mean_availability": 0.9962182661598333,
+       "downtime_s_per_day": 326.7418037904001,
+       "se": 5.282321789703578e-08,
+       "nines": 2.422309040222476,
+       "availability_ci95": [
+        0.9962181626263262,
+        0.9962183696933404
+       ],
+       "nines_ci95": [
+        2.422297150592681,
+        2.42232093017778
+       ],
+       "total_elections_per_rsm_day": 0.016676600017302638
+      }
+     }
+    },
+    {
+     "timeout_s": 60,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999868384098896,
+      "downtime_s_per_day": 1.1371613855423846,
+      "se": 1.0216413524790933e-07,
+      "nines": 4.880691638497589,
+      "availability_ci95": [
+       0.9999866381681844,
+       0.9999870386515947
+      ],
+      "nines_ci95": [
+       4.874133998982415,
+       4.887349815245086
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.016669,
+     "network": {
+      "loaded+interruption": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 8.651319660657461e-12,
+       "timeout_exceedance_probability": 2.0863261189828568e-05,
+       "mean_blocked_s_per_stall": 0.0014128484722212501,
+       "mean_vote_s_per_stall": 5.761089190636927e-07,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.74421186539949e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.74421186539949e-15,
+       "uptime_factor": 0.9999999999999933,
+       "mean_availability": 0.9999868384098829,
+       "downtime_s_per_day": 1.1371613861179242,
+       "se": 1.0216413524790865e-07,
+       "nines": 4.880691638277784,
+       "availability_ci95": [
+        0.9999866381681778,
+        0.999987038651588
+       ],
+       "nines_ci95": [
+        4.874133998765903,
+        4.887349815021885
+       ],
+       "total_elections_per_rsm_day": 0.01666900000865132
+      },
+      "loaded": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 8.651319660657461e-12,
+       "timeout_exceedance_probability": 2.0863261189828568e-05,
+       "mean_blocked_s_per_stall": 0.0014128484722212501,
+       "mean_vote_s_per_stall": 5.761089190636927e-07,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.74421186539949e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 6.74421186539949e-15,
+       "uptime_factor": 0.9999999999999933,
+       "mean_availability": 0.9999868384098829,
+       "downtime_s_per_day": 1.1371613861179242,
+       "se": 1.0216413524790865e-07,
+       "nines": 4.880691638277784,
+       "availability_ci95": [
+        0.9999866381681778,
+        0.999987038651588
+       ],
+       "nines_ci95": [
+        4.874133998765903,
+        4.887349815021885
+       ],
+       "total_elections_per_rsm_day": 0.01666900000865132
+      },
+      "loaded+interruption every-second": {
+       "spurious_per_day": 0.0,
+       "loss_spurious_per_day": 8.651319660657461e-12,
+       "timeout_exceedance_probability": 2.0863261189828568e-05,
+       "mean_blocked_s_per_stall": 0.14726034171684582,
+       "mean_vote_s_per_stall": 5.761089190636927e-07,
+       "jitter_spurious_per_day": 0.0,
+       "measured_stall_elections_per_day": 0.0,
+       "measured_link_elections_per_day": 0.0,
+       "measured_disruption_elections_per_day": 0.0,
+       "measured_interruption_elections_per_day": 0.0,
+       "measured_unavailability": 0.0037751641461823715,
+       "stall_unavailability": 0.0,
+       "loss_unavailability": 6.74421186539949e-15,
+       "jitter_unavailability": 0.0,
+       "spurious_unavailability": 0.0037751641461890905,
+       "uptime_factor": 0.9962248358538109,
+       "mean_availability": 0.9962117239508637,
+       "downtime_s_per_day": 327.30705064537983,
+       "se": 1.01778448867495e-07,
+       "nines": 2.42155838176789,
+       "availability_ci95": [
+        0.9962115244651039,
+        0.9962119234366235
+       ],
+       "nines_ci95": [
+        2.4215355129793967,
+        2.4215812517606556
+       ],
+       "total_elections_per_rsm_day": 0.01666900000865132
+      }
+     }
+    }
+   ],
+   "per_placement": [
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999933636378,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999934960601,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.999999993120378,
+     "se": 0.0,
+     "elections_mean": 0.017632
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999491041717,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999599348482,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999932875442,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999932979726,
+     "se": 0.0,
+     "elections_mean": 0.0172
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999998700606065,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.999999993715007,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999941096831,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999922705627,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999923468076,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.999999991984969,
+     "se": 0.0,
+     "elections_mean": 0.017632
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999479403613,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999587993228,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999921799494,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999921943251,
+     "se": 0.0,
+     "elections_mean": 0.0172
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999999869007422,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999926800139,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999931371907,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999900844123,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999900483028,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999897113069,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999456127409,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999565282718,
+     "se": 0.0,
+     "elections_mean": 0.01704
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.99999998996476,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999899870298,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999998669010527,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999906100276,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999911922052,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999835259615,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999831527882,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999828970175,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999386292577,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999497151189,
+     "se": 0.0,
+     "elections_mean": 0.01704
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999833191916,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999833651438,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999998605819451,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999844000694,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999853572492,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999725952099,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999716602639,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999715398682,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999269905336,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999383598638,
+     "se": 0.0,
+     "elections_mean": 0.01704
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999722432446,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999723286674,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999999850050099,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999740501389,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999756323223,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.999999950733707,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999486752156,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999488255698,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999037130856,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999999156493541,
+     "se": 0.0,
+     "elections_mean": 0.01704
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999500913501,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999502557145,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999998289864068,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999533502777,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999561824687,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999998851491977,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999998797200702,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999998806826745,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.999999833880741,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999998475178243,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.999999883635667,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999998840368558,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999997657953303,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999998912506941,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.999999897832908,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999997758416823,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999997647948279,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999997671111824,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999997174935004,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997339652749,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999997728761952,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999997736720913,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999996604768695,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999997877513882,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 1,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999998005836401,
+     "se": 0.0,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999995572266516,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999995349443431,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.999999539968198,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999994847190188,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999995068601759,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999995513572516,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999995529425622,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999994498399477,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999995807527764,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 2,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999996060851043,
+     "se": 0.0,
+     "elections_mean": 0.015868
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999989013815593,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999988453928891,
+     "se": 0.0,
+     "elections_mean": 0.016714
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999988585392451,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999987864675497,
+     "se": 0.0,
+     "elections_mean": 0.01664
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999988255448791,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999988868004207,
+     "se": 0.0,
+     "elections_mean": 0.01691
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999988907539749,
+     "se": 0.0,
+     "elections_mean": 0.017202
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999988179291825,
+     "se": 0.0,
+     "elections_mean": 0.01547
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.999998959756941,
+     "se": 0.0,
+     "elections_mean": 0.016266
+    },
+    {
+     "timeout_s": 5,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999990225894969,
+     "se": 0.0,
+     "elections_mean": 0.01586
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999978083064057,
+     "se": 0.0,
+     "elections_mean": 0.017104
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999976961404654,
+     "se": 0.0,
+     "elections_mean": 0.016712
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999977228243235,
+     "se": 0.0,
+     "elections_mean": 0.01763
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999976226242925,
+     "se": 0.0,
+     "elections_mean": 0.016638
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999976900193847,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999977792879129,
+     "se": 0.0,
+     "elections_mean": 0.016908
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999977871063293,
+     "se": 0.0,
+     "elections_mean": 0.0172
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999977647445739,
+     "se": 0.0,
+     "elections_mean": 0.015468
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999979247638822,
+     "se": 0.0,
+     "elections_mean": 0.016264
+    },
+    {
+     "timeout_s": 10,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999980500968176,
+     "se": 0.0,
+     "elections_mean": 0.01586
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999956221560984,
+     "se": 0.0,
+     "elections_mean": 0.017098
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999953976356183,
+     "se": 0.0,
+     "elections_mean": 0.016706
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999954513944804,
+     "se": 0.0,
+     "elections_mean": 0.017622
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999952949476472,
+     "se": 0.0,
+     "elections_mean": 0.016634
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999954189683956,
+     "se": 0.0,
+     "elections_mean": 0.017038
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999955649937773,
+     "se": 0.0,
+     "elections_mean": 0.016904
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999955802512366,
+     "se": 0.0,
+     "elections_mean": 0.0172
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999956583753568,
+     "se": 0.0,
+     "elections_mean": 0.015468
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999958552967835,
+     "se": 0.0,
+     "elections_mean": 0.01626
+    },
+    {
+     "timeout_s": 20,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999961051114594,
+     "se": 0.0,
+     "elections_mean": 0.015856
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999934361724154,
+     "se": 0.0,
+     "elections_mean": 0.017094
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999930991307714,
+     "se": 0.0,
+     "elections_mean": 0.016704
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999931799646372,
+     "se": 0.0,
+     "elections_mean": 0.017622
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999929674503167,
+     "se": 0.0,
+     "elections_mean": 0.01663
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999931479174066,
+     "se": 0.0,
+     "elections_mean": 0.017036
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999933517037889,
+     "se": 0.0,
+     "elections_mean": 0.016904
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999933735990678,
+     "se": 0.0,
+     "elections_mean": 0.017198
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999993552147078,
+     "se": 0.0,
+     "elections_mean": 0.015466
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999937858920578,
+     "se": 0.0,
+     "elections_mean": 0.016258
+    },
+    {
+     "timeout_s": 30,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999941601261011,
+     "se": 0.0,
+     "elections_mean": 0.015854
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999868804585844,
+     "se": 0.0,
+     "elections_mean": 0.017086
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.999986205196787,
+     "se": 0.0,
+     "elections_mean": 0.016696
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999863660621827,
+     "se": 0.0,
+     "elections_mean": 0.017612
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999859868494484,
+     "se": 0.0,
+     "elections_mean": 0.016624
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999863354963813,
+     "se": 0.0,
+     "elections_mean": 0.017028
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999867127764535,
+     "se": 0.0,
+     "elections_mean": 0.016896
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.999986753745084,
+     "se": 0.0,
+     "elections_mean": 0.017182
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999872358846996,
+     "se": 0.0,
+     "elections_mean": 0.015464
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.999987580522907,
+     "se": 0.0,
+     "elections_mean": 0.016254
+    },
+    {
+     "timeout_s": 60,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999883271063676,
+     "se": 0.0,
+     "elections_mean": 0.015848
+    }
+   ]
+  }
+ },
+ "seconds": 4537.032876968384,
+ "measured_gaps_model": {
+  "source_run": "pingpair-va-oh-stress-20261202-041658",
+  "days": 0.04365740740740741,
+  "event_files_sha256": {
+   "outputs/pingpair/pingpair-va-oh-stress-20261202-041658/data/pp-a/events.jsonl.gz": "6c83086a905f6239fe90a872880db0e679e7faee5475c6cb3806b7d6bf5c4c8e",
+   "outputs/pingpair/pingpair-va-oh-stress-20261202-041658/data/pp-b/events.jsonl.gz": "2342772756c36e1bb3e78e0d92b2127a1287c022aa2938d8e4f77d35050744fc"
+  },
+  "leader_stalls": {
+   "per_host": {
+    "pp-a": 3834,
+    "pp-b": 5179
+   },
+   "rate_per_host_day": 103224.17815482503,
+   "rate_ci95_per_host_day": [
+    101103.99048820732,
+    105377.63180333139
+   ],
+   "n": 9013,
+   "max_s": 0.020272925
+  },
+  "link_silences": {
+   "rate_per_link_day": 5440.084835630965,
+   "rate_ci95_per_link_day": [
+    4961.797977774949,
+    5952.031142182157
+   ],
+   "excluded_as_sender_stall": 2962,
+   "n": 475,
+   "max_s": 0.012363101000000001
+  },
+  "disruptions": {
+   "count": 0,
+   "rate_per_region_pair_day": 0.0,
+   "rate_ci95_per_region_pair_day": [
+    0.0,
+    42.248036165886006
+   ],
+   "window_utc": [
+    "2026-12-01T16:40:00+00:00",
+    "2026-12-01T16:43:00+00:00"
+   ],
+   "max_silence_s": null
+  },
+  "description": "Measured heartbeat-silence model from the 24 h Virginia-Ohio ping-pair run (v5 of the election-timeout what-if).",
+  "placement_regions": {
+   "m01170|m01412|m01445|m01503|m01750|m01859|m01984": [
+    "us-west-1",
+    "us-east-2",
+    "us-west-2",
+    "us-west-1",
+    "us-east-2",
+    "us-east-1",
+    "us-west-2"
+   ],
+   "m00000|m00923|m01198|m01408|m01738": [
+    "us-east-1",
+    "us-west-2",
+    "us-west-1",
+    "us-east-2",
+    "us-east-2"
+   ],
+   "m01094|m01181|m01308|m01575|m01676|m01850|m01938": [
+    "us-east-2",
+    "us-west-1",
+    "us-east-1",
+    "us-west-1",
+    "us-west-2",
+    "us-west-2",
+    "us-east-1"
+   ],
+   "m00357|m00626|m01285|m01321|m01807": [
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+    "us-west-1",
+    "us-east-1"
+   ],
+   "m00365|m00491|m01123|m01387|m01394": [
+    "us-east-2",
+    "us-west-2",
+    "us-east-2",
+    "us-west-1",
+    "us-east-1"
+   ],
+   "m01051|m01225|m01276|m01409|m01773|m01914|m01940": [
+    "us-east-1",
+    "us-east-1",
+    "us-west-1",
+    "us-west-1",
+    "us-west-2",
+    "us-east-2",
+    "us-east-2"
+   ],
+   "m00940|m01079|m01235|m01241|m01461|m01592|m01923": [
+    "us-east-2",
+    "us-west-1",
+    "us-east-1",
+    "us-west-2",
+    "us-east-2",
+    "us-west-1",
+    "us-west-2"
+   ],
+   "m00095|m00338|m01469|m01677|m01723": [
+    "us-west-1",
+    "us-east-2",
+    "us-east-1",
+    "us-west-2",
+    "us-east-1"
+   ],
+   "m00320|m00919|m01097|m01476|m01612|m01784|m01858": [
+    "us-west-1",
+    "us-east-1",
+    "us-west-2",
+    "us-east-1",
+    "us-west-1",
+    "us-east-2",
+    "us-east-2"
+   ],
+   "m00559|m00625|m01208|m01298|m01658|m01674|m01992": [
+    "us-west-1",
+    "us-west-2",
+    "us-east-2",
+    "us-east-1",
+    "us-west-1",
+    "us-west-2",
+    "us-east-2"
+   ]
+  }
+ },
+ "no_pre_vote_model": {
+  "interruption": {
+   "duration_s": 1.5,
+   "per_rsm_day": 1.0,
+   "what": "the leader is cut off from every follower (user-chosen, not a measured rate)"
+  },
+  "monte_carlo": "a network outage that cut off a live member forces one election when it ends if it outlasted the earliest campaign: T(1 + min U) (followers), T(2 + U) (cut-off leader)",
+  "overlay": "Measured-event downtime and elections for one RSM when Raft runs WITHOUT pre-vote (v6).\n\nWithout pre-vote any member whose randomized timeout expires campaigns at a higher term; once its link is\nback the leader steps down, so every silence outlasting some member's timeout costs one election (a draw of\nthe measured-scaled law: detection U + vote_s), with no quorum condition.\n\n- Leader-host stalls (duration D) silence every follower: election iff D > U.\n- Per-link silences (outage + heartbeat phase): one election per WAN follower whose silence reaches its own U.\n- ``interruption`` = {\"duration_s\": D, \"per_day\": r}: the leader is cut off for D, r times per RSM-day; election\n  iff U < D, plus a second one at reconnect when the cut-off old leader campaigned, i.e. D >= T (2 + V),\n  V ~ U(0, 1) (check-quorum step-down, then its own timeout).\n\n``accounting=\"elections-only\"`` (the v6 rule, user decision 2026-12-04): stalls cost availability only through\nthe elections they cause. ``\"every-second\"`` also counts a stall's frozen time (v5 rule: min(D, U) instead of\nU for the first election; D when no election follows).",
+  "stall_accounting": "elections-only (headline): stalls cost availability only via the elections they cause (user decision 2026-12-04); every-second shown as sensitivity"
+ },
+ "joint_model": {
+  "estimator": "powder.faults.joint_mc.joint_availability: all 50 RSMs per run on shared fault timelines (machines, regions, AZs); deployment mean over RSMs; no gate RSMs in this row",
+  "runs_per_timeout": 200000,
+  "seed": 2000000000,
+  "composition": "per-RSM joint failure availability x that placement's overlay uptime factor, averaged; s.e. = joint per-run s.e. x mean factor; elections from the per-placement MC",
+  "per_timeout": {
+   "0.005": {
+    "mean_availability": 0.999999973348991,
+    "se": 1.4301056782153208e-08,
+    "nines": 7.5742863447833155,
+    "nines_ci95": [
+     7.2621629145749305,
+     15.0
+    ],
+    "user_availability": 0.999999973348991,
+    "all_users_up": 0.9999997367540163,
+    "all_users_up_se": 1.429847505086546e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.01": {
+    "mean_availability": 0.9999999722540923,
+    "se": 1.4301639755528346e-08,
+    "nines": 7.55680106306259,
+    "nines_ci95": [
+     7.25354390151953,
+     15.0
+    ],
+    "user_availability": 0.9999999722540923,
+    "all_users_up": 0.9999997246548636,
+    "all_users_up_se": 1.4298619279038216e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.02": {
+    "mean_availability": 0.999999970064011,
+    "se": 1.4302693701886518e-08,
+    "nines": 7.523806389121005,
+    "nines_ci95": [
+     7.2368021782126775,
+     8.720627553737176
+    ],
+    "user_availability": 0.999999970064011,
+    "all_users_up": 0.9999997004495974,
+    "all_users_up_se": 1.429892045537587e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.05": {
+    "mean_availability": 0.9999999634943744,
+    "se": 1.4306151317834435e-08,
+    "nines": 7.437640204219425,
+    "nines_ci95": [
+     7.190132804374474,
+     8.072343844939786
+    ],
+    "user_availability": 0.9999999634943744,
+    "all_users_up": 0.9999996278385044,
+    "all_users_up_se": 1.429988634052437e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.1": {
+    "mean_availability": 0.9999999525450213,
+    "se": 1.4312292693813386e-08,
+    "nines": 7.323718216975426,
+    "nines_ci95": [
+     7.122012368259025,
+     7.712133688646953
+    ],
+    "user_availability": 0.9999999525450213,
+    "all_users_up": 0.9999995068189128,
+    "all_users_up_se": 1.4301794414768215e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.2": {
+    "mean_availability": 0.9999999306463149,
+    "se": 1.4326059226499903e-08,
+    "nines": 7.158930457614356,
+    "nines_ci95": [
+     7.011294989601956,
+     7.384317031504277
+    ],
+    "user_availability": 0.9999999306463149,
+    "all_users_up": 0.9999992647792402,
+    "all_users_up_se": 1.430667082268972e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "0.5": {
+    "mean_availability": 0.9999998649501963,
+    "se": 1.4378841495601793e-08,
+    "nines": 6.869506042825063,
+    "nines_ci95": [
+     6.787193812214679,
+     6.97115526709629
+    ],
+    "user_availability": 0.9999998649501963,
+    "all_users_up": 0.9999985386718538,
+    "all_users_up_se": 1.4329768369747277e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "1": {
+    "mean_availability": 0.9999997554566652,
+    "se": 1.450508060709807e-08,
+    "nines": 6.611644169674501,
+    "nines_ci95": [
+     6.56387984152975,
+     6.665318350576162
+    ],
+    "user_availability": 0.9999997554566652,
+    "all_users_up": 0.9999973285277058,
+    "all_users_up_se": 1.4396331422514724e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "2": {
+    "mean_availability": 0.9999995364696029,
+    "se": 1.4895629669123643e-08,
+    "nines": 6.333921780731912,
+    "nines_ci95": [
+     6.3073946691560145,
+     6.362175209604868
+    ],
+    "user_availability": 0.9999995364696029,
+    "all_users_up": 0.9999949081949084,
+    "all_users_up_se": 1.463267168428025e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "5": {
+    "mean_availability": 0.9999988795156138,
+    "se": 1.7019661596676975e-08,
+    "nines": 5.950594190936433,
+    "nines_ci95": [
+     5.937853309353738,
+     5.963720177570406
+    ],
+    "user_availability": 0.9999988795156138,
+    "all_users_up": 0.999987647196464,
+    "all_users_up_se": 1.6093152051082827e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "10": {
+    "mean_availability": 0.9999977845914387,
+    "se": 2.268684413134696e-08,
+    "nines": 5.654546170324876,
+    "nines_ci95": [
+     5.6459156253237435,
+     5.663351709851843
+    ],
+    "user_availability": 0.9999977845914387,
+    "all_users_up": 0.9999755457922078,
+    "all_users_up_se": 2.036543507916197e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "20": {
+    "mean_availability": 0.9999955949130853,
+    "se": 3.7201094702289224e-08,
+    "nines": 5.356045518308745,
+    "nines_ci95": [
+     5.348915807925519,
+     5.363294231834647
+    ],
+    "user_availability": 0.9999955949130853,
+    "all_users_up": 0.9999513459558249,
+    "all_users_up_se": 3.209112537617371e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "30": {
+    "mean_availability": 0.9999934054103642,
+    "se": 5.302338989748617e-08,
+    "nines": 5.180812224294684,
+    "nines_ci95": [
+     5.174021434656759,
+     5.187710886202279
+    ],
+    "user_availability": 0.9999934054103642,
+    "all_users_up": 0.9999271488604843,
+    "all_users_up_se": 4.527256135779612e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   },
+   "60": {
+    "mean_availability": 0.9999868384098896,
+    "se": 1.0216413524790933e-07,
+    "nines": 4.880691638497589,
+    "nines_ci95": [
+     4.874133998982415,
+     4.887349815245086
+    ],
+    "user_availability": 0.9999868384098896,
+    "all_users_up": 0.9998545791803226,
+    "all_users_up_se": 8.680518648379588e-07,
+    "runs": 200000,
+    "seed": 2000000000
+   }
+  }
+ },
+ "mc_reused_from": {
+  "path": "outputs/figs/whatif/election_timeout-1x-noprevote-v6.json",
+  "sha256": "65a6d991c8a476f99ea8ac87748217d748da02486f85b91c9deb30d72d2ef43e"
+ }
+}

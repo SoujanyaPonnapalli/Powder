@@ -553,6 +553,8 @@ def _election_no_prevote(d: dict, path: str) -> None:
     T = [r["timeout_s"] for r in rs]
     gaps, cut = d["measured_gaps_model"], d["no_pre_vote_model"]["interruption"]
     head = [r["network"]["loaded+interruption"] for r in rs]
+    jm = d.get("joint_model")
+    ci = max(max(v["nines"] - v["nines_ci95"][0], (v["nines_ci95"][1] or v["nines"]) - v["nines"]) for v in head)
     fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 6.8), sharex=True, gridspec_kw={"height_ratios": [1.3, 1]})
     fig.subplots_adjust(top=0.86, bottom=0.20, hspace=0.22, right=0.95)
 
@@ -601,7 +603,9 @@ def _election_no_prevote(d: dict, path: str) -> None:
     ax.margins(y=0.15)
     ax.set_title("Raft election timeout without pre-vote: 1x faults, loaded hosts,\n"
                  f"{cut['duration_s']:g} s leader interruption once per day "
-                 f"({dep['num_rsms']} RSMs, {d['runs']:,} runs/placement)", fontsize=9, loc="left", color=INK)
+                 + (f"(joint MC, {dep['num_rsms']} RSMs, {jm['runs_per_timeout']:,} runs/timeout)"
+                    if jm else f"({dep['num_rsms']} RSMs, {d['runs']:,} runs/placement)"),
+                 fontsize=9, loc="left", color=INK)
     ax2.set_yscale("log")
     ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
     ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
@@ -620,8 +624,10 @@ def _election_no_prevote(d: dict, path: str) -> None:
              f"Shaded: timeouts up to the longest heartbeat gap in the loaded run ({gap_s * 1e3:.1f} ms), where ordinary "
              "network silences alone trigger elections.\n"
              f"Red dashed: longest heartbeat gap recorded in any run ({stall_s:.3f} s, the 24 h run's Virginia-to-Ohio "
-             "disruption).\nThe 95% Monte Carlo interval is narrower than the line: it covers MC error only "
-             "(at most +/-0.04 nines),\nnot uncertainty in the measured event rates or the chosen interruption.",
+             "disruption).\n" + (f"Availability: joint Monte Carlo (all RSMs per run on shared machine, Region and "
+             "AZ fault timelines); elections: per-placement MC.\n" if jm else "")
+             + f"The 95% Monte Carlo interval (at most +/-{ci:.2f} nines) is narrower than the line; "
+             "it excludes uncertainty in the measured event rates\nand the chosen interruption.",
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
 

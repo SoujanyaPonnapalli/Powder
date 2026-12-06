@@ -65,6 +65,7 @@ DEFAULT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.j
 JITTER_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-jitter-v4.json"
 GAPS_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-gaps-v5.json"
 NOPREVOTE_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-noprevote-v6.json"
+NOPREVOTE_JOINT_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-noprevote-joint-v6.json"
 LOADED_RUN = K.ROOT / "outputs/pingpair/pingpair-va-oh-stress-20261202-041658"
 LEGACY_OUTPUT = K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json"
 
@@ -265,7 +266,7 @@ def availability_summary(mean: float, se: float) -> dict:
 
 def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *, horizon_h: float,
                       vote_s: float = VOTE_S, p_loss: float = 1e-3, election_model: str = "uniform",
-                      regions: dict | None = None, pre_vote: bool = True) -> dict:
+                      regions: dict | None = None, pre_vote: bool = True, joint_se: float | None = None) -> dict:
     """Weight repeated placements, applying each placement's overlay before averaging.
 
     Repeated placements share an MC estimate, so their SE coefficient is their
@@ -274,6 +275,8 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
     n_rsm = sum(counts.values())
     mean = sum(c * stats[(T, p)].mean for p, c in counts.items()) / n_rsm
     se = math.sqrt(sum((c * stats[(T, p)].se) ** 2 for p, c in counts.items())) / n_rsm
+    if joint_se is not None:   # joint MC: one deployment-level s.e. from the per-run spread (RSMs share faults)
+        se = joint_se
     elections = sum(c * stats[(T, p)].elections_mean for p, c in counts.items()) / n_rsm * 24 / horizon_h
     network = {}
     timing = {p: election_timing(election_model, T, len(p), vote_s) for p in counts}
@@ -286,6 +289,8 @@ def aggregate_timeout(T: float, counts: Counter, stats: dict, scenarios: dict, *
         diagnostics = {key: sum(c * model[key] for c, _, model in per) / n_rsm for key in per[0][2]}
         combined = sum(c * st.mean * model["uptime_factor"] for c, st, model in per) / n_rsm
         combined_se = math.sqrt(sum((c * st.se * model["uptime_factor"]) ** 2 for c, st, model in per)) / n_rsm
+        if joint_se is not None:   # the overlay factors are deterministic; scale the joint s.e. by their mean
+            combined_se = joint_se * sum(c * model["uptime_factor"] for c, _, model in per) / n_rsm
         network[name] = {
             **diagnostics, **availability_summary(combined, combined_se),
             "total_elections_per_rsm_day": elections + diagnostics["spurious_per_day"]
@@ -363,6 +368,11 @@ def parse_args(argv=None):
                     help="v6: Raft without pre-vote (MC and overlay); loaded-run events plus a daily interruption")
     ap.add_argument("--interruption-s", type=float, default=1.5, help="--no-pre-vote: leader cut-off duration")
     ap.add_argument("--interruptions-per-day", type=float, default=1.0, help="--no-pre-vote: per RSM-day")
+    ap.add_argument("--joint-runs", type=int, default=0,
+                    help="re-estimate failure availability with the joint deployment MC (all RSMs on shared fault "
+                         "timelines; powder.faults.joint_mc), this many runs per timeout; election counts stay from "
+                         "the per-placement MC (--reuse-mc or a fresh run)")
+    ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
     ap.add_argument("--runs", type=int, default=500_000)
     ap.add_argument("--horizon-h", type=float, default=24.0)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
@@ -377,8 +387,10 @@ def parse_args(argv=None):
             ap.error("interruption duration must be positive and its rate nonnegative")
         if a.measured_gaps == MG.DEFAULT_RUN:
             a.measured_gaps = LOADED_RUN
+    if a.joint_runs < 0 or (a.joint_runs and a.joint_runs < 2):
+        ap.error("--joint-runs must be 0 (off) or >= 2")
     if a.output is None and a.no_pre_vote:
-        a.output = NOPREVOTE_OUTPUT
+        a.output = NOPREVOTE_JOINT_OUTPUT if a.joint_runs else NOPREVOTE_OUTPUT
     if a.output is None:
         a.output = (LEGACY_OUTPUT if a.election_model == "uniform" else JITTER_OUTPUT if a.jitter_sigmas
                     else DEFAULT_OUTPUT if a.no_measured_gaps else GAPS_OUTPUT)
@@ -491,10 +503,28 @@ def main(argv=None) -> int:
                 stats[job] = st
                 if i % len(counts) == 0:
                     print(f"[1x] {i}/{len(jobs)} placement-timeouts, {time.time() - t0:.0f}s", flush=True)
+    joint = {}
+    if a.joint_runs:
+        from powder.faults.joint_mc import joint_availability
+        for T in a.timeouts_s:
+            t1 = time.time()
+            jr = joint_availability(dep, [], by, protocols[T], K.strategy(600), a.horizon_h * 3600, K.network(),
+                                    runs=a.joint_runs, threads=a.threads, seed=a.joint_seed)
+            per_p = {}
+            for placement, av in zip(dep, jr["per_user_joint_availability"]):
+                per_p.setdefault(tuple(placement), []).append(av)
+            for p in counts:   # failure availability from the joint runs; elections from the per-placement MC
+                old = stats[(T, p)]
+                stats[(T, p)] = SimpleNamespace(mean=sum(per_p[p]) / len(per_p[p]), se=0.0,
+                                                elections_mean=old.elections_mean)
+            joint[T] = {k: jr[k] for k in ("mean_availability", "se", "nines", "nines_ci95", "user_availability",
+                                           "all_users_up", "all_users_up_se", "runs", "seed")}
+            print(f"[joint] T={T:g}s: {jr['nines']:.3f} nines (+-{1.96 * jr['se']:.2e}), all RSMs up "
+                  f"{jr['all_users_up']:.6f}, {time.time() - t1:.0f}s", flush=True)
     regions = {p: [by[m].node_config.region for m in p] for p in counts} if not a.no_measured_gaps else None
     rows = [aggregate_timeout(T, counts, stats, scenarios, horizon_h=a.horizon_h, vote_s=a.vote_round_s,
                               p_loss=a.packet_loss, election_model=a.election_model, regions=regions,
-                              pre_vote=not a.no_pre_vote)
+                              pre_vote=not a.no_pre_vote, joint_se=joint[T]["se"] if joint else None)
             for T in a.timeouts_s]
     for r in rows:
         values = []
@@ -613,6 +643,15 @@ def main(argv=None) -> int:
         out["composition"] = "per-placement A_MC * exp(-election load from measured events and interruption)"
         out["scenario_note"] = ("measured: loaded 1 h ping-pair events; interruption duration and rate user-chosen; "
                                 "election law measured at T = 1 s with pre-vote on and scaled")
+    if joint:
+        out["joint_model"] = {
+            "estimator": "powder.faults.joint_mc.joint_availability: all 50 RSMs per run on shared fault timelines "
+                         "(machines, regions, AZs); deployment mean over RSMs; no gate RSMs in this row",
+            "runs_per_timeout": a.joint_runs, "seed": a.joint_seed,
+            "composition": "per-RSM joint failure availability x that placement's overlay uptime factor, averaged; "
+                           "s.e. = joint per-run s.e. x mean factor; elections from the per-placement MC",
+            "per_timeout": {str(T): v for T, v in joint.items()},
+        }
     if reused is not None:
         out["mc_reused_from"] = reused
     a.output.parent.mkdir(parents=True, exist_ok=True)
