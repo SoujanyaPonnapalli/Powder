@@ -1,0 +1,24 @@
+% Powder Pareto frontier (1x faults, 50 RSMs, 720 h), LazyLog-style gnuplot panels.
+% Needs \usepackage{graphicx,subcaption}; pdflatex converts the .eps files on first run (epstopdf).
+\begin{figure}[t]
+  \centering
+  \captionsetup[subfigure]{labelfont=normalfont,textfont=normalfont}  % LazyLog: plain "(a) ..." subcaptions
+  \includegraphics[width=\columnwidth]{figs/pareto/pareto-key.eps}\\[-2pt]
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/pareto/pareto-rho0.eps}
+    \caption{Independent prices}
+    \label{fig:pareto:rho0}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/pareto/pareto-rho1.eps}
+    \caption{Reliability-ranked prices}
+    \label{fig:pareto:rho1}
+  \end{subfigure}
+  \caption{\textbf{Cost vs.\ availability.} Fraction of time all 50 RSMs are up (joint Monte Carlo, $10^6$ runs,
+    95\% CI) against machine cost. Arrows lead from each RF3/5/7 baseline to Powder's placement at the baseline's
+    cost and at the baseline's availability.}
+  \label{fig:pareto}
+\end{figure}
