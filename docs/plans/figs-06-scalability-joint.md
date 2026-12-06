@@ -58,7 +58,7 @@ Settings, per (N, price), each run sequential:
 No caching: each configuration uses a fresh temp cache directory, deleted afterwards.
 
 ## Joint MC
-- Each run is one year (the catalogue horizon) on shared fault timelines.
+- Each run is 30 days (the catalogue horizon, 720 h) on shared fault timelines. The exact (per-placement) MC uses the same 30-day horizon; the Markov screen is a steady-state solve.
 - 5M runs per deployment (raised from 500k: rare long outages dominate, so a cheap RF3 placement had about
   50% s.e. at 400k runs), fixed seed (common random numbers between `rf5-blind` and the ILP deployments).
 - Only distinct placements are simulated, with the user-RSM mean weighted by multiplicity. With no gate RSMs:
