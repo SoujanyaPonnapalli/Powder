@@ -221,3 +221,11 @@ the figure after the JSON and shades unreachable m in grey).
   budgets reproduce. Then a joint-checked selection at 5.5 on those rows. Driver: `scripts/figs/run_sensitivity_ext.sh`
   -> `outputs/figs/sensitivity-ondemand-ext/`. VM c7i.16xlarge, `POWDER_CPU_HANDLE=sens-ext`, `POWDER_CPU_MAX_MIN=240`,
   2 Gurobi workers, cap $12.
+- **Markov-screened arm (user decision 2026-12-06):** "Monte Carlo no orphans for 3, 5 node RSMs", with a 30-day
+  testing window. New `pilot_fleet_frontier.py --screen markov`: RF3/RF5 candidates without an MC score get the
+  NO_ORPHANS Raft CTMC steady state (machine faults only; Pardiso, RF5 ~20 s, RF3 ~0.03 s), and their unavailability
+  is x1.5 in the max-availability ILP. RF7 and baselines use exact MC. Every ILP pick is re-scored by exact MC (`--rounds 50`).
+  All MC (candidate re-scores, validation, joint check, truths) uses the catalogue's 30-day horizon (720 h), as every
+  run in this plan already did. Scope: 2x/2.8x/4x, same budgets as the extension, target 5.5, fresh caches.
+  Driver `scripts/figs/run_sensitivity_markov.sh` -> `outputs/figs/sensitivity-ondemand-markov/`. VM c7i.32xlarge (128
+  vCPU, ~$5.71/h), `POWDER_CPU_HANDLE=sens-markov`, after the extension frees its Gurobi sessions; cap $15.
