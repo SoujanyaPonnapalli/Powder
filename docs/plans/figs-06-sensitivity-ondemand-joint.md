@@ -180,3 +180,35 @@ terminated. The 9-worker sweep lost x0.35 at its last budget to `GurobiError: Ov
 (WLS licence session limit). Rerun alone with the same cache (`outputs/figs/sensitivity-ondemand-x035/`, 4 min) and
 its row copied into `rows/`. The driver therefore wrote `logs/FAILED` after the 4x test, and the selection was run by
 hand at `--sla-nines 5.4`.
+
+## Rerun at a 5.7-nine target (2026-12-06, user decision)
+
+The user wanted a higher target so that it can be violated. Decisions: 5.7 nines; multipliers that cannot reach it
+within the saved budgets (max $31/h) are marked unreachable (no new ILP runs). It is re-selection only, from the same
+rows, run locally (8 cores, ~50 min, $0):
+`python scripts/figs/sensitivity_joint.py --sla-nines 5.7 --threads 8 --output outputs/figs/sensitivity-ondemand/sensitivity-joint-sla5.7.json`.
+Same seeds as the 5.4 run, so deployments picked by both get identical estimates. Figure:
+`outputs/figs/sensitivity-ondemand/sensitivity-joint-sla5.7.{png,svg}` (`render.py sensitivity-joint <json>` now names
+the figure after the JSON and shades unreachable m in grey).
+
+| m | $/h | validated @ m | joint @ m | true joint @ 1x (95% CI) | meets 5.7 |
+|---|---|---|---|---|---|
+| 0.25 | 9.79 | 6.05 | 6.04 | 5.39 [5.38, 5.39] | no (-0.31) |
+| 0.35 | 9.79 | 5.89 | 5.89 | 5.39 [5.38, 5.40] | no (-0.31) |
+| 0.5 | 9.79 | 5.74 | 5.74 | 5.40 [5.39, 5.40] | no (-0.30) |
+| 0.7 | 10.09 | 5.83 | 5.84 | 5.67 [5.65, 5.68] | no (-0.03) |
+| 1 | 10.35 | 5.77 | 5.78 | 5.77 [5.75, 5.78] | yes |
+| 1.4 | 11.82 | 5.71 | 5.73 | 5.86 [5.85, 5.88] | yes |
+| 2 | 22.97 | 5.72 | 5.71 | 6.01 [5.99, 6.02] | yes |
+| 2.8 | -- | max 5.59 | | unreachable within $31/h | |
+| 4 | -- | max 5.44 | | unreachable within $31/h | |
+
+- The target is now violated on the whole optimistic side. Assuming 0.25-0.5x the true rates, the operator buys the
+  cheapest fleet, believing 5.74-6.04 nines, and truly gets 5.39-5.40 (0.3 nines short). At 0.7x the miss is 0.03
+  nines, which is outside the CI.
+- There are still 0 joint violations. At the assumed rates, joint and validated product agree to within 0.02 nines, so the
+  joint check never rejects a pick. The misses come from wrong input rates, not from the estimator.
+- Pessimistic: 1.4x costs +14% and 2x +122% over 1x ($22.97 vs $10.35/h) for 5.86 and 6.01 true nines. At 2.8x and 4x
+  the optimizer cannot reach 5.7 believed nines within $31/h at all.
+- Plain Monte Carlo throughout (no stratified or importance sampling; `is_beta` 1.0; the deployment engine rejects
+  stratified jobs).

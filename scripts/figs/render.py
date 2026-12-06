@@ -225,8 +225,12 @@ def sensitivity_joint(path: str | None = None) -> None:
     ax.errorbar(ms, [p["true_joint_nines"] for p in pts], yerr=err, color=BLUE, marker="o", markersize=5,
                 linewidth=2, capsize=3, label="True: joint at 1x (95% CI)")
     missing = [p["assumed_multiplier"] for p in d["points"] if not p.get("accepted")]
-    for m in missing:
-        ax.axvline(m, color=ORANGE, linewidth=0.8, linestyle="--")
+    if missing:   # no saved deployment meets the target at the assumed rates (or every one failed the joint check)
+        lo, hi = min(missing) / 1.1, max(missing) * 1.1
+        for a in (ax, ax2):
+            a.axvspan(lo, hi, color=MUTED, alpha=0.12, linewidth=0)
+        ax.text(math.sqrt(lo * hi), 0.5, "target unreachable\nwithin saved budgets", transform=ax.get_xaxis_transform(),
+                ha="center", va="center", fontsize=7, color=INK2)
     ax.axhline(sla, color=RED, linestyle="--", linewidth=1)
     ax.text(allm[0], sla, f" SLA {sla:g} nines", color=INK2, va="bottom", fontsize=8)
     bad = [m for m, p in zip(ms, pts) if not p["true_meets_sla"]]
@@ -249,7 +253,7 @@ def sensitivity_joint(path: str | None = None) -> None:
     fig.text(0.01, -0.02, f"ILP maximizes product availability; cheapest deployment whose 1M-run validation and "
              f"{d['joint_runs'] / 1e6:g}M-run joint estimate at the assumed rates meet the SLA. Truth: joint MC at 1x "
              "on separate seeds.", fontsize=6.5, color=MUTED)
-    save(fig, path.parent / "sensitivity-joint")
+    save(fig, path.parent / path.stem)
 
 
 def _sensitivity_old(path) -> None:
