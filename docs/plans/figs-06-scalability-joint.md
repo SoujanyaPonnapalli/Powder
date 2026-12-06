@@ -1,6 +1,6 @@
 # Fig (scalability): optimizer cost vs savings at matched joint availability, 1 to 100k RSMs
 
-Status: IN PROGRESS. Supersedes the untracked draft `figs-05-ilp-scalability-matched-rf5.md` (5 slots per
+Status: DONE for N = 1 to 1000 (2026-12-06). N = 3000 was not completed (see Results). Supersedes the untracked draft `figs-05-ilp-scalability-matched-rf5.md` (5 slots per
 machine, N <= 1000, budget-grid matching on exact MC).
 
 ## User decisions (2026-12-04)
@@ -43,6 +43,9 @@ Settings, per (N, price), each run sequential:
      summed per-RSM unavailability <= N (1 - target), which is the product bound at the target.
    - Budget = `rf5-blind`'s $/h, so never costlier than the baseline.
    - Warm start from `rf5-blind`.
+   - Guard against the winner's curse (`--min-batches 10`): every pick is re-scored in the round it is picked
+     to 10 fresh-seed 500k-run batches (5M runs). The ILP re-solves on the updated means until all picks are fully
+     re-scored (at most 200 rounds).
 4. **joint**: the chosen deployment's joint availability.
 5. **reilp**: if joint < target:
    - Set the cap to `N (1 - target) x (product unavail / joint unavail) x 0.95`. This assumes the deployment's
@@ -56,7 +59,8 @@ No caching: each configuration uses a fresh temp cache directory, deleted afterw
 
 ## Joint MC
 - Each run is one year (the catalogue horizon) on shared fault timelines.
-- 500k runs per deployment, fixed seed (common random numbers between `rf5-blind` and the ILP deployments).
+- 5M runs per deployment (raised from 500k: rare long outages dominate, so a cheap RF3 placement had about
+  50% s.e. at 400k runs), fixed seed (common random numbers between `rf5-blind` and the ILP deployments).
 - Only distinct placements are simulated, with the user-RSM mean weighted by multiplicity. With no gate RSMs:
   - The mean over users is linear in per-user availability.
   - RSMs on the same machines have the same law.
@@ -77,5 +81,42 @@ No caching: each configuration uses a fresh temp cache directory, deleted afterw
 - `outputs/figs/scalability/joint-matched/rows/<price>-n<N>.json`
 - `scalability.{png,pdf,csv}`
 
-## Results
-(filled in after the run)
+## Results (VM c7i.48xlarge, 184 threads, $8.568/h; rows in `outputs/figs/scalability/joint-matched/rows/`)
+Figure: `outputs/figs/scalability/joint-matched/scalability.{png,pdf,csv}`, rendered with `--vm-usd-per-h 8.568`.
+
+| pricing | N | candidates | rf5-blind $/h | ILP $/h | ILP / rf5 | target nines (joint) | ILP joint | re-ILPs | screening s | ILP s | joint s | re-ILP + rejoint s | optimizer s | $/solve | savings $/month |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| rho0 | 1 | 93 | 1.64 | 0.77 | 47% | 5.969 | 5.979 | 0 | 7 | 5 | 19 | 0 | 31 | 0.07 | 631 |
+| rho0 | 3 | 199 | 2.10 | 0.64 | 30% | 5.952 | 5.997 | 0 | 11 | 10 | 19 | 0 | 41 | 0.10 | 1067 |
+| rho0 | 10 | 536 | 2.44 | 0.60 | 25% | 5.951 | 6.025 | 1 | 22 | 7 | 15 | 26 | 70 | 0.17 | 1338 |
+| rho0 | 30 | 760 | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 28 | 12 | 15 | 28 | 83 | 0.20 | 1357 |
+| rho0 | 100 | 1265 | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 45 | 18 | 14 | 32 | 108 | 0.26 | 1357 |
+| rho0 | 300 | 2262 | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 78 | 31 | 14 | 54 | 177 | 0.42 | 1357 |
+| rho0 | 1000 | 17881 | 4.15 | 1.08 | 26% | 5.933 | 5.962 | 1 | 605 | 1133 | 28 | 294 | 2060 | 4.90 | 2245 |
+| rho1 | 1 | 91 | 1.94 | 1.47 | 76% | 5.969 | 6.020 | 0 | 7 | 3 | 19 | 0 | 30 | 0.07 | 342 |
+| rho1 | 3 | 197 | 2.35 | 1.43 | 61% | 5.952 | 5.962 | 0 | 12 | 4 | 14 | 0 | 31 | 0.07 | 669 |
+| rho1 | 10 | 425 | 2.59 | 0.73 | 28% | 5.951 | 5.958 | 0 | 22 | 5 | 20 | 0 | 47 | 0.11 | 1357 |
+| rho1 | 30 | 602 | 2.59 | 0.70 | 27% | 5.950 | 5.964 | 0 | 27 | 6 | 19 | 0 | 53 | 0.13 | 1375 |
+| rho1 | 100 | 1042 | 2.59 | 0.70 | 27% | 5.950 | 5.964 | 0 | 47 | 11 | 20 | 0 | 78 | 0.19 | 1375 |
+| rho1 | 300 | 1671 | 2.59 | 0.70 | 27% | 5.950 | 5.964 | 0 | 74 | 21 | 20 | 0 | 116 | 0.28 | 1376 |
+| rho1 | 1000 | 15895 | 4.40 | 1.27 | 29% | 5.933 | 5.965 | 1 | 641 | 203 | 28 | 161 | 1033 | 2.46 | 2284 |
+
+- Every point matched rf5-blind's joint availability at 24-76% of its cost (24-29% for N >= 10).
+  - One solve costs at most $4.90 of VM time, against $600-2,300/month of savings.
+- With the guard, picks' fresh-seed unavailability is within 1-6% of their screening batch. Before the guard
+  (`outputs/figs/scalability/sweep1-screening-only/`, 1 batch, 500k joint runs) it was 74% at N=1000.
+- ILP "ILP s" includes the guard's re-scoring; at N=1000 rho0 that is 97 Gurobi rounds (754 s Gurobi + 366 s MC).
+- Scaling: candidates grow faster than N, at about 18 per RSM at N=1000 and 77 per RSM at N=3000 (231,847).
+  - N=3000 rho0 took 3.0 h to screen and was still in the guarded ILP loop (231k columns) after 2.6 h, when the VM
+    backstop terminated it. No row.
+  - 10k and 100k are out of reach while every candidate gets exact MC. The lever is capping or subsampling
+    candidates before screening, not compute.
+
+## Run notes
+- Speedups to main's code, bit-identical (tests/test_fleets_fast_paths.py):
+  - `fleets.balanced_mix` is now O(N), was an O(N^2) brute force.
+  - `fleets.pack_pass` bookkeeping is now incremental.
+- Joint job serialized once per deployment: rebuilding it per chunk starved the engines at N=3000.
+- The first rerun was lost: a saturated VM starved sshd and the backstop fired with the rows still on the box.
+  Runs now leave 8 vCPUs free and fetch rows every 5 min.
+- VM spend: about $94 (lost rerun, Dec 5) + $76 (Dec 6) + about $10 (first sweep).

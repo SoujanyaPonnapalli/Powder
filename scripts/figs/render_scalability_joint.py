@@ -73,7 +73,7 @@ def main() -> int:
         ax.text(n[-1], sav[-1] * 1.4, "savings", color=INK2, ha="right", va="bottom", fontsize=8)
         ax.text(n[-1], opt[-1] * 1.4, "optimizer", color=INK2, ha="right", va="bottom", fontsize=8)
     axes[0][0].set_ylabel("US $ per month")
-    axes[0][-1].legend(frameon=False, fontsize=7, loc="upper left")
+    axes[0][-1].legend(frameon=False, fontsize=7, loc="center left", bbox_to_anchor=(0.02, 0.5))
     fig.tight_layout()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
