@@ -1,9 +1,12 @@
-"""Pareto curves of the fleet ILP ablation at 1x: validated nines vs $/h per pricing (docs/plans/ilp-gap-ablation.md).
+"""Pareto curves of the simplified fleet ILP (Gurobi, 500k exact runs; arm G500K of docs/plans/ilp-gap-ablation.md)
+in the style of the paper's Pareto figure (scripts/figs/render.py:pareto).
 
-    python scripts/render_ilp_ablation_pareto.py [--root outputs/ilp-ablation] [--arms G500K SIMPLE-TU-TB FULL]
+    python scripts/render_ilp_ablation_pareto.py [--root outputs/ilp-ablation] [--arm G500K]
 
-One point per budget: mean over seeds of the independently validated nines and of the cost; whiskers span the
-seeds' range. Baselines (RF 3/5/7, fault-blind and cheapest-first) are grey markers, validated where available.
+One ILP point per budget fraction: mean over seeds of the independently validated nines (500k runs per placement)
+and of the cost; whiskers span the seeds. The step line is the non-dominated envelope of those points. Baselines
+(RF 3/5/7, price-blind and cheapest-first) are the rows' own scores (500k exact runs; not independently validated
+in this arm). The ablation ran budget fractions only, so there are no baseline-anchored ILP points or arrows.
 Writes ``<root>/pareto-x1.png`` and ``.svg``.
 """
 
@@ -12,80 +15,69 @@ from __future__ import annotations
 import argparse
 import json
 import statistics as st
+import sys
 from collections import defaultdict
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-
 ROOT = Path(__file__).resolve().parents[1]
-# validated categorical slots 1-3 (dataviz reference palette, light); markers + direct labels carry identity too
-STYLE = {0: ("#257de0", "o"), 1: ("#f47230", "s"), 2: ("#00b894", "D")}
-LABEL = {"G500K": "simplified, 500k runs (Gurobi)", "SIMPLE-TU-TB": "simplified, 100k runs",
-         "FULL": "full pipeline, 100k runs"}
-SHORT = {"G500K": "simplified 500k", "SIMPLE-TU-TB": "simplified 100k", "FULL": "full 100k"}
-INK, MUTED, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
+sys.path.insert(0, str(ROOT / "scripts/figs"))
+
+import render as R  # noqa: E402  (style: rcParams, palette, save)
+from render import BLUE, INK, INK2, MUTED, PARETO_BASELINES, PARETO_PRICES, pareto_envelope  # noqa: E402
+
+plt = R.plt
 
 
-def curve(root: Path, arm: str, price: str):
+def ilp_points(root: Path, arm: str, price: str):
     pts = defaultdict(list)
     for f in sorted((root / arm).glob(f"s*/rows/x1-{price}.json")):
         for key, v in json.loads(f.read_text())["new_ilp_raw"].items():
             if v.get("feasible") and "validated" in v:
                 pts[float(key)].append((v["cost_per_hour"], v["validated"]["nines"]))
-    return [(b, [c for c, _ in xs], [n for _, n in xs]) for b, xs in sorted(pts.items())]
+    return [(st.mean(c for c, _ in xs), st.mean(n for _, n in xs), min(n for _, n in xs), max(n for _, n in xs))
+            for _, xs in sorted(pts.items())]
 
 
-def baselines(root: Path, price: str):
-    for arm in ("FULL", "G500K"):
-        for f in sorted((root / arm).glob(f"s*/rows/x1-{price}.json")):
-            r = json.loads(f.read_text())
-            return {k: (b["cost_per_hour"], b.get("validated", b)["nines"]) for k, b in r["baselines"].items()}
-    return {}
+def baselines(root: Path, arm: str, price: str) -> dict:
+    f = next(iter(sorted((root / arm).glob(f"s*/rows/x1-{price}.json"))))
+    return {k: (b["cost_per_hour"], b.get("validated", b)["nines"]) for k, b in json.loads(f.read_text())["baselines"].items()}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(ROOT / "outputs/ilp-ablation"))
-    ap.add_argument("--arms", nargs="+", default=["G500K", "SIMPLE-TU-TB", "FULL"])
+    ap.add_argument("--arm", default="G500K")
     a = ap.parse_args()
     root = Path(a.root)
-    plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor": INK,
-                         "xtick.color": MUTED, "ytick.color": MUTED, "font.family": "DejaVu Sans"})
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
-    for ax, price, title in zip(axes, ("rho0", "rho1"), ("Independent pricing (rho0)", "Reliability-priced (rho1)")):
-        for name, (cost, nin) in sorted(baselines(root, price).items()):
-            ax.plot(cost, nin, marker="x", ms=6, color=MUTED, lw=0, zorder=2)
-            ax.annotate(name, (cost, nin), xytext=(4, -9), textcoords="offset points", fontsize=7, color=MUTED)
-        for i, arm in enumerate(a.arms):
-            pts = curve(root, arm, price)
-            if not pts:
-                continue
-            color, marker = STYLE[i % 3]
-            xs = [st.mean(c) for _, c, _ in pts]
-            ys = [st.mean(n) for _, _, n in pts]
-            lo = [y - min(n) for y, (_, _, n) in zip(ys, pts)]
-            hi = [max(n) - y for y, (_, _, n) in zip(ys, pts)]
-            ax.errorbar(xs, ys, yerr=[lo, hi], color=color, marker=marker, ms=6, lw=2, elinewidth=1, capsize=0,
-                        mec="white", mew=1.5, label=LABEL.get(arm, arm), zorder=3 + i)
-            ax.annotate(SHORT.get(arm, arm), (xs[0], ys[0]), xytext=(8, -3), textcoords="offset points", va="center",
-                        fontsize=7.5, color=INK)
-        ax.set_title(title, fontsize=10, color=INK, loc="left")
-        ax.set_xlabel("deployment cost ($/h)")
-        ax.grid(True, color=GRID, lw=0.8)
-        ax.set_axisbelow(True)
-        for s in ("top", "right"):
-            ax.spines[s].set_visible(False)
-    axes[0].set_ylabel("validated availability (nines)")
-    axes[1].legend(frameon=False, loc="lower right", fontsize=8)
-    fig.suptitle("Fleet ILP at 1x fault rates: 50 RSMs, mean of 3 seeds (whiskers: seed range)", fontsize=10,
-                 color=INK, x=0.01, ha="left")
-    fig.tight_layout()
-    for ext in ("png", "svg"):
-        fig.savefig(root / f"pareto-x1.{ext}", dpi=200)
-    print(root / "pareto-x1.png")
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.6), squeeze=False)
+    for ax, pm in zip(axes[0], ("rho0", "rho1")):
+        ax.set_title(f"1x faults, {PARETO_PRICES[pm]}", fontsize=9, color=INK, loc="left")
+        pts = ilp_points(root, a.arm, pm)
+        env = pareto_envelope([(c, n) for c, n, _, _ in pts])
+        xs, ys = [], []
+        for (c, n), nxt in zip(env, env[1:] + [None]):
+            xs += [c] if nxt is None else [c, nxt[0]]
+            ys += [n] if nxt is None else [n, n]
+        ax.plot(xs, ys, color=INK2, linewidth=1.4, zorder=2)
+        for c, n, lo, hi in pts:
+            ax.errorbar([c], [n], yerr=[[n - lo], [hi - n]], fmt="o", ms=5.5, color=BLUE, mec="white", mew=1.2,
+                        ecolor=BLUE, elinewidth=0.8, zorder=5)
+        for name, (bc, bn) in sorted(baselines(root, a.arm, pm).items()):
+            ax.plot([bc], [bn], PARETO_BASELINES[name.split("-")[1]][1], ms=7, mfc="white", mec=INK2, mew=1.3, zorder=4)
+            ax.annotate(f"RF{name[2]}", (bc, bn), xytext=(6, -3), textcoords="offset points", fontsize=7, color=INK2)
+        ax.set_xlabel("Cluster cost, $/h (machines)")
+        ax.set_ylabel("Availability (nines)")
+    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="ILP Pareto frontier"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white",
+                          label="ILP (Gurobi, 500k runs): max availability at budget"),
+               *[plt.Line2D([], [], ls="", marker=mk, ms=7, mfc="white", mec=INK2, label=lb)
+                 for lb, mk in PARETO_BASELINES.values()]]
+    fig.legend(handles=handles, loc="upper center", ncol=2, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
+    fig.text(0.01, -0.01, "ILP: budgets 10-100% of the unrestricted cost, mean of 3 seeds (whiskers: seed range), "
+             "independent validation at 500k runs per placement. Baselines: 500k-run scores. 50 RSMs, 720 h, "
+             "no network cost.", fontsize=6.5, color=MUTED)
+    fig.tight_layout(rect=(0, 0.01, 1, 0.9))
+    R.save(fig, root / "pareto-x1")
     return 0
 
 
