@@ -20,10 +20,9 @@
   \end{subfigure}
   \caption{\textbf{Election timeout.} (a) Fraction of time all 50 Raft groups (no pre-vote) are up at once, and (b)
     leader elections per group-day, against the election timeout. Machine and region failures come from a joint
-    Monte Carlo ($2\times10^5$ runs per timeout, 95\% CI); measured loaded-host network silences and a 1.5\,s leader
-    interruption once per group-day are added either independently per group (lower bound) or to every group at
-    once (upper bound). Network silences cause elections only below the longest heartbeat gap under load (shaded,
-    22\,ms); the interruption only below the longest recorded stall (dashed vertical, 1.57\,s), above which both
-    bounds coincide. The dashed horizontal line marks elections after real leader failures.}
+    Monte Carlo ($2\times10^5$ runs per timeout, 95\% CI); measured loaded-host network
+    silences and a 1.5\,s leader interruption once per group-day are added independently per group. Network silences
+    cause elections only below the longest heartbeat gap under load (shaded, 22\,ms); the interruption only below the
+    longest recorded stall (dashed vertical, 1.57\,s). The dashed horizontal line marks elections after real leader failures.}
   \label{fig:election-timeout}
 \end{figure}

@@ -4,10 +4,9 @@
 
 Writes ``paper/figs/election-timeout/data/``:
 - ``availability.dat``: all 50 RSMs up at once (deployment availability), headline scenario (loaded hosts + 1.5 s
-  interruption): timeout (s), then nines, 95% CI low, high twice -- the network events independent per RSM (lower
-  bound), then shared by every RSM at once (upper bound). Failures come from the joint MC's measured all-up
-  fraction A; the overlay is applied as A * F^N (independent) or A * F (shared), F = mean per-RSM overlay uptime
-  factor, N = number of RSMs. Identical where the overlay is 1 (T >= the interruption).
+  interruption): timeout (s), nines, 95% CI low, high. Failures come from the joint MC's measured all-up fraction A;
+  the network overlay is applied independently per RSM, A * F^N (F = mean per-RSM overlay uptime factor, N = number
+  of RSMs).
 - ``elections.dat``: timeout (s), leader elections per RSM per day (headline scenario)
 - ``params.gp``: gnuplot variables taken from the results and the ping-pair runs -- gap_s (longest heartbeat gap in
   the loaded run: the shaded region), stall_s (longest heartbeat gap in any run), required (elections per RSM-day
@@ -49,28 +48,28 @@ def main(argv: list[str]) -> int:
     def nines(u):
         return -math.log10(max(u, 1e-15))
 
-    rows, up = [], {}
+    rows, up = [], []
     for r, h in zip(rs, head):
         j = joint["per_timeout"][str(r["timeout_s"])]
         a, se, f = j["all_users_up"], j["all_users_up_se"], h["uptime_factor"]
         cols = [f"{r['timeout_s']:.6g}"]
-        for k, factor in (("independent", f ** n_rsm), ("shared", f)):
-            u, s_u = 1 - a * factor, se * factor
-            cols += [f"{nines(u):.4f}", f"{nines(u + 1.96 * s_u):.4f}", f"{nines(max(u - 1.96 * s_u, 1e-15)):.4f}"]
-            up.setdefault(k, []).append(nines(u))
+        factor = f ** n_rsm
+        u, s_u = 1 - a * factor, se * factor
+        cols += [f"{nines(u):.4f}", f"{nines(u + 1.96 * s_u):.4f}", f"{nines(max(u - 1.96 * s_u, 1e-15)):.4f}"]
+        up.append(nines(u))
         rows.append(" ".join(cols))
     (OUT / "availability.dat").write_text(
-        "# timeout_s | all-up nines, ci95 low, high: independent per RSM | shared by all RSMs\n" + "\n".join(rows) + "\n")
+        "# timeout_s all_up_nines ci95_low ci95_high (network events independent per RSM)\n" + "\n".join(rows) + "\n")
     (OUT / "elections.dat").write_text("# timeout_s leader_elections_per_rsm_day\n" + "\n".join(
         f"{r['timeout_s']:.6g} {h['total_elections_per_rsm_day']:.6g}" for r, h in zip(rs, head)) + "\n")
-    best = max(range(len(rs)), key=lambda i: up["independent"][i])
+    best = max(range(len(rs)), key=lambda i: up[i])
     required = sum(r["failure_elections_per_rsm_day"] for r in rs) / len(rs)
     T = [r["timeout_s"] for r in rs]
     params = {
         "gap_s": longest_gap_s(d["measured_gaps_model"]["source_run"]),
         "stall_s": longest_gap_s(IDLE_RUN),
         "required": required,
-        "best_t": T[best], "best_nines": up["independent"][best], "n_rsm": n_rsm,
+        "best_t": T[best], "best_nines": up[best], "n_rsm": n_rsm,
         "xmin": T[0] / 1.25, "xmax": T[-1] * 1.25,
     }
     (OUT / "params.gp").write_text(
