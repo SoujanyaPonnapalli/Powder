@@ -212,3 +212,12 @@ the figure after the JSON and shades unreachable m in grey).
   the optimizer cannot reach 5.7 believed nines within $31/h at all.
 - Plain Monte Carlo throughout (no stratified or importance sampling; `is_beta` 1.0; the deployment engine rejects
   stratified jobs).
+
+## 5.5-nine target, with the pessimistic end re-optimized (2026-12-06, user decision)
+
+- Re-pick all 9 m at 5.5 nines from the saved rows, locally (`sensitivity-joint-sla5.5.json`).
+- Rerun the ILP for 2x, 2.8x and 4x with budgets extended to $36/$42/$50/$60 (RF7 range) so 4x can reach 5.5 if any
+  fleet does (the best at $31/h was 5.44). Same seed and grid otherwise, and the first run's exact caches, so the old
+  budgets reproduce. Then a joint-checked selection at 5.5 on those rows. Driver: `scripts/figs/run_sensitivity_ext.sh`
+  -> `outputs/figs/sensitivity-ondemand-ext/`. VM c7i.16xlarge, `POWDER_CPU_HANDLE=sens-ext`, `POWDER_CPU_MAX_MIN=240`,
+  2 Gurobi workers, cap $12.
