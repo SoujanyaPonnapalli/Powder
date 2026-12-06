@@ -738,5 +738,5 @@ Outputs: `outputs/figs/whatif/election_timeout-1x-noprevote-joint-v6.{json,csv,p
 **Reading.** Without gates, sharing faults changes no RSM's marginal law, so the joint mean estimates the same
 quantity; the curves agree within Monte Carlo error. The failures-only differences at short T (≤ 0.17 nines) are
 rare-event noise: unavailability ≈ 3–4e-8 with a joint s.e. of 1.4e-8 (the 95% interval reaches 100%). The joint
-interval is wider at long T (±0.007 vs ±0.004 nines at 60 s) because the 50 RSMs share Region outages. The best
+interval is wider at long T (±0.007 vs ±0.003 nines at 60 s) because the 50 RSMs share Region outages. The best
 timeout is unchanged: 2 s (6.33 nines), 50 ms below the interruption (5.70).
