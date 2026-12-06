@@ -11,7 +11,8 @@ component (wall and CPU seconds):
    centroid-table machine score, Gurobi knapsack fleets at fractions of ``rf5-blind``'s cost, a covering plus
    randomized packing passes per fleet -- and exact MC (500k runs) on every candidate.
 3. ``ilp``: min-cost Gurobi ILP (pilot_fleet_frontier.cost_tiebreak) with summed per-RSM unavailability capped at
-   N x (1 - target), i.e. the product bound at the target; budget = ``rf5-blind``'s cost. Winner's-curse guard
+   N x (1 - A0), where A0 is rf5-blind's product availability (``--initial-bound product``, default) or the joint
+   target (``joint``, rows before 2026-12-06); budget = ``rf5-blind``'s cost. Winner's-curse guard
    (``--min-batches``, default 3): every placement the ILP picks gets fresh-seed exact batches until it has
    ``min_batches`` and the ILP re-solves on the updated means until all picks are fully scored, so the cost of
    the guard scales with the picks, not with the candidates. Timed inside ``ilp`` (``rescore_mc_s``).
@@ -149,8 +150,12 @@ class TrackedExact(P.Exact):
     #: per call, so a pick would otherwise have to be picked ``min_batches`` ILP rounds running before it counts)
     full = False
 
+    rescored: set = frozenset()
+
     def batch(self, placements) -> None:
         todo = [tuple(sorted(p)) for p in placements]
+        if self.full:   # count the placements the guard re-scores (picks not yet at min_batches)
+            self.rescored = self.rescored | {p for p in todo if self.needs(p)}
         super().batch(todo)
         while self.full and any(self.needs(p) for p in todo):
             super().batch([p for p in todo if self.needs(p)])
@@ -175,6 +180,46 @@ def curse_stats(placements, exact: TrackedExact) -> dict:
     return {"placements_rescored": n, "batch0_unavailability_sum": first, "later_unavailability_sum": later,
             "later_over_batch0": later / first if first > 0 else None,
             "median_rel_sd_per_batch": float(np.median(rel)) if rel else None}
+
+
+def _markov_worker_init() -> None:
+    os.environ["MKL_NUM_THREADS"] = os.environ["OMP_NUM_THREADS"] = "1"   # one solve per process
+
+
+def markov_availability(job) -> float:
+    """Steady-state availability of one placement's Raft CTMC (NO_ORPHANS by default), solved sparse with the
+    pinned normalization (powder.markov_solver.steady_state; the dense default row is ~100x slower here). The
+    chain models the machines' own faults only, not region/AZ outages."""
+    from powder.markov_solver import steady_state
+    from powder.scenario import QualityLevel, build_markov_model
+    cfgs, protocol, strategy, quality = job
+    mdl = build_markov_model(list(cfgs), protocol, strategy, QualityLevel[quality])
+    pi = steady_state(mdl, backend="scipy" if len(cfgs) <= 3 else "pardiso", normalization="pin")
+    return float(pi[mdl.live_mask].sum())
+
+
+def cap_candidates(pool, cap: int, price, u_of, keep=()) -> list:
+    """At most ``cap`` candidates (plus ``keep``): per RF a quota proportional to its share of the pool, filled by
+    alternating the cheapest and the lowest summed machine downtime score (the same alternation as the hybrid
+    menu cap of docs/plans/exec-02-hybrid-markov-mc.md). No MC or Markov work is needed to rank."""
+    if cap <= 0 or len(pool) <= cap:
+        return list(pool)
+    by_rf: dict[int, list] = {}
+    for p in pool:
+        by_rf.setdefault(len(p), []).append(p)
+    out = dict.fromkeys(keep)
+    for r, ps in sorted(by_rf.items()):
+        quota = max(1, round(cap * len(ps) / len(pool)))
+        cheap = sorted(ps, key=lambda q: (sum(price[m] for m in q), sum(u_of[m] for m in q), q))
+        good = sorted(ps, key=lambda q: (sum(u_of[m] for m in q), sum(price[m] for m in q), q))
+        got, i = {}, 0
+        while len(got) < min(quota, len(ps)):
+            for lst in (cheap, good):
+                if i < len(lst) and len(got) < quota:
+                    got.setdefault(lst[i], None)
+            i += 1
+        out.update(got)
+    return list(out)
 
 
 def deployment_row(placements, price, exact) -> dict:
@@ -263,28 +308,51 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                             placements.update(F.pack_pass(ff, r, n_rsms, a.capacity, u_of, rng, noise=0.5, near=0.1))
                 log(f"budget {a.budget_fractions[bi]:g} x rf5 (${bud:.2f}/h): {len(fleets)} fleets, "
                     f"{len(placements)} placements so far")
-            pool = list(dict.fromkeys([*placements, *base_pl]))
+            raw_candidates = len(placements)
+        with clock("candidates_cap"):
+            pool = cap_candidates(list(dict.fromkeys(placements)), a.candidate_cap, price, u_of, keep=base_pl)
+            pool = list(dict.fromkeys([*pool, *base_pl]))
+        markov = {}
+        mk_rfs = set(a.markov_rfs) if a.screen == "markov" else set()
+        with clock("candidates_markov"):
+            todo = [p for p in pool if len(p) in mk_rfs and p not in exact.counts]
+            if todo:
+                import multiprocessing as mp
+                with mp.get_context("spawn").Pool(a.mc_threads, initializer=_markov_worker_init) as mpool:
+                    vals = mpool.map(markov_availability,
+                                     [([by_id[m].node_config for m in p], protocol, strategy, a.markov_quality)
+                                      for p in todo], chunksize=max(1, len(todo) // (4 * a.mc_threads)))
+                markov = dict(zip(todo, vals))
         with clock("candidates_exact"):
-            exact.batch([p for p in pool if p not in exact.counts])   # one screening batch each
+            exact.batch([p for p in pool if p not in exact.counts and p not in markov])   # one screening batch each
         exact.full = True   # from here on, a pick is re-scored to min_batches in the round it is picked
-        log(f"{len(pool)} candidates exactly scored ({n_exact} runs each); table {len(table.memo)} entries")
+        log(f"{raw_candidates} raw candidates -> {len(pool)} after cap {a.candidate_cap}: {len(markov)} Markov "
+            f"({a.markov_quality}, RF {sorted(mk_rfs)}), {len(pool) - len(markov)} exact MC ({n_exact} runs)")
+
+        def estimate(ids):   # unscored placements: Markov value (cost_tiebreak applies its pessimism to these)
+            ids = tuple(sorted(ids))
+            return markov[ids] if ids in markov else exact(ids)
 
         # 3-5. min-cost ILP at the product bound, joint check, re-ILP with a tighter bound while below target
-        cap_ppm = n_rsms * (1.0 - target) * 1e6
+        # first ILP: product bound at rf5-blind's own product availability (user decision 2026-12-06); the match is
+        # still judged on the joint simulator against rf5-blind's joint availability (``target``)
+        bound0 = base["product_availability"] if a.initial_bound == "product" else target
+        cap_ppm = n_rsms * (1.0 - bound0) * 1e6
         iters = []
         warm = base_pl
         chosen, last_ok_cap = None, None
         for it in range(1 + a.max_reilp):
             name = "ilp" if it == 0 else "reilp"
             t_ilp = time.time()
+            n_rescored0 = len(exact.rescored)
             with clock(name):
                 sol, rounds, ilp_s, mc_s = P.cost_tiebreak(
-                    pool, warm, price, exact, exact, n_rsms, a.capacity, base["cost_per_hour"] * (1 + 1e-9),
+                    pool, warm, price, exact, estimate, n_rsms, a.capacity, base["cost_per_hour"] * (1 + 1e-9),
                     tolerance_nines=0.0, cap_ppm=cap_ppm, threads=a.gurobi_threads,
-                    time_limit=a.ilp_time_limit, rounds=a.ilp_rounds)
+                    time_limit=a.ilp_time_limit, rounds=a.ilp_rounds, pessimism=a.markov_pessimism)
             entry = {"iteration": it, "cap_ppm": cap_ppm, "product_bound_availability": 1 - cap_ppm / n_rsms / 1e6,
                      "rounds": rounds, "gurobi_s": ilp_s, "mc_s": mc_s, "wall_s": time.time() - t_ilp,
-                     "rescore_mc_s": mc_s, "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
+                     "rescore_mc_s": mc_s, "placements_rescored": len(exact.rescored) - n_rescored0, "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
             if sol is None:
                 entry["feasible"] = False
                 entry["reason"] = ("no fully re-scored selection within the round limit" if rounds >= a.ilp_rounds
@@ -325,15 +393,18 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
         row = {"num_rsms": n_rsms, "price": price_model, "capacity": a.capacity, "tier": a.tier,
                "exact_runs": n_exact, "joint_runs": a.joint_runs, "joint_seed": a.joint_seed,
                "budget_fractions": a.budget_fractions, "fleets_per_budget": fleets_per_budget,
-               "candidates": len(pool), "table_entries": len(table.memo),
+               "candidates": len(pool), "raw_candidates": raw_candidates, "markov_scored": len(markov),
+               "table_entries": len(table.memo),
                "rf5_blind": base, "target_joint_availability": target, "target_nines": nines(target),
                "iterations": iters, "matched": matched, "ilp": chosen,
                "savings_per_hour": (base["cost_per_hour"] - chosen["cost_per_hour"]) if chosen else None,
                "times": clock.t, "seconds": time.time() - t0,
                "optimizer_wall_s": sum(clock.t.get(k, {}).get("wall_s", 0.0) for k in
-                                       ("candidates_gen", "candidates_exact", "ilp", "joint", "reilp", "rejoint")),
+                                       ("candidates_gen", "candidates_cap", "candidates_markov", "candidates_exact", "ilp", "joint", "reilp",
+                                        "rejoint")),
                "optimizer_cpu_s": sum(clock.t.get(k, {}).get("cpu_s", 0.0) for k in
-                                      ("candidates_gen", "candidates_exact", "ilp", "joint", "reilp", "rejoint")),
+                                      ("candidates_gen", "candidates_cap", "candidates_markov", "candidates_exact", "ilp", "joint", "reilp",
+                                        "rejoint")),
                "args": {k: v for k, v in vars(a).items() if k not in ("num_rsms", "prices")},
                "cpus": os.cpu_count()}
         import gurobipy
@@ -362,11 +433,22 @@ def main() -> int:
                     help="exact-MC batches (fresh seeds, --exact-runs each) a placement needs before the ILP may "
                          "keep it: candidates get 1 when screened, the ILP's picks are re-scored until they have "
                          "this many (pilot_fleet_frontier.Exact); 1 = screening scores only (the first sweep)")
+    ap.add_argument("--candidate-cap", type=int, default=0,
+                    help="keep at most this many candidates (plus rf5-blind's) before screening; 0 = all")
+    ap.add_argument("--screen", choices=["mc", "markov"], default="mc",
+                    help="screening score: exact MC for all, or a Markov chain for --markov-rfs (MC for the rest)")
+    ap.add_argument("--markov-rfs", type=int, nargs="+", default=[3, 5])
+    ap.add_argument("--markov-quality", default="NO_ORPHANS")
+    ap.add_argument("--markov-pessimism", type=float, default=1.5,
+                    help="unscored (Markov) unavailability is multiplied by this in the min-cost ILP (main's default)")
     ap.add_argument("--ilp-rounds", type=int, default=200, help="ILP <-> pick re-scoring rounds per solve")
     ap.add_argument("--joint-runs", type=int, default=5_000_000,
                     help="joint MC runs (rare long outages dominate: ~100 events needed for ~10%% s.e.)")
     ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
     ap.add_argument("--max-reilp", type=int, default=3)
+    ap.add_argument("--initial-bound", choices=["product", "joint"], default="product",
+                    help="first ILP's per-RSM product bound: rf5-blind's product availability (default) or its "
+                         "joint availability (the target; rows before 2026-12-06)")
     ap.add_argument("--reilp-margin", type=float, default=0.95,
                     help="extra tightening factor on the unavailability cap per re-ILP")
     ap.add_argument("--mip-gap", type=float, default=1e-5)
