@@ -35,6 +35,7 @@ import math
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -54,7 +55,8 @@ from powder.faults import fleets as F  # noqa: E402
 from powder.faults.centroid_table import CentroidTable  # noqa: E402
 from powder.faults.convert import scenario_network_config  # noqa: E402
 from powder.faults.ilp import catalogue_machines  # noqa: E402
-from powder.faults.joint_mc import deployment_job, run_deployment_job  # noqa: E402
+from powder.faults.joint_mc import deployment_job  # noqa: E402
+from powder.mc_jobs import ensure_binary  # noqa: E402
 from powder.simulation import Exponential, NodeReplacementStrategy, RaftLikeProtocol  # noqa: E402
 from scripts.experiment_sizing import baseline  # noqa: E402
 
@@ -82,21 +84,40 @@ class Clock:
 
 
 def joint_weighted(placements, by_id, protocol, strategy, horizon_s, network, *, runs: int, threads: int,
-                   seed: int, chunk_runs: int = 2_000) -> dict:
+                   seed: int, chunk_runs: int | None = None) -> dict:
     """Joint availability of a deployment (no gates): distinct placements once, mean weighted by multiplicity.
-    The s.e. is from the spread of the per-chunk weighted means (chunks are independent run blocks)."""
+    The s.e. is from the spread of the per-chunk weighted means (chunks are independent run blocks).
+
+    The deployment job is built and serialized once; each chunk only substitutes its run count and base seed
+    (the engine seeds run i with base_seed + i, so chunking does not change any run). Rebuilding the JSON per
+    chunk (joint_mc.joint_availability) holds the GIL and starved the engines at N=3000. Default chunk size:
+    about 3 chunks per thread, at least 2,000 runs."""
     counts = Counter(tuple(sorted(p)) for p in placements)
     users = list(counts)
     w = np.array([counts[u] for u in users], dtype=float)
     w /= w.sum()
+    if chunk_runs is None:
+        chunk_runs = max(2_000, -(-runs // (3 * max(1, threads))))
     chunks = max(1, -(-runs // chunk_runs))
     size = -(-runs // chunks)
     spans = [(lo, min(runs, lo + size)) for lo in range(0, runs, size)]
 
+    job = deployment_job(users, [], by_id, protocol, strategy, horizon_s, network, runs=1, seed=0)
+    job["num_runs"], job["base_seed"] = "@RUNS@", "@SEED@"
+    template = json.dumps(job)
+    binary = str(ensure_binary())
+
     def one(span):
         lo, hi = span
-        rec = run_deployment_job(deployment_job(users, [], by_id, protocol, strategy, horizon_s, network,
-                                                runs=hi - lo, seed=seed + lo))
+        payload = template.replace('"@RUNS@"', str(hi - lo), 1).replace('"@SEED@"', str(seed + lo), 1)
+        done = subprocess.run([binary, "--config", "-"], input=payload, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise RuntimeError(f"the Monte Carlo engine exited {done.returncode}:\n{done.stderr.strip()}")
+        out = json.loads(done.stdout)
+        out = out[0] if isinstance(out, list) else out
+        if out.get("error"):
+            raise RuntimeError(f"deployment job failed: {out['error']}")
+        rec = out["deployment"]
         return rec["num_runs"], float(np.dot(w, rec["per_user_availability"])), rec["all_users_up"]["mean"]
 
     with ThreadPoolExecutor(max(1, threads)) as tp:
