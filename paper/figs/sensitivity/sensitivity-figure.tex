@@ -1,0 +1,24 @@
+% Fig 11: sensitivity to fault-rate input error (on-demand catalogue, 50 RSMs, 720 h), LazyLog-style gnuplot panels.
+% Needs \usepackage{graphicx,subcaption}. Upload the three .pdf panels (or the .eps; pdflatex converts those).
+\begin{figure}[t]
+  \centering
+  \captionsetup[subfigure]{labelfont=normalfont,textfont=normalfont}  % LazyLog: plain "(a) ..." subcaptions
+  \includegraphics[width=\columnwidth]{figs/sensitivity/sensitivity-key}\\[-2pt]
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/sensitivity/sensitivity-avail}
+    \caption{Availability}
+    \label{fig:sensitivity:avail}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/sensitivity/sensitivity-cost}
+    \caption{Cost}
+    \label{fig:sensitivity:cost}
+  \end{subfigure}
+  \caption{\textbf{Sensitivity to fault-rate errors.} Powder optimizes with fault rates scaled by the assumed factor
+    (truth is 1x) and picks the cheapest deployment meeting the target. Mean RSM availability from the joint Monte
+    Carlo ($10^6$ runs, 95\% CI) at the assumed and at the true rates; shaded: below the target.}
+  \label{fig:sensitivity}
+\end{figure}
