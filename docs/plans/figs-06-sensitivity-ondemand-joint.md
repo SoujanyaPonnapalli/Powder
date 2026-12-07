@@ -229,3 +229,33 @@ the figure after the JSON and shades unreachable m in grey).
   run in this plan already did. Scope: 2x/2.8x/4x, same budgets as the extension, target 5.5, fresh caches.
   Driver `scripts/figs/run_sensitivity_markov.sh` -> `outputs/figs/sensitivity-ondemand-markov/`. VM c7i.32xlarge (128
   vCPU, ~$5.71/h), `POWDER_CPU_HANDLE=sens-markov`, after the extension frees its Gurobi sessions; cap $15.
+
+## Results at the 5.5-nine target (2026-12-07)
+
+The first 6 multipliers come from the original rows, re-picked locally
+(`outputs/figs/sensitivity-ondemand/sensitivity-joint-sla5.5.json`). 2x, 2.8x and 4x were re-optimized with budgets
+up to $60/h (`outputs/figs/sensitivity-ondemand-ext/`). Paper figure, LazyLog style:
+`paper/figs/sensitivity/sensitivity-{avail,cost,key}.pdf` + `sensitivity-figure.tex` (exporter
+`scripts/figs/export_sensitivity_gnuplot.py`). Metric: mean RSM availability from the joint MC (not all-RSMs-up;
+that rerun is planned in `figs-07-sensitivity-all-up.md`).
+
+| m | $/h | validated @ m | joint @ m | true joint @ 1x (95% CI) | meets 5.5 |
+|---|---|---|---|---|---|
+| 0.25 | 9.79 | 6.05 | 6.04 | 5.39 [5.38, 5.39] | no |
+| 0.35 | 9.79 | 5.89 | 5.89 | 5.39 [5.38, 5.40] | no |
+| 0.5 | 9.79 | 5.74 | 5.74 | 5.40 [5.39, 5.40] | no |
+| 0.7 | 9.79 | 5.58 | 5.58 | 5.40 [5.40, 5.41] | no |
+| 1 | 10.08 | 5.68 | 5.67 | 5.68 [5.67, 5.69] | yes |
+| 1.4 | 10.08 | 5.51 | 5.51 | 5.67 [5.66, 5.69] | yes |
+| 2 | 11.12 | 5.53 | 5.52 | 5.84 [5.82, 5.85] | yes |
+| 2.8 | 19.16 | 5.53 | 5.53 | 5.97 [5.95, 5.98] | yes |
+| 4 | -- | max 5.46 | | unreachable | |
+
+- The extension did not change 2x or 2.8x: they pick the same deployments as before. The larger budgets add
+  RF5/RF7 mixes up to $40/h at 2x, 2.8x and 4x, but the ILP never spends more.
+- 4x plateaus at 5.46 validated nines from ~$33/h, whether the budget is $36 or $60 (RF7 price-blind is 5.43 at
+  $43.8/h). At 4x assumed rates, 5.5 is unreachable on this catalogue, not merely over budget.
+- Still 0 joint violations.
+- Run notes. VM sens-ext (c7i.16xlarge), 22:53-00:33 UTC (~$4.8), torn down and verified. The first attempt lost
+  2.8x/4x to the Gurobi WLS limit, because the other session's `cpu-scal` VM holds a session too. It was resumed
+  from the cache with one worker. The Markov-screened arm was not run: it is superseded by the all-RSMs-up plan.

@@ -20,7 +20,9 @@ set ytics 5.2,0.2,6.0
 if (MISS_HI > 0) { set object 1 rect from XMIN, graph 0 to MISS_HI, graph 1 back fc rgb "#E8E8E8" fs solid noborder }
 set arrow 1 from XMIN, SLA to XMAX, SLA nohead lw 4 lc rgb grey dt 2 back
 set label 1 sprintf("Target %g", SLA) at XMIN*1.06, SLA + 0.04 left font ",21" tc rgb grey front
-plot "data/expected.dat" using 1:2 with linespoints ls 11 lw 3 dt 3 notitle, \
+# multipliers with no deployment reaching the target (data/unreachable.dat): a grey "n/a" at the target line
+plot "data/unreachable.dat" using 1:(SLA - 0.09):("n/a") with labels font ",21" tc rgb grey notitle, \
+     "data/expected.dat" using 1:2 with linespoints ls 11 lw 3 dt 3 notitle, \
      "data/truth.dat" using 1:2:3:4 with yerrorbars ls 1 lw 4 notitle, \
      "data/truth.dat" using 1:2 with linespoints ls 1 notitle
 unset object 1; unset arrow 1; unset label 1
