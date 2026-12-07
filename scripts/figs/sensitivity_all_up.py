@@ -233,6 +233,17 @@ def run_one(a, k: float, price_model: str) -> dict:
             e.update(feasible=False, reason="round limit" if rounds >= a.ilp_rounds else "infeasible")
             iters.append(e)
             log(f"{name} {it}: {e['reason']} at product bound {e['product_bound_nines']:.3f}")
+            if last_ok is None and it == 0 and a.loosen:
+                # product >= T unattainable: loosen by the product/all-up ratio of the highest-product baseline at m
+                ref = max(base, key=lambda n: base[n]["product_availability"])
+                with clock("joint_m"):
+                    rj = joint_m(bases[ref], JOINT_SEED_M + 1)
+                cap = reilp_cap(target, 1 - base[ref]["product_availability"], 1 - rj["all_up"], a.reilp_margin)
+                e["loosen"] = {"reference": ref, "product_nines": base[ref]["product_nines"], "all_up_at_m": rj,
+                               "new_cap_ppm": cap, "new_product_bound_nines": nines(math.exp(-cap / 1e6))}
+                log(f"loosen: {ref} product {base[ref]['product_nines']:.3f}, all-up at m {rj['nines']:.3f} -> "
+                    f"product bound {e['loosen']['new_product_bound_nines']:.3f}")
+                continue
             if last_ok is None:
                 break
             cap = math.sqrt(cap * last_ok)
@@ -302,6 +313,8 @@ def main() -> int:
     ap.add_argument("--joint-runs", type=int, default=5_000_000)
     ap.add_argument("--max-reilp", type=int, default=3)
     ap.add_argument("--reilp-margin", type=float, default=0.95)
+    ap.add_argument("--no-loosen", dest="loosen", action="store_false",
+                    help="don't loosen an infeasible product bound by the best baseline's product/all-up ratio")
     ap.add_argument("--mc-threads", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--gurobi-threads", type=int, default=min(16, os.cpu_count() or 1))
     ap.add_argument("--output", default=str(ROOT / "outputs/figs/sensitivity-all-up"))
