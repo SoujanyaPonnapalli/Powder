@@ -120,3 +120,29 @@ Figure: `outputs/figs/scalability/joint-matched/scalability.{png,pdf,csv}`, rend
 - The first rerun was lost: a saturated VM starved sshd and the backstop fired with the rows still on the box.
   Runs now leave 8 vCPUs free and fetch rows every 5 min.
 - VM spend: about $94 (lost rerun, Dec 5) + $76 (Dec 6) + about $10 (first sweep).
+
+## Capped Markov screening, rho0 to N=3000 (2026-12-06/07)
+Figure: `outputs/figs/scalability/rho0-to-3000.{png,pdf,csv}`. It shows the full-screening rows (solid) and the
+capped Markov rows (dashed, hollow markers).
+
+Command:
+
+```
+render_scalability_joint.py --prices rho0 --rows2 outputs/figs/scalability/capped-markov/rows \
+  --vm-usd-per-h 8.568
+```
+
+Settings for the capped run:
+- `--candidate-cap 5000 --screen markov`: NO_ORPHANS for RF3/RF5, 500k MC for RF7.
+- `--initial-bound product`.
+- Picks re-scored to 5M MC runs; 5M joint runs.
+
+| N | raw -> capped | Markov / MC screened | ILP $/h (vs rf5) | joint vs target | rounds / re-scored | screening s | ILP s | optimizer s | $/solve | savings $/month |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1000 | 17,861 -> 5,019 | 2,766 / 2,253 | 1.24 (30%) | 5.979 vs 5.933 | 3 / 6 | 1,138 | 31 | 1,172 | 2.79 | 2,124 |
+| 3000 | 231,330 -> 5,517 | 2,810 / 2,707 | 5.46 (44%) | 5.915 vs 5.911 | 81 / - | ~1,170 | ~775 | 1,960 | 4.66 | 5,081 |
+
+- At N=1000 the capped run matches on the first ILP: 3 rounds, and 31 s of ILP instead of 1,133 s. It is 4 points
+  dearer than full screening (30% vs 26%).
+- Markov RF5 solves dominate the screening, at about 67 core-s each on the VM (18 core-s locally, single thread).
+- rho1 at N=3000 and N=10k were stopped by user request; VM torn down and verified.
