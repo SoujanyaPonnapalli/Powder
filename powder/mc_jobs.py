@@ -204,6 +204,15 @@ def node_config_spec(config: NodeConfig) -> dict[str, Any]:
     }
     if config.az is not None:
         spec["az"] = config.az
+    # optional engine features; absent keys keep older jobs byte-identical
+    if config.planned_period is not None:
+        if config.planned_duration is None or not config.planned_gap_max > 0:
+            raise ValueError("planned downtime needs a period, a duration and a positive gap cap")
+        spec["planned"] = {"period": distribution_spec(config.planned_period),
+                           "duration": distribution_spec(config.planned_duration),
+                           "gap_max": float(config.planned_gap_max)}
+    if config.restart_delay:
+        spec["restart_delay"] = float(config.restart_delay)
     return spec
 
 

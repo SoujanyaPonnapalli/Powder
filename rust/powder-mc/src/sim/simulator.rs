@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use rand::SeedableRng;
+use rand::{RngExt, SeedableRng};
 
 use super::cluster::{is_effectively_available, ClusterState};
 use super::distributions::{make_rng, Rng, Seconds};
@@ -360,6 +360,25 @@ impl Simulator {
             self.event_queue.push(Event::new(
                 current_time + data_loss_time,
                 EventType::NodeDataLoss,
+                node_id,
+            ));
+        }
+
+        if let Some(planned) = &config.planned {
+            // Equilibrium phase (planned_downtime._first_start): uniform within a length-biased gap.
+            let rng = self.stream_rng(key);
+            let mut first = None;
+            for _ in 0..10_000 {
+                let w = planned.period.sample(rng).min(planned.gap_max);
+                if rng.random::<f64>() * planned.gap_max <= w {
+                    first = Some(rng.random::<f64>() * w);
+                    break;
+                }
+            }
+            let first = first.expect("length-biased planned-gap sampling did not converge");
+            self.event_queue.push(Event::new(
+                current_time + first,
+                EventType::PlannedStart,
                 node_id,
             ));
         }
@@ -831,16 +850,36 @@ impl Simulator {
 
         self.metrics.record_event(event.event_type);
 
+        // Planned windows change availability like a failure / recovery, so the protocol and the strategy see them
+        // as such -- and only when they change it (a recovery inside a planned window is not a recovery yet).
+        let mut dispatched = event.clone();
+        let mut dispatch = true;
         match event.event_type {
-            EventType::NodeFailure => self.apply_node_failure(&event),
-            EventType::NodeRecovery => self.apply_node_recovery(&event),
+            EventType::NodeFailure => {
+                let in_window = self
+                    .cluster
+                    .index_of(event.target_id)
+                    .is_some_and(|i| self.cluster.current_time < self.cluster.node_at(i).planned_until);
+                self.apply_node_failure(&event);
+                dispatch = !in_window; // already down for a planned window
+            }
+            EventType::NodeRecovery => dispatch = self.apply_node_recovery(&event),
             EventType::NodeDataLoss => self.apply_node_data_loss(&event),
             EventType::NodeSyncComplete => self.apply_node_sync_complete(&event),
             EventType::NodeSpawnComplete => self.apply_node_spawn_complete(&event),
             EventType::NetworkOutageStart => self.apply_network_outage_start(&event),
             EventType::NetworkOutageEnd => self.apply_network_outage_end(&event),
+            EventType::PlannedStart => {
+                dispatch = self.apply_planned_start(&event);
+                dispatched.event_type = EventType::NodeFailure;
+            }
+            EventType::PlannedEnd => {
+                dispatch = self.apply_planned_end(&event);
+                dispatched.event_type = EventType::NodeRecovery;
+            }
             _ => {}
         }
+        let event = dispatched;
 
         // A successful election is one where a LEADER_ELECTION_COMPLETE
         // event leaves us with a leader we did not have before -- i.e. not
@@ -855,7 +894,9 @@ impl Simulator {
                 rng,
                 ..
             } = self;
-            protocol.on_event(&event, cluster, rng, &mut new_events);
+            if dispatch {
+                protocol.on_event(&event, cluster, rng, &mut new_events);
+            }
         }
         for new_event in new_events.drain(..) {
             self.event_queue.push(new_event);
@@ -878,7 +919,9 @@ impl Simulator {
                 protocol,
                 ..
             } = self;
-            strategy.on_event(&event, cluster, rng, protocol.as_ref(), &mut actions);
+            if dispatch {
+                strategy.on_event(&event, cluster, rng, protocol.as_ref(), &mut actions);
+            }
         }
         for i in 0..actions.len() {
             let action = actions[i].clone();
@@ -951,8 +994,10 @@ impl Simulator {
         self.cancel_syncs_from_donor(event.target_id);
 
         let key = self.node_key(event.target_id);
-        let recovery_time = config.recovery_dist.sample(self.stream_rng(key));
+        // the restart delay is part of the outage: the node serves again (and its next failure clock starts) after it
+        let recovery_time = config.recovery_dist.sample(self.stream_rng(key)) + config.restart_delay;
         let current_time = self.cluster.current_time;
+        self.cluster.node_at_mut(node_index).failure_until = current_time + recovery_time;
         self.event_queue.push(Event::new(
             current_time + recovery_time,
             EventType::NodeRecovery,
@@ -984,20 +1029,80 @@ impl Simulator {
     /// The recovered node may need to catch up, and may itself unblock other
     /// nodes' syncs -- the latter is handled by the `retry_pending_syncs`
     /// call in [`process_event`](Self::process_event).
-    fn apply_node_recovery(&mut self, event: &Event) {
+    fn apply_node_recovery(&mut self, event: &Event) -> bool {
         let Some(node_index) = self.cluster.index_of(event.target_id) else {
-            return;
+            return true;
         };
         if !self.cluster.node_at(node_index).has_data {
-            return;
+            return true;
         }
+        if self.cluster.current_time < self.cluster.node_at(node_index).planned_until {
+            return false; // still inside a planned window: its end brings the node back
+        }
+        self.bring_up(node_index);
+        true
+    }
 
+    /// Mark a node available again and start its catch-up if it is behind.
+    fn bring_up(&mut self, node_index: usize) {
         self.cluster.node_at_mut(node_index).is_available = true;
 
         let commit_index = self.cluster.commit_index;
         if !self.cluster.node_at(node_index).is_up_to_date(commit_index) {
             self.start_sync(node_index, None);
         }
+    }
+
+    /// A planned window starts: the node goes down until `start + duration + restart_delay` (union with any outage
+    /// in progress) and the next window is scheduled. Returns whether the node went down now.
+    fn apply_planned_start(&mut self, event: &Event) -> bool {
+        let Some(node_index) = self.cluster.index_of(event.target_id) else {
+            return false;
+        };
+        if !self.cluster.node_at(node_index).has_data {
+            return false; // the unit is gone; a replacement has its own windows
+        }
+        let config = self.cluster.node_at(node_index).config.clone();
+        let Some(planned) = &config.planned else {
+            return false;
+        };
+        let key = self.node_key(event.target_id);
+        let now = self.cluster.current_time;
+        let duration = planned.duration.sample(self.stream_rng(key));
+        let period = planned.period.sample(self.stream_rng(key));
+        let until = now + duration + config.restart_delay;
+        let was_up = self.cluster.node_at(node_index).is_available;
+        {
+            let node = self.cluster.node_at_mut(node_index);
+            node.planned_until = node.planned_until.max(until);
+            node.is_available = false;
+            node.sync = None;
+        }
+        self.event_queue
+            .cancel_events_for(event.target_id, EventType::NodeSyncComplete);
+        self.cancel_syncs_from_donor(event.target_id);
+        self.event_queue
+            .push(Event::new(until, EventType::PlannedEnd, event.target_id));
+        self.event_queue.push(Event::new(
+            (now + period).max(now + duration),
+            EventType::PlannedStart,
+            event.target_id,
+        ));
+        was_up
+    }
+
+    /// A planned window ends; the node comes back unless an outage (or a later window) still holds it down.
+    fn apply_planned_end(&mut self, event: &Event) -> bool {
+        let Some(node_index) = self.cluster.index_of(event.target_id) else {
+            return false;
+        };
+        let node = self.cluster.node_at(node_index);
+        let now = self.cluster.current_time;
+        if !node.has_data || node.is_available || now < node.planned_until || now < node.failure_until {
+            return false;
+        }
+        self.bring_up(node_index);
+        true
     }
 
     /// Apply permanent data loss to a node.

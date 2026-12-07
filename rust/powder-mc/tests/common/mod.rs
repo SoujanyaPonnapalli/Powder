@@ -107,6 +107,8 @@ impl ConfigBuilder {
             log_replay_rate_dist: self.log_replay_rate,
             snapshot_download_time_dist: self.snapshot_download,
             spawn_dist: self.spawn,
+            planned: None,
+            restart_delay: 0.0,
         })
     }
 }

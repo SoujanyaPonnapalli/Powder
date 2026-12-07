@@ -68,6 +68,7 @@ from powder.faults import catalogue as C  # noqa: E402
 from powder.faults import fleets as F  # noqa: E402
 from powder.faults.centroid_table import CentroidTable, load_cache, save_cache  # noqa: E402
 from powder.faults.composed_availability import CandidateTimeline  # noqa: E402
+import powder.faults.gurobi_ilp as GI  # noqa: E402
 from powder.faults.gurobi_ilp import TransitionProblem, solve_transition_gurobi, solve_unique_cost_gurobi  # noqa: E402
 from powder.faults.convert import scenario_network_config  # noqa: E402
 from powder.faults.ilp import solve_catalogue_placement  # noqa: E402
@@ -639,8 +640,8 @@ def cost_tiebreak(pool, final_placements, price, exact: Exact, estimate, num_rsm
     final_gates = [tuple(sorted(p)) for p in final_gates]
     if gates and len(final_gates) != len(gates):
         raise ValueError("cost tie-break with gates needs one final placement per gate")
-    gate_u = sum(num_rsms * (1.0 - g.exact(p)) for g, p in zip(gates or (), final_gates))
-    cap = ((sum(1.0 - exact(p) for p in final) + gate_u) * 1e6 * 10 ** tolerance_nines if cap_ppm is None
+    gate_u = sum(num_rsms * GI.loss(g.exact(p)) for g, p in zip(gates or (), final_gates))
+    cap = ((sum(GI.loss(exact(p)) for p in final) + gate_u) * 1e6 * 10 ** tolerance_nines if cap_ppm is None
            else float(cap_ppm))
     pool = list(dict.fromkeys([*pool, *final]))
     if gates:   # the best deployment's gate placements must be columns for the warm start
@@ -660,7 +661,7 @@ def cost_tiebreak(pool, final_placements, price, exact: Exact, estimate, num_rsm
         gp_ = list(zip(gates or (), _gate_picks(sol)))
         if not all(not exact.needs(p) for p in picks) or any(g.exact.needs(p) for g, p in gp_):
             return False
-        u = sum(1.0 - exact.memo[p] for p in picks) + sum(num_rsms * (1.0 - g.exact.memo[p]) for g, p in gp_)
+        u = sum(GI.loss(exact.memo[p]) for p in picks) + sum(num_rsms * GI.loss(g.exact.memo[p]) for g, p in gp_)
         return u * 1e6 <= cap * (1 + 1e-9)
 
     r = 0
@@ -810,6 +811,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     simple = not getattr(a, "full_pipeline", True)
     global MIP_GAP   # run_one runs in a worker process
     MIP_GAP = float(a.mip_gap)
+    GI.LOSS = a.objective
     lib = FaultLibrary.load()
     cat = C.load(ROOT / CATALOGUE)
     cat = filter_tier(cat, a.tier)   # e.g. on-demand only: every stage (baselines, candidates, ILPs) sees that tier
@@ -1170,7 +1172,8 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
                 tb, tb_rounds, tb_ilp, tb_mc = cost_tiebreak(
                     menu, start["placements"], price, exact, table.score, a.num_rsms, a.capacity, budget_of[hi],
                     tolerance_nines=0.0, threads=a.gurobi_threads, rsm_cost=rsm_cost,
-                    cap_ppm=a.num_rsms * (1.0 - target) * 1e6,
+                    cap_ppm=(a.num_rsms * (1.0 - target) if GI.LOSS == "sum" else   # product: the baseline's
+                             sum(GI.loss(exact(p)) for p in base["placements"])) * 1e6,     # own product, same scorer
                     gates=gm, final_gates=[g["placement"] for g in start.get("gates", ())])
                 tbs = summarize(tb, price, exact, a.num_rsms, rsm_cost, gm) if tb is not None else {"feasible": False}
                 if tbs["feasible"] and tbs["cost_per_hour"] < start["cost_per_hour"] - 1e-9:
@@ -1308,6 +1311,9 @@ def main() -> int:
                          "max(20k, 100k / sqrt(scale)))")
     ap.add_argument("--private-exact", action="store_true",
                     help="shared exact cache saves compute only; a placement counts as scored once this run asks")
+    ap.add_argument("--objective", choices=["sum", "product"], default="sum",
+                    help="fleet ILP objective and caps: sum = mean availability (sum of 1 - a), product = product of "
+                         "availabilities (sum of -log a); min-cost anchors then target the baseline's product")
     ap.add_argument("--joint-runs", type=int, default=0,
                     help="also re-score each validated deployment with the joint estimator (all RSMs on shared fault "
                          "timelines, gates past their lease; powder/faults/joint_mc.py): runs per deployment")

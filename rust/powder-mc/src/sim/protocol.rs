@@ -759,6 +759,8 @@ mod tests {
             log_replay_rate_dist: Distribution::constant(100.0),
             snapshot_download_time_dist: Distribution::constant(5.0),
             spawn_dist: Distribution::constant(30.0),
+            planned: None,
+            restart_delay: 0.0,
         })
     }
 

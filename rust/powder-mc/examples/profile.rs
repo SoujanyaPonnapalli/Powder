@@ -50,6 +50,8 @@ fn config(failure: Distribution, recovery: Distribution, data_loss: Distribution
         log_replay_rate_dist: Distribution::constant(100.0),
         snapshot_download_time_dist: Distribution::constant(0.0),
         spawn_dist: Distribution::constant(minutes(2.0)),
+        planned: None,
+        restart_delay: 0.0,
     })
 }
 

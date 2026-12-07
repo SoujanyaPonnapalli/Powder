@@ -367,3 +367,40 @@ def measured_raft_protocol(**kwargs):
 
     strict = kwargs.pop("strict", False)
     return RaftLikeProtocol(election_time_dist=measured_election_times(strict=strict), **kwargs)
+
+
+#: Virginia-Ohio round trip p50 (docs/plans/pingpair-va-oh-24h.md, 24 h ping pair): the measured profiles' quorum RTT.
+VA_OH_RTT_P50_S = 0.01142
+#: Network rounds in an election: pre-vote and vote.
+ELECTION_ROUNDS = 2
+
+
+def timeout_scaled_election_times(scale: float = 10.0, *, network_s: float = ELECTION_ROUNDS * VA_OH_RTT_P50_S,
+                                  strict: bool = False):
+    """The measured 1 s-timeout laws stretched to a ``scale`` x longer election timeout (docs/plans/exec-09-mc-match.md).
+
+    Everything in a measured duration scales with the Raft tick (the randomized timeout, the heartbeat offset at the
+    isolation) except the network part ``network_s`` (two vote rounds at the profiles' quorum RTT), so each sample
+    ``t`` becomes ``scale * (t - network_s) + network_s``. At ``scale = 10`` this is TiKV's default 10 s timeout. A
+    derivation, not a measurement: the exec #9 live RF5 crash elections (10 s default, hibernation on) averaged 13.06 s
+    vs this law's 11.68 s."""
+    from powder.simulation.distributions import Constant, Mixture
+    from powder.simulation.election_times import ElectionTimesByRSMSize
+
+    base = measured_election_times(strict=strict)
+    laws = {}
+    for rf in base.sizes:
+        law = base.for_size(rf) if hasattr(base, "for_size") else base._by_size[rf]
+        laws[rf] = Mixture(weights=list(law.weights),
+                           components=[Constant(scale * (c.value - network_s) + network_s) for c in law.components])
+    fp = hashlib.sha256(f"{base.fingerprint}|x{scale:g}|net{network_s:.6f}".encode()).hexdigest()
+    return ElectionTimesByRSMSize(laws, fingerprint=fp, strict=strict,
+                                  source=f"{base.source}, timeout x{scale:g} (network {network_s * 1000:.1f} ms unscaled)")
+
+
+def timeout_scaled_raft_protocol(scale: float = 10.0, **kwargs):
+    """``RaftLikeProtocol`` with :func:`timeout_scaled_election_times`."""
+    from powder.simulation.protocol import RaftLikeProtocol
+
+    strict = kwargs.pop("strict", False)
+    return RaftLikeProtocol(election_time_dist=timeout_scaled_election_times(scale, strict=strict), **kwargs)

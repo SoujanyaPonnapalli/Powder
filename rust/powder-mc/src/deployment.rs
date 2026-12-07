@@ -57,6 +57,9 @@ pub struct DeploymentJob {
     pub users: Vec<DeploymentRsm>,
     #[serde(default)]
     pub gates: Vec<DeploymentRsm>,
+    /// Also return every run's users' mean unavailability (opt-in; for comparing one observed run with the model).
+    #[serde(default)]
+    pub record_runs: bool,
 }
 
 /// Mean and sample standard deviation of a per-run quantity.
@@ -100,6 +103,9 @@ pub struct DeploymentRecord {
     /// Per user RSM, over runs: own availability and availability with gates.
     pub per_user_availability: Vec<f64>,
     pub per_user_joint_availability: Vec<f64>,
+    /// With `record_runs`: per run, 1 - the users' mean own availability, in run order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_unavailability_runs: Vec<f64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -265,6 +271,7 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
     let mut g_tail = vec![Acc::default(); gates.len()];
     let mut per_own = vec![0.0; users.len()];
     let mut per_joint = vec![0.0; users.len()];
+    let mut runs_out = Vec::with_capacity(if job.record_runs { job.num_runs } else { 0 });
     for r in 0..job.num_runs {
         let seed = job.base_seed.wrapping_add(r as u64);
         let mut blocked: Vec<(Seconds, Seconds)> = Vec::new();
@@ -295,6 +302,9 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
             a_over += both / horizon;
         }
         own.add(a_own / nu);
+        if job.record_runs {
+            runs_out.push(1.0 - a_own / nu);
+        }
         joint.add(a_joint / nu);
         over.add(a_over / nu);
         all_users_up.add(1.0 - measure(&any_user) / horizon);
@@ -323,6 +333,7 @@ pub fn run_deployment(job: &DeploymentJob) -> Result<DeploymentRecord, String> {
             .collect(),
         per_user_availability: per_own.iter().map(|x| x / n).collect(),
         per_user_joint_availability: per_joint.iter().map(|x| x / n).collect(),
+        user_unavailability_runs: runs_out,
     })
 }
 

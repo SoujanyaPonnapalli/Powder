@@ -275,6 +275,23 @@ pub struct NodeConfigSpec {
     pub snapshot_download_time_dist: DistributionSpec,
     /// Time to spawn a replacement.
     pub spawn_dist: DistributionSpec,
+    /// Periodic planned downtime (absent = none; older jobs are unchanged).
+    #[serde(default)]
+    pub planned: Option<PlannedProcessSpec>,
+    /// Restart delay after an outage or planned window, seconds (default 0).
+    #[serde(default)]
+    pub restart_delay: f64,
+}
+
+/// Serialised [`PlannedProcess`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlannedProcessSpec {
+    /// Time between window starts.
+    pub period: DistributionSpec,
+    /// Window length.
+    pub duration: DistributionSpec,
+    /// Gap cap for the length-biased first gap.
+    pub gap_max: f64,
 }
 
 impl NodeConfigSpec {
@@ -290,6 +307,15 @@ impl NodeConfigSpec {
             log_replay_rate_dist: self.log_replay_rate_dist.build()?,
             snapshot_download_time_dist: self.snapshot_download_time_dist.build()?,
             spawn_dist: self.spawn_dist.build()?,
+            planned: match &self.planned {
+                Some(p) => Some(crate::sim::node::PlannedProcess {
+                    period: p.period.build()?,
+                    duration: p.duration.build()?,
+                    gap_max: p.gap_max,
+                }),
+                None => None,
+            },
+            restart_delay: self.restart_delay,
         }))
     }
 }

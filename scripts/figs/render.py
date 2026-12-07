@@ -502,9 +502,25 @@ PARETO_BASELINES = {"blind": ("Price-blind baseline", "o"), "cheap": ("Cheapest-
 PARETO_PRICES = {"rho0": "independent prices", "rho1": "reliability-ranked prices"}
 
 
+PARETO_METRIC = "validated"   # or "all-up" / "joint-mean": the joint estimator (pilot --joint-runs)
+PARETO_METRIC_LABEL = {"validated": "Availability (nines)", "all-up": "All RSMs up (nines, joint MC)",
+                       "joint-mean": "Mean RSM availability (nines, joint MC)"}
+
+
+def _joint_nines(j: dict, key: str, se_key: str) -> tuple[float, float, float]:
+    a, se = j[key], j[se_key]
+    n = lambda x: -math.log10(max(1 - x, 1e-15))  # noqa: E731
+    return n(a), n(a - 1.96 * se), min(n(min(a + 1.96 * se, 1 - 1e-15)), n(a) + 0.5)
+
+
 def _vnines(r: dict) -> tuple[float, float, float]:
     """(nines, lower, upper) of a row's independent validation (believed nines if it was not validated)."""
     v = r.get("validated")
+    if PARETO_METRIC != "validated":
+        if not v or "joint" not in v:
+            raise ValueError(f"metric {PARETO_METRIC}: row has no joint estimate (run pilot with --joint-runs)")
+        return (_joint_nines(v["joint"], "all_up", "all_up_se") if PARETO_METRIC == "all-up"
+                else _joint_nines(v["joint"], "mean_availability", "se"))
     if not v:
         return r["nines"], r["nines"], r["nines"]
     lo, hi = v.get("nines_ci95", [v["nines"], v["nines"]])
@@ -533,7 +549,17 @@ def pareto_envelope(points: list[tuple[float, float]]) -> list[tuple[float, floa
     return env
 
 
-def pareto(directory: str) -> None:
+def pareto(directory: str, metric: str = "validated", names: str = "paper") -> None:
+    """``metric``: validated (mean RSM availability, independent validation), all-up or joint-mean (joint MC);
+    ``names``: paper (ILP / price-blind / cheapest-first) or powder (Powder / random / min cost placement)."""
+    global PARETO_METRIC
+    if metric not in PARETO_METRIC_LABEL or names not in ("paper", "powder"):
+        raise ValueError("usage: pareto DIR [validated|all-up|joint-mean] [paper|powder]")
+    PARETO_METRIC = metric
+    powder = names == "powder"
+    bnames = ({"blind": ("Random placement", "o"), "cheap": ("Min cost placement", "s")} if powder
+              else PARETO_BASELINES)
+    who = "Powder" if powder else "ILP"
     d = Path(directory)
     rows = {(r["rate_scale"], r["price"]): r for r in map(lambda f: json.loads(f.read_text()), sorted(d.glob("rows/*.json")))}
     scales, prices = sorted({k for k, _ in rows}), ["rho0", "rho1"]
@@ -564,7 +590,7 @@ def pareto(directory: str) -> None:
                         ax.annotate("", xy=p[key][:2], xytext=(bc, bn), zorder=1,
                                     arrowprops={"arrowstyle": "-|>", "color": MUTED, "lw": 0.7, "shrinkA": 5,
                                                 "shrinkB": 5, "mutation_scale": 7})
-                label, marker = PARETO_BASELINES[p["policy"]]
+                label, marker = bnames[p["policy"]]
                 ax.errorbar([bc], [bn], yerr=[[bn - p["base"][2]], [p["base"][3] - bn]], fmt=marker, ms=7,
                             mfc="white", mec=INK2, mew=1.3, ecolor=MUTED, elinewidth=0.8, zorder=4)
                 ax.annotate(f"RF{p['rf']}", (bc, bn), xytext=(6, -3), textcoords="offset points", fontsize=7,
@@ -580,12 +606,12 @@ def pareto(directory: str) -> None:
                              + (f"{x[0]:.2f} | {x[1]:.2f}{'' if p['target_met'] else '*'} | {1 - x[0] / bc:.0%} |"
                                 if x else "- | - | - |"))
             ax.set_xlabel("Cluster cost, $/h" + (" (machines + replication)" if network else " (machines)"))
-            ax.set_ylabel("Availability (nines)")
-    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="ILP Pareto frontier"),
-               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white", label="ILP: max availability at baseline cost"),
-               plt.Line2D([], [], ls="", marker="o", ms=6, color=ORANGE, mec="white", label="ILP: min cost at baseline availability"),
+            ax.set_ylabel(PARETO_METRIC_LABEL[metric])
+    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label=f"{who} Pareto frontier"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white", label=f"{who}: max availability at baseline cost"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=ORANGE, mec="white", label=f"{who}: min cost at baseline availability"),
                *[plt.Line2D([], [], ls="", marker=mk, ms=7, mfc="white", mec=INK2, label=lb)
-                 for lb, mk in PARETO_BASELINES.values()]]
+                 for lb, mk in bnames.values()]]
     fig.legend(handles=handles, loc="upper center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
     rate = next((r["write_gb_per_s"] for r in rows.values() if r.get("write_gb_per_s")), 0)
     gates = next((r["gates"] for r in rows.values() if r.get("gates")), [])
@@ -597,10 +623,17 @@ def pareto(directory: str) -> None:
     runs = ", ".join((f"{r['validate_runs'] / 1e6:g}M" if r['validate_runs'] >= 1e6 else f"{r['validate_runs'] / 1000:g}k") + f" at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
                      or (k, prices[0]) not in rows)
     n_rsms = len(next(iter(rows.values()))["baselines"]["rf3-blind"]["placements"])
-    fig.text(0.01, -0.01, note + f"Availability: independent validation ({runs} runs per placement), 95% CI whiskers; "
+    jr = next((b["validated"]["joint"]["runs"] for r in rows.values() for b in r["baselines"].values()
+               if b.get("validated", {}).get("joint")), 0)
+    how = ("Availability: independent validation" if metric == "validated" else
+           f"Availability: joint MC of the whole deployment on shared fault timelines ({jr / 1e6:g}M runs), "
+           + ("fraction of time every RSM is up; " if metric == "all-up" else "mean over RSMs; ")
+           + "ILP solved on per-RSM scores")
+    how += f" ({runs} runs per placement)" if metric == "validated" else ""
+    fig.text(0.01, -0.01, note + f"{how}, 95% CI whiskers; "
              f"{n_rsms} RSMs, 720 h.", fontsize=6.5, color=MUTED)
     fig.tight_layout(rect=(0, 0.01, 1, 0.93))
-    name = f"pareto-{d.name}"
+    name = f"pareto-{d.name}" + ("" if metric == "validated" else f"-{metric}") + ("-powder" if powder else "")
     save(fig, d.parent / name)
     (d.parent / f"{name}.md").write_text("\n".join(table) + "\n\n* target not met at or below the baseline's cost "
                                          "(max-availability deployment at that cost shown)\n")
