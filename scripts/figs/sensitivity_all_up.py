@@ -8,8 +8,8 @@ branch scalability-joint), per m, machines' fault rates x m:
 1. candidates: the default (simplified) generation of scripts/pilot_fleet_frontier.py at absolute budgets
    (``--budgets-usd``), plus the rf5-blind and RF 3/5/7 cheapest-first baseline placements as columns. Screening: RF3/RF5
    by the NO_ORPHANS Raft CTMC (``MarkovScreen``; steady state, machine faults only), the rest by exact MC.
-2. ilp: min-cost Gurobi ILP (``cost_tiebreak``) with the **product** bound prod a_j >= T, i.e. summed per-RSM
-   unavailability <= -ln T; Markov-scored columns enter with unavailability x ``--markov-pessimism``. Winner's-curse
+2. ilp: min-cost Gurobi ILP (``cost_tiebreak``) with the **product** bound prod a_j >= B (``--product-bound-nines``,
+   default T), i.e. summed per-RSM unavailability <= -ln B; Markov-scored columns enter with unavailability x ``--markov-pessimism``. Winner's-curse
    guard: every pick is re-scored to ``--min-batches`` fresh-seed exact batches before the selection counts.
 3. joint check at m: the fraction of time **all** RSMs are up (joint MC, every RSM slot on shared fault timelines).
 4. re-ILP while below T: cap x (product unavailability / all-up unavailability) x ``--reilp-margin``, at most
@@ -216,7 +216,8 @@ def run_one(a, k: float, price_model: str) -> dict:
         ids = tuple(sorted(ids))
         return exact(ids) if (ids in exact.memo or screen is None or ids not in screen.memo) else screen.memo[ids]
 
-    cap, last_ok, iters, chosen = product_cap_ppm(target), None, [], None
+    pb = a.product_bound_nines if a.product_bound_nines is not None else a.target_nines
+    cap, last_ok, iters, chosen = product_cap_ppm(1.0 - 10.0 ** (-pb)), None, [], None
     warm = bases["rf5-blind"]
     for it in range(1 + a.max_reilp):
         name = "ilp" if it == 0 else "reilp"
@@ -274,7 +275,7 @@ def run_one(a, k: float, price_model: str) -> dict:
     if exact.cache_path:
         exact.save()
     row = {"rate_scale": k, "price": price_model, "tier": a.tier, "num_rsms": a.num_rsms, "capacity": a.capacity,
-           "target_nines": a.target_nines, "matched": matched, "deployment": chosen, "iterations": iters,
+           "target_nines": a.target_nines, "product_bound_nines": pb, "matched": matched, "deployment": chosen, "iterations": iters,
            "baselines": base, "candidates": len(pool), "markov_scored": len(mk), "exact_runs": n_exact,
            "joint_runs": a.joint_runs, "fleets_per_budget": fleets_per_budget, "times": clock.t,
            "seconds": time.time() - t0, "args": vars(a), "cpus": os.cpu_count()}
@@ -290,6 +291,8 @@ def main() -> int:
     ap.add_argument("--scales", type=float, nargs="+", default=[0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4])
     ap.add_argument("--prices", nargs="+", default=["rho1"])
     ap.add_argument("--target-nines", type=float, default=4.4, help="all-RSMs-up joint availability target")
+    ap.add_argument("--product-bound-nines", type=float, default=None,
+                    help="first ILP's product bound (default: the target); tightened on a joint miss")
     ap.add_argument("--num-rsms", type=int, default=50)
     ap.add_argument("--capacity", type=int, default=5)
     ap.add_argument("--tier", choices=["all", "ondemand", "spot"], default="ondemand")
