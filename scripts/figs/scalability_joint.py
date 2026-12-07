@@ -222,6 +222,52 @@ def cap_candidates(pool, cap: int, price, u_of, keep=()) -> list:
     return list(out)
 
 
+def guarded_min_cost(pool, warm, price, exact, estimate, num_rsms, capacity, budget, cap_ppm, *, pessimism,
+                     rounds, threads, time_limit, joint_ok=None):
+    """pilot_fleet_frontier.cost_tiebreak's min-cost loop (no gates, machine-only), with an early stop.
+
+    Each round: Gurobi min $/h subject to summed unavailability <= ``cap_ppm`` on the current scores (exact MC
+    where known, else ``1 - pessimism x (1 - estimate)``); picks not yet at min_batches are re-scored (exact.full);
+    a round whose picks were all already re-scored and meet the cap is verified and ends the loop. Early stop
+    (user decision 2026-12-07): after a round that re-scored picks, ``joint_ok(picks)`` (joint MC of the
+    selection) may accept the selection -- e.g. within 0.05 nines of rf5-blind's joint availability -- and end
+    the re-scoring. Returns (solution or None, rounds, Gurobi s, re-scoring s, joint checks, stop reason)."""
+    from powder.placement_optimizer import PlacementCandidate
+    pool = list(dict.fromkeys([*pool, *(tuple(sorted(p)) for p in warm)]))
+    warm = [tuple(sorted(p)) for p in warm]
+    t_ilp = t_mc = 0.0
+    best, checks = None, []
+
+    def score(ids):
+        return exact.memo[ids] if ids in exact.memo else 1.0 - pessimism * (1.0 - estimate(ids))
+
+    for r in range(rounds):
+        cands = [PlacementCandidate(f"c{i}", ids, score(ids), sum(price[m] for m in ids)) for i, ids in enumerate(pool)]
+        sol = P.solve_unique_cost_gurobi(cands, price, capacity=capacity, num_rsms=num_rsms, budget=budget,
+                                         warm_start=warm, time_limit=time_limit, threads=threads, minimize_cost=True,
+                                         max_unavailability_ppm=cap_ppm, mip_gap=P.MIP_GAP)
+        P._log_solve("min_cost", sol)
+        t_ilp += sol.solver_runtime_seconds
+        if not sol.selected:
+            return best, r + 1, t_ilp, t_mc, checks, ("infeasible" if best is None else "verified")
+        picks = [it.candidate.machine_ids for it in sol.selected for _ in range(it.count)]
+        missing = [p for p in dict.fromkeys(picks) if exact.needs(p)]
+        if not missing:
+            u = sum(1.0 - exact.memo[p] for p in picks) * 1e6
+            if u <= cap_ppm * (1 + 1e-9):
+                return sol, r + 1, t_ilp, t_mc, checks, "verified"
+        t = time.time()
+        exact.batch(missing)
+        t_mc += time.time() - t
+        if joint_ok is not None and missing:
+            ok, rec = joint_ok(picks)
+            checks.append({"round": r + 1, "cost_per_hour": sol.total_cost_per_hour, **rec})
+            if ok:
+                return sol, r + 1, t_ilp, t_mc, checks, "joint within tolerance"
+        warm = picks
+    return best, rounds, t_ilp, t_mc, checks, "round limit"
+
+
 def deployment_row(placements, price, exact) -> dict:
     used = {m for p in placements for m in p}
     mean = sum(exact(p) for p in placements) / len(placements)
@@ -345,17 +391,29 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
             name = "ilp" if it == 0 else "reilp"
             t_ilp = time.time()
             n_rescored0 = len(exact.rescored)
+            early = {}
+
+            def joint_ok(picks):   # early stop of the re-scoring rounds: joint MC of the current selection
+                t_j = time.time()
+                j = joint(picks, a.joint_seed)
+                early["last"] = (tuple(tuple(sorted(p)) for p in picks), j)
+                ok = j["nines"] >= nines(target) - max(0.0, a.match_tolerance_nines)
+                return ok, {"joint_nines": j["nines"], "joint_s": time.time() - t_j, "accepted": ok}
+
             with clock(name):
-                sol, rounds, ilp_s, mc_s = P.cost_tiebreak(
+                sol, rounds, ilp_s, mc_s, checks, reason = guarded_min_cost(
                     pool, warm, price, exact, estimate, n_rsms, a.capacity, base["cost_per_hour"] * (1 + 1e-9),
-                    tolerance_nines=0.0, cap_ppm=cap_ppm, threads=a.gurobi_threads,
-                    time_limit=a.ilp_time_limit, rounds=a.ilp_rounds, pessimism=a.markov_pessimism)
+                    cap_ppm, pessimism=a.markov_pessimism, rounds=a.ilp_rounds, threads=a.gurobi_threads,
+                    time_limit=a.ilp_time_limit, joint_ok=joint_ok if a.match_tolerance_nines >= 0 else None)
             entry = {"iteration": it, "cap_ppm": cap_ppm, "product_bound_availability": 1 - cap_ppm / n_rsms / 1e6,
                      "rounds": rounds, "gurobi_s": ilp_s, "mc_s": mc_s, "wall_s": time.time() - t_ilp,
-                     "rescore_mc_s": mc_s, "placements_rescored": len(exact.rescored) - n_rescored0, "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
+                     "rescore_mc_s": mc_s, "placements_rescored": len(exact.rescored) - n_rescored0,
+                     "stop_reason": reason, "joint_checks": checks,
+                     "joint_check_s": sum(c["joint_s"] for c in checks),
+                     "gurobi_solves": list(P.SOLVE_LOG[-rounds:])}
             if sol is None:
                 entry["feasible"] = False
-                entry["reason"] = ("no fully re-scored selection within the round limit" if rounds >= a.ilp_rounds
+                entry["reason"] = ("no fully re-scored selection within the round limit" if reason == "round limit"
                                    else "infeasible")
                 iters.append(entry)
                 log(f"{name} {it}: {entry['reason']} at product bound {nines(entry['product_bound_availability']):.3f} "
@@ -366,15 +424,20 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                 continue
             pls = [it_.candidate.machine_ids for it_ in sol.selected for _ in range(it_.count)]
             dep = deployment_row(pls, price, exact)
+            key = tuple(tuple(sorted(p)) for p in pls)
             with clock("joint" if it == 0 else "rejoint"):
                 t_j = time.time()
-                dep["joint"] = joint(pls, a.joint_seed)
+                if "last" in early and early["last"][0] == key:   # already scored by the early-stop check
+                    dep["joint"] = early["last"][1]
+                else:
+                    dep["joint"] = joint(pls, a.joint_seed)
                 entry["joint_s"] = time.time() - t_j
             dep["winners_curse"] = curse_stats(pls, exact)
             entry.update(feasible=True, deployment=dep)
             iters.append(entry)
             ja = dep["joint"]["mean_availability"]
-            if chosen is None or ja >= target or ja > chosen["joint"]["mean_availability"]:
+            met = dep["joint"]["nines"] >= nines(target) - max(0.0, a.match_tolerance_nines)
+            if chosen is None or met or ja > chosen["joint"]["mean_availability"]:
                 chosen = dep   # the reported deployment: the first match, else the most available so far
             last_ok_cap = cap_ppm
             log(f"{name} {it}: ${dep['cost_per_hour']:.2f}/h ({dep['cost_per_hour'] / base['cost_per_hour']:.0%} "
@@ -382,14 +445,14 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                 f"{nines(target):.3f} (Gurobi {ilp_s:.1f}s, {rounds} rounds, pick re-scoring {mc_s:.1f}s, joint "
                 f"{entry['joint_s']:.1f}s; picks' later/first-batch unavailability "
                 f"{dep['winners_curse']['later_over_batch0']})")
-            if ja >= target:
+            if met:
                 break
             # tighten the product cap by the observed joint/product unavailability gap
             # assume the joint/product unavailability ratio of this deployment carries over to the next one
             cap_ppm = (n_rsms * (1.0 - target) * 1e6 * (1.0 - dep["product_availability"]) / max(1.0 - ja, 1e-300)
                        * a.reilp_margin)
             warm = base_pl
-        matched = chosen is not None and chosen["joint"]["mean_availability"] >= target
+        matched = chosen is not None and chosen["joint"]["nines"] >= nines(target) - max(0.0, a.match_tolerance_nines)
         row = {"num_rsms": n_rsms, "price": price_model, "capacity": a.capacity, "tier": a.tier,
                "exact_runs": n_exact, "joint_runs": a.joint_runs, "joint_seed": a.joint_seed,
                "budget_fractions": a.budget_fractions, "fleets_per_budget": fleets_per_budget,
@@ -397,6 +460,7 @@ def run_one(a, n_rsms: int, price_model: str) -> dict:
                "table_entries": len(table.memo),
                "rf5_blind": base, "target_joint_availability": target, "target_nines": nines(target),
                "iterations": iters, "matched": matched, "ilp": chosen,
+               "match_tolerance_nines": a.match_tolerance_nines,
                "savings_per_hour": (base["cost_per_hour"] - chosen["cost_per_hour"]) if chosen else None,
                "times": clock.t, "seconds": time.time() - t0,
                "optimizer_wall_s": sum(clock.t.get(k, {}).get("wall_s", 0.0) for k in
@@ -446,6 +510,10 @@ def main() -> int:
                     help="joint MC runs (rare long outages dominate: ~100 events needed for ~10%% s.e.)")
     ap.add_argument("--joint-seed", type=int, default=2 * 10**9)
     ap.add_argument("--max-reilp", type=int, default=3)
+    ap.add_argument("--match-tolerance-nines", type=float, default=0.05,
+                    help="a deployment matches when its joint nines >= rf5-blind's joint nines - this; also stops the "
+                         "pick re-scoring rounds early once the current selection meets it (joint MC per round). "
+                         "Negative: exact match, no early stop (rows before 2026-12-07 used 0 and no early stop)")
     ap.add_argument("--initial-bound", choices=["product", "joint"], default="product",
                     help="first ILP's per-RSM product bound: rf5-blind's product availability (default) or its "
                          "joint availability (the target; rows before 2026-12-06)")
