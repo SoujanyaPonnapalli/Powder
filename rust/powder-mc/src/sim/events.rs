@@ -46,10 +46,14 @@ pub enum EventType {
     LeaderElectionComplete = 8,
     /// An attempt to reconfigure cluster size.
     ClusterReconfiguration = 9,
+    /// A planned-downtime window starts on a node.
+    PlannedStart = 10,
+    /// A planned-downtime window (and its restart delay) ends on a node.
+    PlannedEnd = 11,
 }
 
 /// Number of distinct event types, used to size the cancellation table.
-pub const EVENT_TYPE_COUNT: usize = 10;
+pub const EVENT_TYPE_COUNT: usize = 12;
 
 impl EventType {
     /// All event types, in discriminant order.
@@ -64,6 +68,8 @@ impl EventType {
         EventType::NodeReplacementTimeout,
         EventType::LeaderElectionComplete,
         EventType::ClusterReconfiguration,
+        EventType::PlannedStart,
+        EventType::PlannedEnd,
     ];
 
     /// Discriminant, for indexing the cancellation table.
@@ -85,6 +91,8 @@ impl EventType {
             EventType::NodeReplacementTimeout => "NODE_REPLACEMENT_TIMEOUT",
             EventType::LeaderElectionComplete => "LEADER_ELECTION_COMPLETE",
             EventType::ClusterReconfiguration => "CLUSTER_RECONFIGURATION",
+            EventType::PlannedStart => "PLANNED_START",
+            EventType::PlannedEnd => "PLANNED_END",
         }
     }
 }

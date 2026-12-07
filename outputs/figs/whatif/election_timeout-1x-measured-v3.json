@@ -1,0 +1,3355 @@
+{
+ "schema_version": 3,
+ "timeouts_s": [
+  0.005,
+  0.01,
+  0.02,
+  0.05,
+  0.1,
+  0.2,
+  0.5,
+  1.0,
+  2.0,
+  5.0,
+  10.0,
+  20.0,
+  30.0,
+  60.0
+ ],
+ "runs": 500000,
+ "horizon_h": 24.0,
+ "scenario_id": "scenario/canonical-central-az-aware@v3",
+ "catalogue": "data/fault_library/catalogue/machines-od1000-spot1000-seed0-az.json.gz",
+ "catalogue_sha256": "84cae6506a02e12e3850751c2bb75d9dc152ff315b9e4e2619be5ee8ba556975",
+ "script_sha256": "2b6449984471cf04bbbbe18e1e3dc5c0b6ccdad8521cde43250c8a93fc2a74e0",
+ "vote_round_s": 0.028,
+ "client_slo_s": 0.0,
+ "packet_loss_probability": 0.001,
+ "availability_metric": "protocol time availability; every unavailable second counted for failures and stalls",
+ "election_model": {
+  "name": "measured-scaled",
+  "description": "x_T = (x - 2RTT) * T + 2RTT for each measured T=1s duration x of the RSM's size, weights kept",
+  "two_rtt_s": {
+   "3": 0.095,
+   "5": 0.027,
+   "7": 0.028
+  },
+  "profiles": {
+   "3": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf3-t1-va-oh-or@v1.json",
+    "profile_sha256": "f22ba7b02dabd3e593836744c1aea02a175fdb2930c7ca68be7e160ffcb00cb0"
+   },
+   "5": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf5-t1-va-oh-or@v1.json",
+    "profile_sha256": "b2dc39c6a0af76558a3bf1f4e184b3d7fb342d80cc8ecca95cda4decffa77a82"
+   },
+   "7": {
+    "file": "data/election_profiles/tikv8.5.8-hibernate-off-grpc3s-rf7-t1-va-oh-or@v1.json",
+    "profile_sha256": "494f5968a87764c4ffc73e127c2020849455970bf78193b7f6bb76dc4e863acb"
+   }
+  },
+  "rsm_size_to_profile": {
+   "5": 5,
+   "7": 7
+  },
+  "detection_for_stalls": "U = T * (x - 2RTT) (empirical); vote = 2RTT"
+ },
+ "stall_model": "D if D <= U, otherwise U + vote; Pareto (optionally conditioned on D < max_s)",
+ "arrival_model": "Poisson stall onsets; exponential inter-arrival times; rate per otherwise healthy leader",
+ "composition": "per-placement A_MC * exp(-stall_rate * E[blocked] - loss_election_rate * vote)",
+ "scenarios": {
+  "low": {
+   "rate_per_h": 0.041666666666666664,
+   "x_m": 0.05,
+   "alpha": 1.5,
+   "max_s": null
+  },
+  "high": {
+   "rate_per_h": 1.0,
+   "x_m": 0.05,
+   "alpha": 1.5,
+   "max_s": null
+  }
+ },
+ "scenario_note": "stall rates, tail shape and packet loss are sensitivity assumptions, not measurements; election law measured at T = 1 s and scaled",
+ "ci_note": "95% normal MC intervals conditional on fixed overlay parameters; exclude stall-model uncertainty",
+ "limitations": [
+  "the T-scaling is an extrapolation of one T = 1 s measurement: split-vote odds, tick granularity and heartbeat phase are assumed to scale with T; only T = 1 s is measured",
+  "2RTT is a per-RF median from asynchronous TiKV log times, held fixed for every T",
+  "T <= 2RTT is idealized: the timeout is no longer than the vote rounds it precedes",
+  "measured laws: TiKV 8.5.8, hibernation off, Virginia/Ohio/Oregon, low load, peer-network blackhole faults",
+  "stationary independent residual stalls; no correlated host stalls or load-induced election feedback",
+  "independent heartbeat-loss rare-event approximation; not TCP or correlated burst loss",
+  "residual non-crash stalls only; exclude baseline restart/reboot, maintenance and regional-failure episodes",
+  "heartbeat interval T/5 co-varies with T; not a sweep of only one TiKV configuration option",
+  "protocol time availability is not request-success probability with retries and deadlines"
+ ],
+ "deployments": {
+  "1x": {
+   "row": "outputs/figs/deployments/rows/x1-rho1.json",
+   "row_sha256": "2c43152c36a867d4a7630cea86050d8eb5e39689ffe2ed6bf9405fdd2e8c3203",
+   "budget": "0.5",
+   "rate_scale": 1.0,
+   "price": "rho1",
+   "num_rsms": 50,
+   "rf_counts": {
+    "5": 20,
+    "7": 30
+   },
+   "unique_placements": 10,
+   "results": [
+    {
+     "timeout_s": 0.005,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999612572975,
+      "downtime_s_per_day": 0.0033473694951879907,
+      "se": 1.8567142894243085e-08,
+      "nines": 7.411810088422794,
+      "availability_ci95": [
+       0.9999999248656974,
+       0.9999999976488976
+      ],
+      "nines_ci95": [
+       7.124161740623706,
+       8.628728450778196
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 1.0000000000000002,
+       "loss_spurious_per_day": 2.852352006345233e-38,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.03324467851849534,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "stall_unavailability": 3.847762977069132e-07,
+       "loss_unavailability": 8.913600019828856e-45,
+       "spurious_unavailability": 3.847762977069132e-07,
+       "uptime_factor": 0.9999996152237023,
+       "mean_availability": 0.9999995764810146,
+       "downtime_s_per_day": 0.036592040341787424,
+       "se": 1.8567135843873958e-08,
+       "nines": 6.373127116417411,
+       "availability_ci95": [
+        0.9999995400894283,
+        0.9999996128726009
+       ],
+       "nines_ci95": [
+        6.337326607398307,
+        6.4121460901817615
+       ],
+       "total_elections_per_rsm_day": 1.0154426000000003
+      },
+      "high": {
+       "spurious_per_day": 24.000000000000004,
+       "loss_spurious_per_day": 2.852352006345233e-38,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.03324467851849534,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "stall_unavailability": 9.234590277809846e-06,
+       "loss_unavailability": 8.913600019828856e-45,
+       "spurious_unavailability": 9.234590277809846e-06,
+       "uptime_factor": 0.9999907654097221,
+       "mean_availability": 0.9999907266673734,
+       "downtime_s_per_day": 0.8012159389355844,
+       "se": 1.8566973686122917e-08,
+       "nines": 5.032764162163248,
+       "availability_ci95": [
+        0.999990690276105,
+        0.9999907630586419
+       ],
+       "nines_ci95": [
+        5.031063199002618,
+        5.034471813541053
+       ],
+       "total_elections_per_rsm_day": 24.015442600000004
+      }
+     }
+    },
+    {
+     "timeout_s": 0.01,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999602493932,
+      "downtime_s_per_day": 0.0034344524280527366,
+      "se": 1.856717788068051e-08,
+      "nines": 7.400656237307939,
+      "availability_ci95": [
+       0.9999999238577245,
+       0.9999999966410619
+      ],
+      "nines_ci95": [
+       7.118374148592327,
+       8.473797995882068
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 1.0000000000000002,
+       "loss_spurious_per_day": 1.4261760031726164e-38,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.038889357036990674,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "stall_unavailability": 4.50108197737185e-07,
+       "loss_unavailability": 4.456800009914428e-45,
+       "spurious_unavailability": 4.50108197737185e-07,
+       "uptime_factor": 0.9999995498918023,
+       "mean_availability": 0.9999995101412134,
+       "downtime_s_per_day": 0.04232379916615514,
+       "se": 1.85671695821581e-08,
+       "nines": 6.309929097562322,
+       "availability_ci95": [
+        0.999999473749561,
+        0.9999995465328657
+       ],
+       "nines_ci95": [
+        6.278807528863173,
+        6.343454183609402
+       ],
+       "total_elections_per_rsm_day": 1.0154426000000003
+      },
+      "high": {
+       "spurious_per_day": 24.000000000000004,
+       "loss_spurious_per_day": 1.4261760031726164e-38,
+       "timeout_exceedance_probability": 1.0000000000000002,
+       "mean_blocked_s_per_stall": 0.038889357036990674,
+       "mean_vote_s_per_stall": 0.027600000000000006,
+       "stall_unavailability": 1.080254082715735e-05,
+       "loss_unavailability": 4.456800009914428e-45,
+       "spurious_unavailability": 1.080254082715735e-05,
+       "uptime_factor": 0.9999891974591728,
+       "mean_availability": 0.999989157708993,
+       "downtime_s_per_day": 0.93677394300542,
+       "se": 1.8566978717166312e-08,
+       "nines": 4.964878940438441,
+       "availability_ci95": [
+        0.9999891213177147,
+        0.9999891941002713
+       ],
+       "nines_ci95": [
+        4.963423706739615,
+        4.9663390667322
+       ],
+       "total_elections_per_rsm_day": 24.015442600000004
+      }
+     }
+    },
+    {
+     "timeout_s": 0.02,
+     "below_vote_round": true,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999582335929,
+      "downtime_s_per_day": 0.0036086175743577087,
+      "se": 1.8567249859738693e-08,
+      "nines": 7.37917288262675,
+      "availability_ci95": [
+       0.9999999218417832,
+       0.9999999946254026
+      ],
+      "nines_ci95": [
+       7.1070253577871805,
+       8.269654059568461
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.9997434022841614,
+       "loss_spurious_per_day": 7.130880015863082e-39,
+       "timeout_exceedance_probability": 0.9997434022841614,
+       "mean_blocked_s_per_stall": 0.05016997301761636,
+       "mean_vote_s_per_stall": 0.027593017488906236,
+       "stall_unavailability": 5.806708154107377e-07,
+       "loss_unavailability": 2.228400004957214e-45,
+       "spurious_unavailability": 5.806708154107377e-07,
+       "uptime_factor": 0.9999994193291846,
+       "mean_availability": 0.9999993775628017,
+       "downtime_s_per_day": 0.05377857393646934,
+       "se": 1.8567239068721815e-08,
+       "nines": 6.2059044607636755,
+       "availability_ci95": [
+        0.9999993411710131,
+        0.9999994139545902
+       ],
+       "nines_ci95": [
+        6.181227301149129,
+        6.232068731349737
+       ],
+       "total_elections_per_rsm_day": 1.0151860022841614
+      },
+      "high": {
+       "spurious_per_day": 23.993841654819875,
+       "loss_spurious_per_day": 7.130880015863082e-39,
+       "timeout_exceedance_probability": 0.9997434022841614,
+       "mean_blocked_s_per_stall": 0.05016997301761636,
+       "mean_vote_s_per_stall": 0.027593017488906236,
+       "stall_unavailability": 1.3936006508912778e-05,
+       "loss_unavailability": 2.228400004957214e-45,
+       "spurious_unavailability": 1.3936006508912778e-05,
+       "uptime_factor": 0.999986063993491,
+       "mean_availability": 0.9999860222276666,
+       "downtime_s_per_day": 1.2076795296025011,
+       "se": 1.8566990877064597e-08,
+       "nines": 4.854562037490016,
+       "availability_ci95": [
+        0.9999859858363646,
+        0.9999860586189687
+       ],
+       "nines_ci95": [
+        4.853432815802342,
+        4.8556942029556405
+       ],
+       "total_elections_per_rsm_day": 24.009284254819875
+      }
+     }
+    },
+    {
+     "timeout_s": 0.05,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999521861951,
+      "downtime_s_per_day": 0.004131112744687471,
+      "se": 1.8567470309543245e-08,
+      "nines": 7.3204466947481395,
+      "availability_ci95": [
+       0.9999999157939533,
+       0.9999999885784369
+      ],
+      "nines_ci95": [
+       7.074656721442706,
+       7.942274455066043
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.853048212518464,
+       "loss_spurious_per_day": 2.8523520063452336e-39,
+       "timeout_exceedance_probability": 0.853048212518464,
+       "mean_blocked_s_per_stall": 0.07865301115016513,
+       "mean_vote_s_per_stall": 0.02355544772177696,
+       "stall_unavailability": 9.103353628450022e-07,
+       "loss_unavailability": 8.913600019828855e-46,
+       "spurious_unavailability": 9.103353628450022e-07,
+       "uptime_factor": 0.999999089664637,
+       "mean_availability": 0.9999990418508757,
+       "downtime_s_per_day": 0.08278408433639584,
+       "se": 1.8567453429545405e-08,
+       "nines": 6.018566893004138,
+       "availability_ci95": [
+        0.999999005458667,
+        0.9999990782430844
+       ],
+       "nines_ci95": [
+        6.002377162965698,
+        6.035383595372125
+       ],
+       "total_elections_per_rsm_day": 0.8684908125184639
+      },
+      "high": {
+       "spurious_per_day": 20.47315710044313,
+       "loss_spurious_per_day": 2.8523520063452336e-39,
+       "timeout_exceedance_probability": 0.853048212518464,
+       "mean_blocked_s_per_stall": 0.07865301115016513,
+       "mean_vote_s_per_stall": 0.02355544772177696,
+       "stall_unavailability": 2.1847819985443203e-05,
+       "loss_unavailability": 8.913600019828855e-46,
+       "spurious_unavailability": 2.1847819985443203e-05,
+       "uptime_factor": 0.9999781521800145,
+       "mean_availability": 0.9999781043672533,
+       "downtime_s_per_day": 1.8917826693133577,
+       "se": 1.8567065193830468e-08,
+       "nines": 4.659642499915932,
+       "availability_ci95": [
+        0.9999780679758056,
+        0.9999781407587011
+       ],
+       "nines_ci95": [
+        4.6589212836940765,
+        4.660364915826512
+       ],
+       "total_elections_per_rsm_day": 20.48859970044313
+      }
+     }
+    },
+    {
+     "timeout_s": 0.1,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999421071887,
+      "downtime_s_per_day": 0.005001938898274716,
+      "se": 1.8567905245067987e-08,
+      "nines": 7.2373753602231945,
+      "availability_ci95": [
+       0.9999999057140944,
+       0.999999978500283
+      ],
+      "nines_ci95": [
+       7.025553223072795,
+       7.667567256513799
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.30662606571294865,
+       "loss_spurious_per_day": 1.4261760031726168e-39,
+       "timeout_exceedance_probability": 0.30662606571294865,
+       "mean_blocked_s_per_stall": 0.0913452769657831,
+       "mean_vote_s_per_stall": 0.008467037327834513,
+       "stall_unavailability": 1.0572364430379064e-06,
+       "loss_unavailability": 4.4568000099144276e-46,
+       "spurious_unavailability": 1.0572364430379064e-06,
+       "uptime_factor": 0.9999989427635569,
+       "mean_availability": 0.9999988848708068,
+       "downtime_s_per_day": 0.09634716229314222,
+       "se": 1.8567885535381343e-08,
+       "nines": 5.952674814546874,
+       "availability_ci95": [
+        0.9999988484777511,
+        0.9999989212638625
+       ],
+       "nines_ci95": [
+        5.938727666491882,
+        5.967084772212066
+       ],
+       "total_elections_per_rsm_day": 0.3220686657129486
+      },
+      "high": {
+       "spurious_per_day": 7.359025577110767,
+       "loss_spurious_per_day": 1.4261760031726168e-39,
+       "timeout_exceedance_probability": 0.30662606571294865,
+       "mean_blocked_s_per_stall": 0.0913452769657831,
+       "mean_vote_s_per_stall": 0.008467037327834513,
+       "stall_unavailability": 2.5373366133273523e-05,
+       "loss_unavailability": 4.4568000099144276e-46,
+       "spurious_unavailability": 2.5373366133273523e-05,
+       "uptime_factor": 0.9999746266338667,
+       "mean_availability": 0.9999745687425277,
+       "downtime_s_per_day": 2.1972606456102994,
+       "se": 1.8567432218362902e-08,
+       "nines": 4.594632165196007,
+       "availability_ci95": [
+        0.9999745323503605,
+        0.9999746051346948
+       ],
+       "nines_ci95": [
+        4.5940111333909694,
+        4.5952540863351015
+       ],
+       "total_elections_per_rsm_day": 7.374468177110767
+      }
+     }
+    },
+    {
+     "timeout_s": 0.2,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999999219491755,
+      "downtime_s_per_day": 0.006743591234226187,
+      "se": 1.8568995454558717e-08,
+      "nines": 7.107622505017044,
+      "availability_ci95": [
+       0.9999998855539445,
+       0.9999999583444066
+      ],
+      "nines_ci95": [
+       6.94139917105261,
+       7.380326674258763
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442599999999999,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.10840868517708895,
+       "loss_spurious_per_day": 7.130880015863084e-40,
+       "timeout_exceedance_probability": 0.10840868517708895,
+       "mean_blocked_s_per_stall": 0.10553129783835075,
+       "mean_vote_s_per_stall": 0.002993549755535705,
+       "stall_unavailability": 1.2214263123644251e-06,
+       "loss_unavailability": 2.2284000049572138e-46,
+       "spurious_unavailability": 1.2214263123644251e-06,
+       "uptime_factor": 0.9999987785736877,
+       "mean_availability": 0.9999987005229584,
+       "downtime_s_per_day": 0.11227481639757286,
+       "se": 1.8568972682404196e-08,
+       "nines": 5.886231388943083,
+       "availability_ci95": [
+        0.9999986641277719,
+        0.9999987369181448
+       ],
+       "nines_ci95": [
+        5.874235078763686,
+        5.898568503666572
+       ],
+       "total_elections_per_rsm_day": 0.12385128517708895
+      },
+      "high": {
+       "spurious_per_day": 2.601808444250135,
+       "loss_spurious_per_day": 7.130880015863084e-40,
+       "timeout_exceedance_probability": 0.10840868517708895,
+       "mean_blocked_s_per_stall": 0.10553129783835075,
+       "mean_vote_s_per_stall": 0.002993549755535705,
+       "stall_unavailability": 2.9313819736469326e-05,
+       "loss_unavailability": 2.2284000049572138e-46,
+       "spurious_unavailability": 2.9313819736469326e-05,
+       "uptime_factor": 0.9999706861802635,
+       "mean_availability": 0.9999706081317309,
+       "downtime_s_per_day": 2.539457418451363,
+       "se": 1.8568448930557912e-08,
+       "nines": 4.531772807490551,
+       "availability_ci95": [
+        0.999970571737571,
+        0.9999706445258908
+       ],
+       "nines_ci95": [
+        4.53123537975447,
+        4.5323109011030835
+       ],
+       "total_elections_per_rsm_day": 2.617251044250135
+      }
+     }
+    },
+    {
+     "timeout_s": 0.5,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999998614756198,
+      "downtime_s_per_day": 0.011968506448312155,
+      "se": 1.8574014457723415e-08,
+      "nines": 6.8584737843637775,
+      "availability_ci95": [
+       0.9999998250705515,
+       0.9999998978806881
+      ],
+      "nines_ci95": [
+       6.75713707310167,
+       6.990892120238577
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0154424,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.02742546906429883,
+       "loss_spurious_per_day": 2.8523520063452335e-40,
+       "timeout_exceedance_probability": 0.02742546906429883,
+       "mean_blocked_s_per_stall": 0.12073955105352308,
+       "mean_vote_s_per_stall": 0.0007573148413226459,
+       "stall_unavailability": 1.3974475311282868e-06,
+       "loss_unavailability": 8.913600019828856e-47,
+       "spurious_unavailability": 1.3974475311282868e-06,
+       "uptime_factor": 0.9999986025524689,
+       "mean_availability": 0.9999984640282824,
+       "downtime_s_per_day": 0.1327079563999689,
+       "se": 1.8573988430134995e-08,
+       "nines": 5.8136167810536685,
+       "availability_ci95": [
+        0.9999984276232651,
+        0.9999985004332997
+       ],
+       "nines_ci95": [
+        5.8034433906773675,
+        5.824034212191996
+       ],
+       "total_elections_per_rsm_day": 0.04286786906429883
+      },
+      "high": {
+       "spurious_per_day": 0.6582112575431719,
+       "loss_spurious_per_day": 2.8523520063452335e-40,
+       "timeout_exceedance_probability": 0.02742546906429883,
+       "mean_blocked_s_per_stall": 0.12073955105352308,
+       "mean_vote_s_per_stall": 0.0007573148413226459,
+       "stall_unavailability": 3.353820176063272e-05,
+       "loss_unavailability": 8.913600019828856e-47,
+       "spurious_unavailability": 3.353820176063272e-05,
+       "uptime_factor": 0.9999664617982394,
+       "mean_availability": 0.9999663232785082,
+       "downtime_s_per_day": 2.9096687368909357,
+       "se": 1.857338980566753e-08,
+       "nines": 4.4726701947058745,
+       "availability_ci95": [
+        0.9999662868746642,
+        0.9999663596823523
+       ],
+       "nines_ci95": [
+        4.472200984850882,
+        4.473139912041467
+       ],
+       "total_elections_per_rsm_day": 0.6736536575431719
+      }
+     }
+    },
+    {
+     "timeout_s": 1.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999997606868288,
+      "downtime_s_per_day": 0.02067665798897167,
+      "se": 1.858821091676974e-08,
+      "nines": 6.621033398300678,
+      "availability_ci95": [
+       0.9999997242539355,
+       0.9999997971197222
+      ],
+      "nines_ci95": [
+       6.559490677117475,
+       6.692760169127435
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0154424,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.009696367576293791,
+       "loss_spurious_per_day": 1.4261760031726168e-40,
+       "timeout_exceedance_probability": 0.009696367576293791,
+       "mean_blocked_s_per_stall": 0.1290419868994872,
+       "mean_vote_s_per_stall": 0.00026775122989622856,
+       "stall_unavailability": 1.4935403997050034e-06,
+       "loss_unavailability": 4.456800009914428e-47,
+       "spurious_unavailability": 1.4935403997050034e-06,
+       "uptime_factor": 0.9999985064596002,
+       "mean_availability": 0.9999982671467867,
+       "downtime_s_per_day": 0.14971851762517474,
+       "se": 1.858818310089023e-08,
+       "nines": 5.761238223999064,
+       "availability_ci95": [
+        0.9999982307139479,
+        0.9999983035796256
+       ],
+       "nines_ci95": [
+        5.752201946168684,
+        5.770466520204758
+       ],
+       "total_elections_per_rsm_day": 0.02513876757629379
+      },
+      "high": {
+       "spurious_per_day": 0.23271282183105094,
+       "loss_spurious_per_day": 1.4261760031726168e-40,
+       "timeout_exceedance_probability": 0.009696367576293791,
+       "mean_blocked_s_per_stall": 0.1290419868994872,
+       "mean_vote_s_per_stall": 0.00026775122989622856,
+       "stall_unavailability": 3.584435393515893e-05,
+       "loss_unavailability": 4.456800009914428e-47,
+       "spurious_unavailability": 3.584435393515893e-05,
+       "uptime_factor": 0.9999641556460648,
+       "mean_availability": 0.9999639163414742,
+       "downtime_s_per_day": 3.117628096629943,
+       "se": 1.8587543347149708e-08,
+       "nines": 4.442689435735971,
+       "availability_ci95": [
+        0.9999638799098892,
+        0.9999639527730592
+       ],
+       "nines_ci95": [
+        4.4422511748987885,
+        4.4431281392833615
+       ],
+       "total_elections_per_rsm_day": 0.24815522183105093
+      }
+     }
+    },
+    {
+     "timeout_s": 2.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999995591103652,
+      "downtime_s_per_day": 0.038092864446781505,
+      "se": 1.8638398440140315e-08,
+      "nines": 6.355670111202639,
+      "availability_ci95": [
+       0.9999995225791043,
+       0.9999995956416261
+      ],
+      "nines_ci95": [
+       6.321098576759569,
+       6.393233558615047
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015442200000000001,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.0034281836330373535,
+       "loss_spurious_per_day": 7.130880015863084e-41,
+       "timeout_exceedance_probability": 0.0034281836330373535,
+       "mean_blocked_s_per_stall": 0.13508578246126557,
+       "mean_vote_s_per_stall": 9.466435516533073e-05,
+       "stall_unavailability": 1.5634916303051551e-06,
+       "loss_unavailability": 2.228400004957214e-47,
+       "spurious_unavailability": 1.5634916303051551e-06,
+       "uptime_factor": 0.9999984365083698,
+       "mean_availability": 0.9999979956194245,
+       "downtime_s_per_day": 0.1731784817245341,
+       "se": 1.8638369260182194e-08,
+       "nines": 5.698019814664012,
+       "availability_ci95": [
+        0.9999979590882208,
+        0.9999980321506282
+       ],
+       "nines_ci95": [
+        5.690175767756013,
+        5.706008147523293
+       ],
+       "total_elections_per_rsm_day": 0.018870383633037356
+      },
+      "high": {
+       "spurious_per_day": 0.08227640719289647,
+       "loss_spurious_per_day": 7.130880015863084e-41,
+       "timeout_exceedance_probability": 0.0034281836330373535,
+       "mean_blocked_s_per_stall": 0.13508578246126557,
+       "mean_vote_s_per_stall": 9.466435516533073e-05,
+       "stall_unavailability": 3.752312445056709e-05,
+       "loss_unavailability": 2.228400004957214e-47,
+       "spurious_unavailability": 3.752312445056709e-05,
+       "uptime_factor": 0.9999624768755494,
+       "mean_availability": 0.99996203600246,
+       "downtime_s_per_day": 3.2800893874533443,
+       "se": 1.863769813375396e-08,
+       "nines": 4.420628063416978,
+       "availability_ci95": [
+        0.9999619994725717,
+        0.9999620725323484
+       ],
+       "nines_ci95": [
+        4.420210375551265,
+        4.4210461533857055
+       ],
+       "total_elections_per_rsm_day": 0.09771860719289648
+      }
+     }
+    },
+    {
+     "timeout_s": 5.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999989543991339,
+      "downtime_s_per_day": 0.0903399148320716,
+      "se": 1.8960487467963908e-08,
+      "nines": 5.980634065684321,
+      "availability_ci95": [
+       0.9999989172365784,
+       0.9999989915616894
+      ],
+      "nines_ci95": [
+       5.965466424189164,
+       5.996350663807622
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0154416,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.0008672694814167118,
+       "loss_spurious_per_day": 2.852352006345233e-41,
+       "timeout_exceedance_probability": 0.0008672694814167118,
+       "mean_blocked_s_per_stall": 0.14053149801460732,
+       "mean_vote_s_per_stall": 2.3948398044285644e-05,
+       "stall_unavailability": 1.626520644974909e-06,
+       "loss_unavailability": 8.913600019828855e-48,
+       "spurious_unavailability": 1.626520644974909e-06,
+       "uptime_factor": 0.9999983734793549,
+       "mean_availability": 0.9999973278801896,
+       "downtime_s_per_day": 0.23087115162034877,
+       "se": 1.8960456603609815e-08,
+       "nines": 5.573144073203205,
+       "availability_ci95": [
+        0.9999972907176946,
+        0.9999973650426845
+       ],
+       "nines_ci95": [
+        5.567145739416572,
+        5.579226415675139
+       ],
+       "total_elections_per_rsm_day": 0.016308869481416712
+      },
+      "high": {
+       "spurious_per_day": 0.020814467554001084,
+       "loss_spurious_per_day": 2.852352006345233e-41,
+       "timeout_exceedance_probability": 0.0008672694814167118,
+       "mean_blocked_s_per_stall": 0.14053149801460732,
+       "mean_vote_s_per_stall": 2.3948398044285644e-05,
+       "stall_unavailability": 3.903576531061317e-05,
+       "loss_unavailability": 8.913600019828855e-48,
+       "spurious_unavailability": 3.903576531061317e-05,
+       "uptime_factor": 0.9999609642346894,
+       "mean_availability": 0.9999599186746405,
+       "downtime_s_per_day": 3.4630265110596525,
+       "se": 1.895974673733225e-08,
+       "nines": 4.397057926192833,
+       "availability_ci95": [
+        0.9999598815135369,
+        0.9999599558357442
+       ],
+       "nines_ci95": [
+        4.396655459826891,
+        4.397460765875594
+       ],
+       "total_elections_per_rsm_day": 0.036256067554001084
+      }
+     }
+    },
+    {
+     "timeout_s": 10.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999979466211941,
+      "downtime_s_per_day": 0.17741192882780865,
+      "se": 2.003410540223647e-08,
+      "nines": 5.687530924897946,
+      "availability_ci95": [
+       0.9999979073543476,
+       0.9999979858880407
+      ],
+      "nines_ci95": [
+       5.679304304496001,
+       5.695916391793454
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.0154404,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.00030662606571294865,
+       "loss_spurious_per_day": 1.4261760031726166e-41,
+       "timeout_exceedance_probability": 0.0003066260657129487,
+       "mean_blocked_s_per_stall": 0.1432962910011227,
+       "mean_vote_s_per_stall": 8.467037327834515e-06,
+       "stall_unavailability": 1.6585205112400954e-06,
+       "loss_unavailability": 4.4568000099144277e-48,
+       "spurious_unavailability": 1.6585205112400954e-06,
+       "uptime_factor": 0.9999983414794887,
+       "mean_availability": 0.9999962881040888,
+       "downtime_s_per_day": 0.32070780672732724,
+       "se": 2.0034072158491672e-08,
+       "nines": 5.430404210747103,
+       "availability_ci95": [
+        0.9999962488373074,
+        0.9999963273708702
+       ],
+       "nines_ci95": [
+        5.425834099550535,
+        5.43502292545473
+       ],
+       "total_elections_per_rsm_day": 0.01574702606571295
+      },
+      "high": {
+       "spurious_per_day": 0.007359025577110768,
+       "loss_spurious_per_day": 1.4261760031726166e-41,
+       "timeout_exceedance_probability": 0.0003066260657129487,
+       "mean_blocked_s_per_stall": 0.1432962910011227,
+       "mean_vote_s_per_stall": 8.467037327834515e-06,
+       "stall_unavailability": 3.9803733088306326e-05,
+       "loss_unavailability": 4.4568000099144277e-48,
+       "spurious_unavailability": 3.9803733088306326e-05,
+       "uptime_factor": 0.9999601962669118,
+       "mean_availability": 0.9999581429698395,
+       "downtime_s_per_day": 3.616447405864065,
+       "se": 2.0033307567586137e-08,
+       "nines": 4.3782315889614525,
+       "availability_ci95": [
+        0.9999581037045567,
+        0.9999581822351223
+       ],
+       "nines_ci95": [
+        4.377824376548617,
+        4.37863918355181
+       ],
+       "total_elections_per_rsm_day": 0.022799425577110767
+      }
+     }
+    },
+    {
+     "timeout_s": 20.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999959313058006,
+      "downtime_s_per_day": 0.35153517883195207,
+      "se": 2.3798899850204706e-08,
+      "nines": 5.390544950226543,
+      "availability_ci95": [
+       0.9999958846599568,
+       0.9999959779516443
+      ],
+      "nines_ci95": [
+       5.385594273992817,
+       5.39555271233506
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015437600000000001,
+     "network": {
+      "low": {
+       "spurious_per_day": 0.00010840868517708897,
+       "loss_spurious_per_day": 7.130880015863083e-42,
+       "timeout_exceedance_probability": 0.00010840868517708897,
+       "mean_blocked_s_per_stall": 0.14525676835803705,
+       "mean_vote_s_per_stall": 2.9935497555357055e-06,
+       "stall_unavailability": 1.681211183499279e-06,
+       "loss_unavailability": 2.2284000049572138e-48,
+       "spurious_unavailability": 1.681211183499279e-06,
+       "uptime_factor": 0.9999983187888165,
+       "mean_availability": 0.9999942501014574,
+       "downtime_s_per_day": 0.4967912340831049,
+       "se": 2.3798859828976784e-08,
+       "nines": 5.24033981839999,
+       "availability_ci95": [
+        0.9999942034556921,
+        0.9999942967472226
+       ],
+       "nines_ci95": [
+        5.236830840107496,
+        5.243877379355165
+       ],
+       "total_elections_per_rsm_day": 0.01554600868517709
+      },
+      "high": {
+       "spurious_per_day": 0.0026018084442501355,
+       "loss_spurious_per_day": 7.130880015863083e-42,
+       "timeout_exceedance_probability": 0.00010840868517708897,
+       "mean_blocked_s_per_stall": 0.14525676835803705,
+       "mean_vote_s_per_stall": 2.9935497555357055e-06,
+       "stall_unavailability": 4.034828830750669e-05,
+       "loss_unavailability": 2.2284000049572138e-48,
+       "spurious_unavailability": 4.034828830750669e-05,
+       "uptime_factor": 0.9999596517116924,
+       "mean_availability": 0.9999555831816594,
+       "downtime_s_per_day": 3.837613104623827,
+       "se": 2.379793935930955e-08,
+       "nines": 4.35245255399622,
+       "availability_ci95": [
+        0.9999555365376983,
+        0.9999556298256206
+       ],
+       "nines_ci95": [
+        4.35199672247432,
+        4.352908864457456
+       ],
+       "total_elections_per_rsm_day": 0.018039408444250137
+      }
+     }
+    },
+    {
+     "timeout_s": 30.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999939162687209,
+      "downtime_s_per_day": 0.525634382512763,
+      "se": 2.8978918344796853e-08,
+      "nines": 5.215829977161587,
+      "availability_ci95": [
+       0.9999938594700409,
+       0.9999939730674009
+      ],
+      "nines_ci95": [
+       5.211794145411744,
+       5.219903665343442
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015435999999999998,
+     "network": {
+      "low": {
+       "spurious_per_day": 5.9010213859975585e-05,
+       "loss_spurious_per_day": 4.753920010575389e-42,
+       "timeout_exceedance_probability": 5.90102138599756e-05,
+       "mean_blocked_s_per_stall": 0.14612635284074232,
+       "mean_vote_s_per_stall": 1.6294820934879557e-06,
+       "stall_unavailability": 1.6912758017444007e-06,
+       "loss_unavailability": 1.485600003304809e-48,
+       "spurious_unavailability": 1.6912758017444007e-06,
+       "uptime_factor": 0.9999983087241983,
+       "mean_availability": 0.9999922250032088,
+       "downtime_s_per_day": 0.671759722756704,
+       "se": 2.8978869326331363e-08,
+       "nines": 5.10929978153963,
+       "availability_ci95": [
+        0.999992168204625,
+        0.9999922818017927
+       ],
+       "nines_ci95": [
+        5.106138668072707,
+        5.112484072714079
+       ],
+       "total_elections_per_rsm_day": 0.015495010213859973
+      },
+      "high": {
+       "spurious_per_day": 0.0014162451326394142,
+       "loss_spurious_per_day": 4.753920010575389e-42,
+       "timeout_exceedance_probability": 5.90102138599756e-05,
+       "mean_blocked_s_per_stall": 0.14612635284074232,
+       "mean_vote_s_per_stall": 1.6294820934879557e-06,
+       "stall_unavailability": 4.058982977738069e-05,
+       "loss_unavailability": 1.485600003304809e-48,
+       "spurious_unavailability": 4.058982977738069e-05,
+       "uptime_factor": 0.9999594101702226,
+       "mean_availability": 0.9999533266858829,
+       "downtime_s_per_day": 4.0325743397190195,
+       "se": 2.897774192450954e-08,
+       "nines": 4.330931360210289,
+       "availability_ci95": [
+        0.9999532698895087,
+        0.999953383482257
+       ],
+       "nines_ci95": [
+        4.330403192104395,
+        4.33146017143109
+       ],
+       "total_elections_per_rsm_day": 0.01685224513263941
+      }
+     }
+    },
+    {
+     "timeout_s": 60.0,
+     "below_vote_round": false,
+     "vote_round_s": 0.028,
+     "failure_only": {
+      "mean_availability": 0.9999878727853705,
+      "downtime_s_per_day": 1.0477913439896014,
+      "se": 4.806094872466575e-08,
+      "nines": 4.916238936144289,
+      "availability_ci95": [
+       0.999987778585911,
+       0.99998796698483
+      ],
+      "nines_ci95": [
+       4.912878540778943,
+       4.919625535782135
+      ]
+     },
+     "failure_elections_per_rsm_day": 0.015429400000000001,
+     "network": {
+      "low": {
+       "spurious_per_day": 2.0863261189828568e-05,
+       "loss_spurious_per_day": 2.3769600052876947e-42,
+       "timeout_exceedance_probability": 2.0863261189828568e-05,
+       "mean_blocked_s_per_stall": 0.14726034171684582,
+       "mean_vote_s_per_stall": 5.761089190636927e-07,
+       "stall_unavailability": 1.7044006507117425e-06,
+       "loss_unavailability": 7.428000016524045e-49,
+       "spurious_unavailability": 1.7044006507117425e-06,
+       "uptime_factor": 0.9999982955993494,
+       "mean_availability": 0.9999861684053895,
+       "downtime_s_per_day": 1.1950497743512756,
+       "se": 4.806086680599947e-08,
+       "nines": 4.859127748260913,
+       "availability_ci95": [
+        0.9999860742060905,
+        0.9999862626046884
+       ],
+       "nines_ci95": [
+        4.856180036321496,
+        4.862095604177513
+       ],
+       "total_elections_per_rsm_day": 0.015450263261189829
+      },
+      "high": {
+       "spurious_per_day": 0.0005007182685558857,
+       "loss_spurious_per_day": 2.3769600052876947e-42,
+       "timeout_exceedance_probability": 2.0863261189828568e-05,
+       "mean_blocked_s_per_stall": 0.14726034171684582,
+       "mean_vote_s_per_stall": 5.761089190636927e-07,
+       "stall_unavailability": 4.090481385215881e-05,
+       "loss_unavailability": 7.428000016524045e-49,
+       "spurious_unavailability": 4.090481385215881e-05,
+       "uptime_factor": 0.9999590951861478,
+       "mean_availability": 0.9999469684675817,
+       "downtime_s_per_day": 4.581924400942228,
+       "se": 4.8058982715212023e-08,
+       "nines": 4.275465823169924,
+       "availability_ci95": [
+        0.9999468742719756,
+        0.9999470626631878
+       ],
+       "nines_ci95": [
+        4.27469510541569,
+        4.276237911105131
+       ],
+       "total_elections_per_rsm_day": 0.015930118268555886
+      }
+     }
+    }
+   ],
+   "per_placement": [
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.999999993854224,
+     "se": 6.823944743564214e-11,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999300268588,
+     "se": 4.662256933996461e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999936835599,
+     "se": 6.823944743564214e-11,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.999999984304226,
+     "se": 9.818800491747008e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997708331204,
+     "se": 1.7751875356632895e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999939545595,
+     "se": 6.823944743564214e-11,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999938339437,
+     "se": 6.992462581693128e-11,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999999635411356,
+     "se": 2.628441877349327e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999941809136,
+     "se": 6.823944743564214e-11,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.005,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999943604332,
+     "se": 6.823944743564214e-11,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999928398368,
+     "se": 7.92870730417915e-11,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999289770907,
+     "se": 4.662269668569573e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999926423975,
+     "se": 7.629402160655975e-11,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999832673755,
+     "se": 9.819156177086235e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997697647759,
+     "se": 1.7751903752446768e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999929568969,
+     "se": 8.074200307677827e-11,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999928167763,
+     "se": 7.92870730417915e-11,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999999962576183,
+     "se": 2.6284440918838505e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999932209938,
+     "se": 8.074200307677827e-11,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.01,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999934316073,
+     "se": 7.629402160655975e-11,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999908110622,
+     "se": 1.0571609738905534e-10,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999268776334,
+     "se": 4.662292141260801e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999905600724,
+     "se": 1.046090920420216e-10,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999811936743,
+     "se": 9.819903074363703e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997676280867,
+     "se": 1.77519607406752e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999909615717,
+     "se": 1.0121545736649062e-10,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999907824412,
+     "se": 1.0571609738905534e-10,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999999606462773,
+     "se": 2.6284516212872748e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999913011544,
+     "se": 1.0005867129135682e-10,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.02,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999915739554,
+     "se": 9.529120244454596e-11,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.999999984724739,
+     "se": 1.71279653706525e-10,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999999205791431,
+     "se": 4.662373042052341e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999843130977,
+     "se": 1.7397713703556416e-10,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999749725705,
+     "se": 9.822534545430005e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997612181736,
+     "se": 1.7752118719744326e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999849755955,
+     "se": 1.726336641343724e-10,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999846794365,
+     "se": 1.733067024144634e-10,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999999548565602,
+     "se": 2.628485724785637e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999855416356,
+     "se": 1.6991485383919483e-10,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.05,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999860009993,
+     "se": 1.6434235206016202e-10,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.999999974580867,
+     "se": 2.87497902265758e-10,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.999999910081659,
+     "se": 4.6625335910092174e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.999999973901473,
+     "se": 2.9031855189157986e-10,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999646040645,
+     "se": 9.828044126986704e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997505348821,
+     "se": 1.7752398868459633e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.999999974998969,
+     "se": 2.8628054505897365e-10,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999999745077621,
+     "se": 2.8790254413000144e-10,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999999945207032,
+     "se": 2.62858316091433e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999759424384,
+     "se": 2.796985032677251e-10,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.1,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.999999976712739,
+     "se": 2.7676964241945507e-10,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999999542931227,
+     "se": 5.19023692598627e-10,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999998890866907,
+     "se": 4.6629497940554335e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999999530782236,
+     "se": 5.248230199990587e-10,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999999438670519,
+     "se": 9.843560989109136e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999997291682994,
+     "se": 1.7752984005647365e-07,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999999550457159,
+     "se": 5.142918822838605e-10,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.999999954164413,
+     "se": 5.194720932806172e-10,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999999259079752,
+     "se": 2.6289312441297503e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999999567440432,
+     "se": 5.046951887939893e-10,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.2,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999581362187,
+     "se": 4.974931850819685e-10,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.99999989342989,
+     "se": 1.2124749994213412e-09,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999998261017858,
+     "se": 4.664950395802006e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999998906084758,
+     "se": 1.2244180302847113e-09,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.999999881656015,
+     "se": 9.924535597339521e-09,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.999999665073387,
+     "se": 1.7754941317585427e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999998951859564,
+     "se": 1.2008979519941943e-09,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.999999893134366,
+     "se": 1.2122829545956459e-09,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999998680108053,
+     "se": 2.631198414369537e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999998991488579,
+     "se": 1.1780943267129342e-09,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 0.5,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999999024066583,
+     "se": 1.1597695109456195e-09,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999997919911688,
+     "se": 2.3680169840540987e-09,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999997211269446,
+     "se": 4.670789790948482e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999997864922294,
+     "se": 2.3909626151485335e-09,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999997779709536,
+     "se": 1.0171523996494316e-08,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999995582532188,
+     "se": 1.7758875353646646e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999997954196908,
+     "se": 2.345144693436915e-09,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999997914176209,
+     "se": 2.3678203294024243e-09,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999997715155221,
+     "se": 2.6390436230144278e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999998031568826,
+     "se": 2.300236283343106e-09,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 1.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999998095240574,
+     "se": 2.264686220211266e-09,
+     "elections_mean": 0.014536
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999995891137267,
+     "se": 4.678957527780429e-09,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999995111772618,
+     "se": 4.691814361661036e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999995782597367,
+     "se": 4.724072589191137e-09,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.999999570600831,
+     "se": 1.1045118998882549e-08,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999993446128829,
+     "se": 1.7769259655059806e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999995958871594,
+     "se": 4.633654451584882e-09,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999995879841306,
+     "se": 4.6785345374288695e-09,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999995785249556,
+     "se": 2.669792836820268e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999996111729322,
+     "se": 4.5447933067146334e-09,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 2.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999996237700363,
+     "se": 4.474421593542844e-09,
+     "elections_mean": 0.014534
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999989804814,
+     "se": 1.161173955120191e-08,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999988813282138,
+     "se": 4.827638279956186e-08,
+     "elections_mean": 0.015584
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999989535622588,
+     "se": 1.1723568845627232e-08,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999989484904622,
+     "se": 1.569947077147016e-08,
+     "elections_mean": 0.015492
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999987036918742,
+     "se": 1.7820485482755598e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999989972895652,
+     "se": 1.1499349179384737e-08,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999989776836601,
+     "se": 1.1610646700939238e-08,
+     "elections_mean": 0.015888
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999989995532562,
+     "se": 2.8743205365587974e-08,
+     "elections_mean": 0.01436
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999990352210806,
+     "se": 1.1278733870299773e-08,
+     "elections_mean": 0.014994
+    },
+    {
+     "timeout_s": 5.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.999999066689568,
+     "se": 1.1102130282306067e-08,
+     "elections_mean": 0.014528
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999979660941889,
+     "se": 2.316645321484792e-08,
+     "elections_mean": 0.015834
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.999997831659144,
+     "se": 5.2727771455711776e-08,
+     "elections_mean": 0.015582
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999979123997951,
+     "se": 2.338941279877003e-08,
+     "elections_mean": 0.016278
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999979117343323,
+     "se": 2.6143186020871578e-08,
+     "elections_mean": 0.01549
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999976354901935,
+     "se": 1.797208239732402e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999979996597546,
+     "se": 2.294196623569962e-08,
+     "elections_mean": 0.015574
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999979605814707,
+     "se": 2.3163719356620377e-08,
+     "elections_mean": 0.015886
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999980347283098,
+     "se": 3.506927714096043e-08,
+     "elections_mean": 0.014358
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999980754493695,
+     "se": 2.2500549242164565e-08,
+     "elections_mean": 0.014992
+    },
+    {
+     "timeout_s": 10.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999981384153839,
+     "se": 2.214744881371601e-08,
+     "elections_mean": 0.014528
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999959377480496,
+     "se": 4.627158631706762e-08,
+     "elections_mean": 0.015828
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999957325714055,
+     "se": 6.750740602975099e-08,
+     "elections_mean": 0.015578
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999958306208259,
+     "se": 4.671629161544217e-08,
+     "elections_mean": 0.016272
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999958385444272,
+     "se": 4.9173409269806603e-08,
+     "elections_mean": 0.015486
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999954990868319,
+     "se": 1.851488892483867e-07,
+     "elections_mean": 0.015882
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999960046908727,
+     "se": 4.582507285975159e-08,
+     "elections_mean": 0.015572
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999959264748387,
+     "se": 4.626953076573749e-08,
+     "elections_mean": 0.015886
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999961050875446,
+     "se": 5.331424919722761e-08,
+     "elections_mean": 0.014358
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.999996156254939,
+     "se": 4.494089094417039e-08,
+     "elections_mean": 0.014988
+    },
+    {
+     "timeout_s": 20.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999962819782712,
+     "se": 4.423807117421125e-08,
+     "elections_mean": 0.014526
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999939098036781,
+     "se": 6.937450582375969e-08,
+     "elections_mean": 0.015826
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999936339933145,
+     "se": 8.662620363210673e-08,
+     "elections_mean": 0.015576
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.999993749060823,
+     "se": 7.004270373329714e-08,
+     "elections_mean": 0.016272
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999937658553579,
+     "se": 7.279825222853396e-08,
+     "elections_mean": 0.015482
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999933627050999,
+     "se": 1.9353133664288428e-07,
+     "elections_mean": 0.01588
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999940098370377,
+     "se": 6.870790350840653e-08,
+     "elections_mean": 0.015572
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999938925299775,
+     "se": 6.937395037904129e-08,
+     "elections_mean": 0.015884
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.9999941754467795,
+     "se": 7.435423081728903e-08,
+     "elections_mean": 0.014358
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999942375028966,
+     "se": 6.737796620290838e-08,
+     "elections_mean": 0.014986
+    },
+    {
+     "timeout_s": 30.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999944259522457,
+     "se": 6.632527819068708e-08,
+     "elections_mean": 0.014524
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m01170",
+      "m01412",
+      "m01445",
+      "m01503",
+      "m01750",
+      "m01859",
+      "m01984"
+     ],
+     "count": 5,
+     "seed": 192342820151936,
+     "mean": 0.9999878282249142,
+     "se": 1.3866776068528177e-07,
+     "elections_mean": 0.01582
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00000",
+      "m00923",
+      "m01198",
+      "m01408",
+      "m01738"
+     ],
+     "count": 5,
+     "seed": 268737501395143,
+     "mean": 0.9999873395426382,
+     "se": 1.5284627908795113e-07,
+     "elections_mean": 0.01557
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m01094",
+      "m01181",
+      "m01308",
+      "m01575",
+      "m01676",
+      "m01850",
+      "m01938"
+     ],
+     "count": 5,
+     "seed": 224821991101795,
+     "mean": 0.9999875050746804,
+     "se": 1.4001828715802338e-07,
+     "elections_mean": 0.016264
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00357",
+      "m00626",
+      "m01285",
+      "m01321",
+      "m01807"
+     ],
+     "count": 5,
+     "seed": 132339747123525,
+     "mean": 0.9999875497190478,
+     "se": 1.443051133940973e-07,
+     "elections_mean": 0.015476
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00365",
+      "m00491",
+      "m01123",
+      "m01387",
+      "m01394"
+     ],
+     "count": 5,
+     "seed": 262832623953327,
+     "mean": 0.9999869557704312,
+     "se": 2.3266743913151902e-07,
+     "elections_mean": 0.015872
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m01051",
+      "m01225",
+      "m01276",
+      "m01409",
+      "m01773",
+      "m01914",
+      "m01940"
+     ],
+     "count": 5,
+     "seed": 231018716439731,
+     "mean": 0.9999880273817455,
+     "se": 1.373393881647759e-07,
+     "elections_mean": 0.015564
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00940",
+      "m01079",
+      "m01235",
+      "m01241",
+      "m01461",
+      "m01592",
+      "m01923"
+     ],
+     "count": 5,
+     "seed": 63120391240599,
+     "mean": 0.9999877940187303,
+     "se": 1.3865817545567056e-07,
+     "elections_mean": 0.01587
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00095",
+      "m00338",
+      "m01469",
+      "m01677",
+      "m01723"
+     ],
+     "count": 5,
+     "seed": 1492081580873,
+     "mean": 0.999988386910676,
+     "se": 1.4151786108922654e-07,
+     "elections_mean": 0.014356
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00320",
+      "m00919",
+      "m01097",
+      "m01476",
+      "m01612",
+      "m01784",
+      "m01858"
+     ],
+     "count": 5,
+     "seed": 254421717483867,
+     "mean": 0.9999884821701699,
+     "se": 1.3468669036609207e-07,
+     "elections_mean": 0.014984
+    },
+    {
+     "timeout_s": 60.0,
+     "machines": [
+      "m00559",
+      "m00625",
+      "m01208",
+      "m01298",
+      "m01658",
+      "m01674",
+      "m01992"
+     ],
+     "count": 5,
+     "seed": 262205212955721,
+     "mean": 0.9999888590406715,
+     "se": 1.3257268155020403e-07,
+     "elections_mean": 0.014518
+    }
+   ]
+  }
+ },
+ "seconds": 371.40333676338196
+}

@@ -150,3 +150,16 @@ def test_partitions_follow_the_region_holding_their_probe_key():
     assert out["partitions"]["0"]["unavailable_s"] == pytest.approx(20)
     assert out["partitions"]["1"]["unavailable_s"] == 0
     assert out["overall"]["any_user_rsm_unavailable_s"] == pytest.approx(20)
+
+
+def test_intervals_are_clipped_to_the_regions_lifetime():
+    # Region 9 leaves the PD maps at t=40 (merged away); its leader's store died at 10 and nobody re-elected
+    stores = {s: StoreInfo(s, host=n) for n, s in NODES.items()}
+    r9 = Region(9, b"", b"", (1, 2, 3), leader=1, conf_ver=5)
+    other = Region(10, b"", b"", (1, 2, 3), leader=2, conf_ver=5)
+    sr = RegionMapSeries([RegionMap(T0 - 50, [r9], stores), RegionMap(T0 + 40, [other], stores)])
+    parsed = {n: LA.parse_tikv_log(base(n)) for n in NODES}
+    out = LA.compute(LA.Inputs(parsed, [dict(fault(10, "tikv-1", "stop"), t_applied=T0 + 10)], sr, (T0, T0 + 100)))
+    r = out["rsms"]["9"]
+    assert r["present_s"] == pytest.approx(40) and r["unavailable_s"] == pytest.approx(30)
+    assert segs(r) == [(10, 40, "no_leader")]

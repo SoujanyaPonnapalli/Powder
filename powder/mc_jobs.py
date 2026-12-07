@@ -204,6 +204,15 @@ def node_config_spec(config: NodeConfig) -> dict[str, Any]:
     }
     if config.az is not None:
         spec["az"] = config.az
+    # optional engine features; absent keys keep older jobs byte-identical
+    if config.planned_period is not None:
+        if config.planned_duration is None or not config.planned_gap_max > 0:
+            raise ValueError("planned downtime needs a period, a duration and a positive gap cap")
+        spec["planned"] = {"period": distribution_spec(config.planned_period),
+                           "duration": distribution_spec(config.planned_duration),
+                           "gap_max": float(config.planned_gap_max)}
+    if config.restart_delay:
+        spec["restart_delay"] = float(config.restart_delay)
     return spec
 
 
@@ -224,6 +233,8 @@ def protocol_spec(protocol: Protocol, rsm_size: int | None = None) -> dict[str, 
             "commit_rate": protocol.commit_rate,
             "snapshot_interval": protocol.snapshot_interval,
             "log_retention_ops": protocol.log_retention_ops,
+            # Only emitted when off, so pre-vote jobs (and their caches) are unchanged.
+            **({} if protocol.pre_vote else {"pre_vote": False, "election_timeout_s": protocol.election_timeout_s}),
         }
     if isinstance(protocol, LeaderlessProtocol):
         return {

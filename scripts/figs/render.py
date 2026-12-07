@@ -301,26 +301,32 @@ def _per(rate_per_h: float) -> str:
     return f"{rate_per_h * 24:g}/day" if rate_per_h < 1 else f"{rate_per_h:g}/h"
 
 
-def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-spurious-v2.json")) -> None:
+def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-measured-v3.json")) -> None:
     """1x faults: two combined-availability curves, not just election counters."""
     d = json.loads(Path(path).read_text())
-    if d.get("schema_version") != 2:
+    if d.get("schema_version") not in (2, 3):
         raise ValueError("rerun scripts/figs/election_timeout.py to produce the combined-availability schema")
+    if d.get("no_pre_vote_model"):
+        return _election_no_prevote(d, path)
     dep = d["deployments"]["1x"]
     rs = dep["results"]
     T = [r["timeout_s"] for r in rs]
-    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 6.5), sharex=True,
+    jitter = d.get("jitter_model")
+    gaps = d.get("measured_gaps_model")
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 7.4 if jitter else 7.0 if gaps else 6.5), sharex=True,
                                   gridspec_kw={"height_ratios": [1.3, 1]})
-    fig.subplots_adjust(top=0.84, bottom=0.19, hspace=0.23, right=0.95)
+    fig.subplots_adjust(top=0.78 if jitter else 0.80 if gaps else 0.82, bottom=0.20 if gaps else 0.19,
+                        hspace=0.30 if (jitter or gaps) else 0.23, right=0.95)
 
     def number(value):
         return math.nan if value is None else value
 
-    def availability_curve(values, color, marker, linestyle, label):
+    def availability_curve(values, color, marker, linestyle, label, linewidth=1.6, band=True):
         ax.plot(T, [number(v["nines"]) for v in values], color=color, marker=marker, markersize=6,
-                markeredgecolor="white", markeredgewidth=1.2, linewidth=1.6, linestyle=linestyle, label=label)
-        ax.fill_between(T, [number(v["nines_ci95"][0]) for v in values],
-                        [number(v["nines_ci95"][1]) for v in values], color=color, alpha=0.1, linewidth=0)
+                markeredgecolor="white", markeredgewidth=1.2, linewidth=linewidth, linestyle=linestyle, label=label)
+        if band:
+            ax.fill_between(T, [number(v["nines_ci95"][0]) for v in values],
+                            [number(v["nines_ci95"][1]) for v in values], color=color, alpha=0.1, linewidth=0)
 
     baseline = [r["failure_only"] for r in rs]
     availability_curve(baseline, MUTED, ".", ":", "Failure-only baseline (MC)")
@@ -330,11 +336,23 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
     if baseline[label_i]["nines"] is not None:
         ax.annotate("Failure only", (T[label_i], baseline[label_i]["nines"]), xytext=(6, 7),
                     textcoords="offset points", fontsize=7, color=INK2)
+    fits = [] if not jitter else [f for f in ("body", "tail") if f in jitter["sigmas"]]
     for name, color, marker, linestyle in (("low", BLUE, "o", "-"), ("high", ORANGE, "s", "--")):
         scenario = d["scenarios"][name]
         values = [r["network"][name] for r in rs]
         label = f"1x + {name} stalls ({_per(scenario['rate_per_h'])} per leader)"
-        availability_curve(values, color, marker, linestyle, label)
+        if gaps:
+            availability_curve(values, color, None, ":", f"{label}, v3 (no measured events)", linewidth=1.0,
+                               band=False)
+            availability_curve([r["network"][f"{name}+measured"] for r in rs], color, marker, "-",
+                               f"{name.capitalize()} stalls + measured host stalls & link gaps")
+        elif jitter:
+            availability_curve(values, color, None, ":", f"{label}, no jitter", linewidth=1.0, band=False)
+            for fit, style in zip(fits, ("-", "--")):
+                availability_curve([r["network"][f"{name}+jitter-{fit}"] for r in rs], color, marker, style,
+                                   f"{name.capitalize()} stalls + jitter \u03c3={jitter['sigmas'][fit]:.2f}")
+        else:
+            availability_curve(values, color, marker, linestyle, label)
         # Zero elections cannot be shown on a log axis: omit them, never invent a floor.
         positive = [(t, v["spurious_per_day"]) for t, v in zip(T, values) if v["spurious_per_day"] > 0]
         if positive:
@@ -345,10 +363,28 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
             i = min(label_i, len(positive) - 1)
             ax2.annotate(f"{name.capitalize()} stalls", positive[i], xytext=(6, 6), textcoords="offset points",
                          fontsize=7, color=INK2)
-        if values[label_i]["nines"] is not None:
+        if values[label_i]["nines"] is not None and not jitter and not gaps:
             ax.annotate(f"{name.capitalize()} stalls", (T[label_i], values[label_i]["nines"]), xytext=(6, 6),
                         textcoords="offset points", fontsize=7, color=INK2)
+    if gaps:
+        rates = [(t, r["network"]["low+measured"]["measured_stall_elections_per_day"]
+                  + r["network"]["low+measured"]["measured_link_elections_per_day"]
+                  + r["network"]["low+measured"]["measured_disruption_elections_per_day"]) for t, r in zip(T, rs)]
+        rates = [(t, v) for t, v in rates if v > 1e-9]   # log axis: omit (near-)zero rates, never invent a floor
+        if rates:
+            tx, ry = zip(*rates)
+            ax2.plot(tx, ry, color=AQUA, marker="D", markersize=5, markeredgecolor="white", markeredgewidth=1.2,
+                     linestyle="-", linewidth=1.6, label="Elections from measured host stalls & link gaps")
+    for fit, style in zip(fits, ("-", "--")):
+        rates = [(t, r["network"][f"low+jitter-{fit}"]["jitter_spurious_per_day"]) for t, r in zip(T, rs)]
+        rates = [(t, v) for t, v in rates if v > 1e-9]   # log axis: omit (near-)zero rates, never invent a floor
+        if rates:
+            tx, ry = zip(*rates)
+            ax2.plot(tx, ry, color=AQUA, marker="D", markersize=5, markeredgecolor="white", markeredgewidth=1.2,
+                     linestyle=style, linewidth=1.6,
+                     label=f"Jitter elections, \u03c3={jitter['sigmas'][fit]:.2f}")
     vote_s = d["vote_round_s"]
+    measured = isinstance(d.get("election_model"), dict)
     for a in (ax, ax2):
         if T[0] < vote_s:
             a.axvspan(T[0], min(vote_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
@@ -357,17 +393,19 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
         a.set_xscale("log")
         a.tick_params(axis="x", which="minor", bottom=False)
     if T[0] < vote_s:
-        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= vote RTT",
+        ax.text(math.sqrt(T[0] * min(vote_s, T[-1])), 0.98, "Idealized:\nT <= 2RTT" if measured else "Idealized:\nT <= vote RTT",
                 transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=7, color=INK2)
     if T[0] <= 10 <= T[-1]:
         ax.text(10, 0.98, " TiKV default: 10 s", transform=ax.get_xaxis_transform(),
                 fontsize=7, color=INK2, va="top")
     ax.set_ylabel("Protocol availability (nines)")
     ax.margins(y=0.13)
-    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=3, columnspacing=1)
-    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n"
+    ax.legend(fontsize=7, loc="lower left", bbox_to_anchor=(0, 1.01), ncol=2 if (jitter or gaps) else 3, columnspacing=1)
+    model_note = ("measured TiKV elections scaled to T" + (" + lognormal heartbeat jitter" if jitter else "")
+                  + (" + measured heartbeat silences" if gaps else "") if measured else "Uniform(T,2T) + fixed vote round")
+    ax.set_title(f"Raft election timeout: 1x faults, two additional stall rates\n({model_note})\n"
                  f"{dep['num_rsms']} RSMs, {float(dep['budget']):.0%} budget, {d['horizon_h']:g} h, "
-                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=31)
+                 f"{d['runs']:,} runs/placement", fontsize=9, loc="left", color=INK, pad=58 if (jitter or gaps) else 31)
     ax2.set_yscale("log")
     ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
     ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
@@ -378,12 +416,23 @@ def election(path: str = str(K.ROOT / "outputs/figs/whatif/election_timeout-1x-s
     first_scenario = d["scenarios"]["low"]
     cutoff = first_scenario.get("max_s")
     tail_note = "unbounded tail" if cutoff is None else f"conditioned below {cutoff:g} s"
+    if measured:
+        rtt = ", ".join(f"RF{k} {v * 1000:g} ms" for k, v in d["election_model"]["two_rtt_s"].items())
+        vote_note = f"measured T = 1 s laws scaled as (x - 2RTT)·T + 2RTT; 2RTT {rtt}"
+    else:
+        vote_note = f"vote round {vote_s * 1000:g} ms"
     fig.text(0.125, 0.08,
              f"Assumed residual stalls: Pareto, min {first_scenario['x_m'] * 1000:g} ms, "
-             f"alpha {first_scenario['alpha']:g}, {tail_note}; vote round {vote_s * 1000:g} ms.\n"
+             f"alpha {first_scenario['alpha']:g}, {tail_note}" + (f".\nElections: {vote_note}.\n" if measured else f"; {vote_note}.\n") +
              "All downtime counts; shading/bands: idealized RTT regime / conditional 95% MC CI.\n"
              "Independent packet-loss contribution is included in availability, not plotted.\n"
-             "Rates and tail shape are assumptions, not calibrated production measurements.",
+             + (f"Jitter: per-heartbeat lognormal, median {jitter['median_s'] * 1e6:.0f} \u00b5s (Pingmesh RTT P50), "
+                "independent per link, in-order delivery; election needs a silent quorum; 2RTT each.\n" if jitter else "")
+             + (f"Measured (24 h Virginia-Ohio): {gaps['leader_stalls']['rate_per_host_day']:.0f} leader-host stalls/day "
+                f"(<= {gaps['leader_stalls']['max_s'] * 1e3:.0f} ms), {gaps['link_silences']['rate_per_link_day']:.0f} "
+                "independent link gaps/day, Region disruptions only if a quorum shares a Region.\n" if gaps else "") +
+             "Stall rates and tail shape are assumptions; " + ("T-scaling extrapolates one 1 s measurement."
+                                                              if measured else "not calibrated measurements."),
              fontsize=6.5, color=INK2, va="top", linespacing=1.5)
     save(fig, Path(path).with_suffix(""))
 
@@ -393,9 +442,25 @@ PARETO_BASELINES = {"blind": ("Price-blind baseline", "o"), "cheap": ("Cheapest-
 PARETO_PRICES = {"rho0": "independent prices", "rho1": "reliability-ranked prices"}
 
 
+PARETO_METRIC = "validated"   # or "all-up" / "joint-mean": the joint estimator (pilot --joint-runs)
+PARETO_METRIC_LABEL = {"validated": "Availability (nines)", "all-up": "All RSMs up (nines, joint MC)",
+                       "joint-mean": "Mean RSM availability (nines, joint MC)"}
+
+
+def _joint_nines(j: dict, key: str, se_key: str) -> tuple[float, float, float]:
+    a, se = j[key], j[se_key]
+    n = lambda x: -math.log10(max(1 - x, 1e-15))  # noqa: E731
+    return n(a), n(a - 1.96 * se), min(n(min(a + 1.96 * se, 1 - 1e-15)), n(a) + 0.5)
+
+
 def _vnines(r: dict) -> tuple[float, float, float]:
     """(nines, lower, upper) of a row's independent validation (believed nines if it was not validated)."""
     v = r.get("validated")
+    if PARETO_METRIC != "validated":
+        if not v or "joint" not in v:
+            raise ValueError(f"metric {PARETO_METRIC}: row has no joint estimate (run pilot with --joint-runs)")
+        return (_joint_nines(v["joint"], "all_up", "all_up_se") if PARETO_METRIC == "all-up"
+                else _joint_nines(v["joint"], "mean_availability", "se"))
     if not v:
         return r["nines"], r["nines"], r["nines"]
     lo, hi = v.get("nines_ci95", [v["nines"], v["nines"]])
@@ -424,7 +489,17 @@ def pareto_envelope(points: list[tuple[float, float]]) -> list[tuple[float, floa
     return env
 
 
-def pareto(directory: str) -> None:
+def pareto(directory: str, metric: str = "validated", names: str = "paper") -> None:
+    """``metric``: validated (mean RSM availability, independent validation), all-up or joint-mean (joint MC);
+    ``names``: paper (ILP / price-blind / cheapest-first) or powder (Powder / random / min cost placement)."""
+    global PARETO_METRIC
+    if metric not in PARETO_METRIC_LABEL or names not in ("paper", "powder"):
+        raise ValueError("usage: pareto DIR [validated|all-up|joint-mean] [paper|powder]")
+    PARETO_METRIC = metric
+    powder = names == "powder"
+    bnames = ({"blind": ("Random placement", "o"), "cheap": ("Min cost placement", "s")} if powder
+              else PARETO_BASELINES)
+    who = "Powder" if powder else "ILP"
     d = Path(directory)
     rows = {(r["rate_scale"], r["price"]): r for r in map(lambda f: json.loads(f.read_text()), sorted(d.glob("rows/*.json")))}
     scales, prices = sorted({k for k, _ in rows}), ["rho0", "rho1"]
@@ -455,7 +530,7 @@ def pareto(directory: str) -> None:
                         ax.annotate("", xy=p[key][:2], xytext=(bc, bn), zorder=1,
                                     arrowprops={"arrowstyle": "-|>", "color": MUTED, "lw": 0.7, "shrinkA": 5,
                                                 "shrinkB": 5, "mutation_scale": 7})
-                label, marker = PARETO_BASELINES[p["policy"]]
+                label, marker = bnames[p["policy"]]
                 ax.errorbar([bc], [bn], yerr=[[bn - p["base"][2]], [p["base"][3] - bn]], fmt=marker, ms=7,
                             mfc="white", mec=INK2, mew=1.3, ecolor=MUTED, elinewidth=0.8, zorder=4)
                 ax.annotate(f"RF{p['rf']}", (bc, bn), xytext=(6, -3), textcoords="offset points", fontsize=7,
@@ -471,12 +546,12 @@ def pareto(directory: str) -> None:
                              + (f"{x[0]:.2f} | {x[1]:.2f}{'' if p['target_met'] else '*'} | {1 - x[0] / bc:.0%} |"
                                 if x else "- | - | - |"))
             ax.set_xlabel("Cluster cost, $/h" + (" (machines + replication)" if network else " (machines)"))
-            ax.set_ylabel("Availability (nines)")
-    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label="ILP Pareto frontier"),
-               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white", label="ILP: max availability at baseline cost"),
-               plt.Line2D([], [], ls="", marker="o", ms=6, color=ORANGE, mec="white", label="ILP: min cost at baseline availability"),
+            ax.set_ylabel(PARETO_METRIC_LABEL[metric])
+    handles = [plt.Line2D([], [], color=INK2, lw=1.4, label=f"{who} Pareto frontier"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=BLUE, mec="white", label=f"{who}: max availability at baseline cost"),
+               plt.Line2D([], [], ls="", marker="o", ms=6, color=ORANGE, mec="white", label=f"{who}: min cost at baseline availability"),
                *[plt.Line2D([], [], ls="", marker=mk, ms=7, mfc="white", mec=INK2, label=lb)
-                 for lb, mk in PARETO_BASELINES.values()]]
+                 for lb, mk in bnames.values()]]
     fig.legend(handles=handles, loc="upper center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, 1.0))
     rate = next((r["write_gb_per_s"] for r in rows.values() if r.get("write_gb_per_s")), 0)
     gates = next((r["gates"] for r in rows.values() if r.get("gates")), [])
@@ -488,14 +563,100 @@ def pareto(directory: str) -> None:
     runs = ", ".join((f"{r['validate_runs'] / 1e6:g}M" if r['validate_runs'] >= 1e6 else f"{r['validate_runs'] / 1000:g}k") + f" at {k:g}x" for (k, pm), r in sorted(rows.items()) if pm == prices[0]
                      or (k, prices[0]) not in rows)
     n_rsms = len(next(iter(rows.values()))["baselines"]["rf3-blind"]["placements"])
-    fig.text(0.01, -0.01, note + f"Availability: independent validation ({runs} runs per placement), 95% CI whiskers; "
+    jr = next((b["validated"]["joint"]["runs"] for r in rows.values() for b in r["baselines"].values()
+               if b.get("validated", {}).get("joint")), 0)
+    how = ("Availability: independent validation" if metric == "validated" else
+           f"Availability: joint MC of the whole deployment on shared fault timelines ({jr / 1e6:g}M runs), "
+           + ("fraction of time every RSM is up; " if metric == "all-up" else "mean over RSMs; ")
+           + "ILP solved on per-RSM scores")
+    how += f" ({runs} runs per placement)" if metric == "validated" else ""
+    fig.text(0.01, -0.01, note + f"{how}, 95% CI whiskers; "
              f"{n_rsms} RSMs, 720 h.", fontsize=6.5, color=MUTED)
     fig.tight_layout(rect=(0, 0.01, 1, 0.93))
-    name = f"pareto-{d.name}"
+    name = f"pareto-{d.name}" + ("" if metric == "validated" else f"-{metric}") + ("-powder" if powder else "")
     save(fig, d.parent / name)
     (d.parent / f"{name}.md").write_text("\n".join(table) + "\n\n* target not met at or below the baseline's cost "
                                          "(max-availability deployment at that cost shown)\n")
 
+
+def _election_no_prevote(d: dict, path: str) -> None:
+    """v6: Raft without pre-vote; headline scenario only (loaded hosts + one leader interruption per RSM-day)."""
+    dep = d["deployments"]["1x"]
+    rs = dep["results"]
+    T = [r["timeout_s"] for r in rs]
+    gaps, cut = d["measured_gaps_model"], d["no_pre_vote_model"]["interruption"]
+    head = [r["network"]["loaded+interruption"] for r in rs]
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.4, 6.8), sharex=True, gridspec_kw={"height_ratios": [1.3, 1]})
+    fig.subplots_adjust(top=0.86, bottom=0.20, hspace=0.22, right=0.95)
+
+    lo = [v["nines_ci95"][0] for v in head]
+    hi = [math.nan if v["nines_ci95"][1] is None else v["nines_ci95"][1] for v in head]
+    ax.fill_between(T, lo, hi, color=BLUE, alpha=0.25, linewidth=0)
+    ax.plot(T, [v["nines"] for v in head], color=BLUE, marker="o", markersize=6, markeredgecolor="white",
+            markeredgewidth=1.2, linewidth=1.8, label="Availability")
+    best = max(range(len(T)), key=lambda i: head[i]["nines"])
+    ax.annotate(f"{head[best]['nines']:.2f} nines", (T[best], head[best]["nines"]), xytext=(6, 6),
+                textcoords="offset points", ha="left", fontsize=7, color=INK2)
+
+    total = [r["network"]["loaded+interruption"]["total_elections_per_rsm_day"] for r in rs]
+    ax2.plot(T, total, color=BLUE, marker="o", markersize=6, markeredgecolor="white", markeredgewidth=1.2,
+             linewidth=1.8, label="Leader elections")
+    required = sum(r["failure_elections_per_rsm_day"] for r in rs) / len(rs)
+    ax2.axhline(required, color=INK2, linestyle="--", linewidth=1.0,
+                label=f"Required: real leader failures ({required:.3f}/day)")
+
+    # Shade timeouts no longer than the longest heartbeat gap seen under load (outside the chosen interruption):
+    # a timeout there is not disruption-free, because ordinary network silences alone can trigger elections.
+    summary = json.loads((K.ROOT / "outputs/pingpair" / gaps["source_run"] / "analysis/summary.json").read_text())
+    gap_s = max(h["streams"]["tcp_in_gap"]["max_ms"] for h in summary["hosts"].values()) / 1e3
+    # Longest network stall recorded in any ping-pair run (the 24 h run's Virginia -> Ohio disruption).
+    idle = json.loads((K.ROOT / "outputs/pingpair/pingpair-va-oh-20261201-013343/analysis/summary.json").read_text())
+    stall_s = max(h["streams"]["tcp_in_gap"]["max_ms"] for h in idle["hosts"].values()) / 1e3
+    for a in (ax, ax2):
+        a.axvline(stall_s, color=RED, linestyle="--", linewidth=1.0, zorder=1)
+    ax.text(stall_s, 0.03, f"Longest recorded\nnetwork stall\n({stall_s:.2f} s) ", transform=ax.get_xaxis_transform(),
+            ha="right", va="bottom", fontsize=7, color=INK2)
+    for a in (ax, ax2):
+        if T[0] < gap_s:
+            a.axvspan(T[0] / 1.1, min(gap_s, T[-1]), color=GRID, alpha=0.6, linewidth=0, zorder=0)
+        if T[0] <= 10 <= T[-1]:
+            a.axvline(10, color=INK2, linestyle=":", linewidth=0.8)
+        a.set_xscale("log")
+        a.tick_params(axis="x", which="minor", bottom=False)
+    if T[0] < gap_s:
+        ax.text(math.sqrt(T[0] / 1.1 * min(gap_s, T[-1])), 0.97,
+                f"Timeout <=\nlongest loaded\nheartbeat gap\n({gap_s * 1e3:.0f} ms)",
+                transform=ax.get_xaxis_transform(),
+                ha="center", va="top", fontsize=7, color=INK2)
+    if T[0] <= 10 <= T[-1]:
+        ax.text(10, 0.97, " TiKV default: 10 s", transform=ax.get_xaxis_transform(), fontsize=7, color=INK2, va="top")
+    ax.set_ylabel("Availability (nines)")
+    ax.margins(y=0.15)
+    ax.set_title("Raft election timeout without pre-vote: 1x faults, loaded hosts,\n"
+                 f"{cut['duration_s']:g} s leader interruption once per day "
+                 f"({dep['num_rsms']} RSMs, {d['runs']:,} runs/placement)", fontsize=9, loc="left", color=INK)
+    ax2.set_yscale("log")
+    ticks = sorted({T[0], T[-1], *(t for t in (0.02, 0.1, 0.5, 2, 10) if T[0] < t < T[-1])})
+    ax2.set_xticks(ticks, [f"{t * 1000:g} ms" if t < 1 else f"{t:g} s" for t in ticks])
+    ax2.set_xlim(T[0] / 1.1, T[-1] * 1.1)
+    ax2.set_ylabel("Leader elections\nper RSM per day")
+    ax2.set_xlabel("Election timeout T (log scale)")
+    ax2.legend(fontsize=7, loc="upper right", bbox_to_anchor=(1, 0.8), frameon=False)
+    st, ls = gaps["leader_stalls"], gaps["link_silences"]
+    fig.text(0.125, 0.085,
+             "Without pre-vote, any member silent past its timeout forces an election. Stalls cost availability only "
+             "through elections.\n"
+             f"Silences from a 1 h loaded Virginia-Ohio run: {st['rate_per_host_day']:,.0f} host stalls/day "
+             f"(<= {st['max_s'] * 1e3:.0f} ms), {ls['rate_per_link_day']:,.0f} link silences/day "
+             f"(<= {ls['max_s'] * 1e3:.0f} ms).\nThe 1.5 s interruption is chosen, not measured. "
+             "Election durations: measured at T = 1 s, scaled to T.\n"
+             f"Shaded: timeouts up to the longest heartbeat gap in the loaded run ({gap_s * 1e3:.1f} ms), where ordinary "
+             "network silences alone trigger elections.\n"
+             f"Red dashed: longest heartbeat gap recorded in any run ({stall_s:.3f} s, the 24 h run's Virginia-to-Ohio "
+             "disruption).\nThe 95% Monte Carlo interval is narrower than the line: it covers MC error only "
+             "(at most +/-0.04 nines),\nnot uncertainty in the measured event rates or the chosen interruption.",
+             fontsize=6.5, color=INK2, va="top", linespacing=1.5)
+    save(fig, Path(path).with_suffix(""))
 
 def main() -> int:
     cmd, *rest = sys.argv[1:] or ["help"]

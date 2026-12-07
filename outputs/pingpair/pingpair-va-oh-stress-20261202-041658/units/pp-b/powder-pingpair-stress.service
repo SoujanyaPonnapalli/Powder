@@ -1,0 +1,11 @@
+[Unit]
+Description=powder-pingpair-stress
+After=network-online.target
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/stress-ng --cpu 0 --vm 4 --vm-bytes 40% --hdd 4 --hdd-bytes 8g --temp-path /mnt/nvme --timeout 3600s --metrics-brief --log-file /data/pingpair/stress-ng.log
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

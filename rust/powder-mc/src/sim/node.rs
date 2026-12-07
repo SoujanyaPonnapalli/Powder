@@ -34,6 +34,24 @@ pub struct NodeConfig {
     pub snapshot_download_time_dist: Distribution,
     /// Time (seconds) to spawn a fresh replacement node.
     pub spawn_dist: Distribution,
+    /// Periodic planned downtime (maintenance windows), if any; see [`PlannedProcess`].
+    pub planned: Option<PlannedProcess>,
+    /// Seconds a node stays unavailable after an outage or planned window ends before it serves again (a restart);
+    /// 0 = back immediately.
+    pub restart_delay: f64,
+}
+
+/// A renewal process of planned-downtime windows, as `powder.faults.planned_downtime.schedule` draws them with the
+/// ``equilibrium`` phase: the first start is uniform within a length-biased gap (gaps capped at `gap_max`), each
+/// window lasts a `duration` draw, and the next one starts at `max(start + period, start + duration)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedProcess {
+    /// Time between consecutive window starts.
+    pub period: Distribution,
+    /// Length of one window.
+    pub duration: Distribution,
+    /// Cap on gaps for the length-biased first-gap draw (`planned_downtime._gap_bound`).
+    pub gap_max: f64,
 }
 
 /// Shared handle to a node configuration.
@@ -144,6 +162,10 @@ pub struct NodeState {
     pub last_snapshot_index: f64,
     /// Active catch-up state, if the node is syncing.
     pub sync: Option<SyncState>,
+    /// End (incl. restart delay) of the transient outage in progress; the node is down before it.
+    pub failure_until: f64,
+    /// End (incl. restart delay) of the planned window in progress; the node is down before it.
+    pub planned_until: f64,
 }
 
 impl NodeState {
@@ -160,6 +182,8 @@ impl NodeState {
             last_applied_index: 0.0,
             last_snapshot_index: 0.0,
             sync: None,
+            failure_until: f64::NEG_INFINITY,
+            planned_until: f64::NEG_INFINITY,
         }
     }
 
@@ -197,6 +221,8 @@ mod tests {
             log_replay_rate_dist: Distribution::constant(10.0),
             snapshot_download_time_dist: Distribution::constant(5.0),
             spawn_dist: Distribution::constant(30.0),
+            planned: None,
+            restart_delay: 0.0,
         })
     }
 

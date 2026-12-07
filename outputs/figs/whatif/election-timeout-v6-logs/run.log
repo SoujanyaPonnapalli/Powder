@@ -1,0 +1,32 @@
+[1x] 50 RSMs, 10 unique placements, 14 timeouts; extra stalls [0.041666666666666664, 1.0] per leader-hour (ASSUMED)
+WARNING: T <= 0.028s is idealized: the timeout is shorter than the vote rounds.
+[1x] 10/140 placement-timeouts, 136s
+[1x] 20/140 placement-timeouts, 206s
+[1x] 30/140 placement-timeouts, 272s
+[1x] 40/140 placement-timeouts, 338s
+[1x] 50/140 placement-timeouts, 461s
+[1x] 60/140 placement-timeouts, 530s
+[1x] 70/140 placement-timeouts, 599s
+[1x] 80/140 placement-timeouts, 682s
+[1x] 90/140 placement-timeouts, 804s
+[1x] 100/140 placement-timeouts, 884s
+[1x] 110/140 placement-timeouts, 983s
+[1x] 120/140 placement-timeouts, 1061s
+[1x] 130/140 placement-timeouts, 1221s
+[1x] 140/140 placement-timeouts, 1282s
+[1x] T=0.005s: loaded+interruption 2.151 nines, 0 stall + 1.846e+04 measured/jitter elections/day, loaded 2.151 nines, 0 stall + 1.846e+04 measured/jitter elections/day, loaded+interruption every-second 1.986 nines, 0 stall + 1.846e+04 measured/jitter elections/day
+[1x] T=0.01s: loaded+interruption 3.780 nines, 0 stall + 369.6 measured/jitter elections/day, loaded 3.782 nines, 0 stall + 369.6 measured/jitter elections/day, loaded+interruption every-second 2.408 nines, 0 stall + 369.6 measured/jitter elections/day
+[1x] T=0.02s: loaded+interruption 5.535 nines, 0 stall + 3.146 measured/jitter elections/day, loaded 5.756 nines, 0 stall + 3.146 measured/jitter elections/day, loaded+interruption every-second 2.425 nines, 0 stall + 3.146 measured/jitter elections/day
+[1x] T=0.05s: loaded+interruption 5.700 nines, 0 stall + 0 measured/jitter elections/day, loaded 7.310 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.425 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=0.1s: loaded+interruption 5.480 nines, 0 stall + 0 measured/jitter elections/day, loaded 7.223 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.425 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=0.2s: loaded+interruption 5.226 nines, 0 stall + 0 measured/jitter elections/day, loaded 7.088 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.424 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=0.5s: loaded+interruption 4.859 nines, 0 stall + 0 measured/jitter elections/day, loaded 6.833 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.423 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=1s: loaded+interruption 4.888 nines, 0 stall + 0 measured/jitter elections/day, loaded 6.592 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.424 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=2s: loaded+interruption 6.325 nines, 0 stall + 0 measured/jitter elections/day, loaded 6.325 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.423 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=5s: loaded+interruption 5.948 nines, 0 stall + 0 measured/jitter elections/day, loaded 5.948 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.423 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=10s: loaded+interruption 5.655 nines, 0 stall + 0 measured/jitter elections/day, loaded 5.655 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.423 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=20s: loaded+interruption 5.357 nines, 0 stall + 0 measured/jitter elections/day, loaded 5.357 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.423 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=30s: loaded+interruption 5.183 nines, 0 stall + 0 measured/jitter elections/day, loaded 5.183 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.422 nines, 0 stall + 0 measured/jitter elections/day
+[1x] T=60s: loaded+interruption 4.883 nines, 0 stall + 0 measured/jitter elections/day, loaded 4.883 nines, 0 stall + 0 measured/jitter elections/day, loaded+interruption every-second 2.422 nines, 0 stall + 0 measured/jitter elections/day
+wrote /home/ubuntu/Powder/outputs/figs/whatif/election_timeout-1x-noprevote-v6.json and /home/ubuntu/Powder/outputs/figs/whatif/election_timeout-1x-noprevote-v6.csv
+V6_EXIT=0

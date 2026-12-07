@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Billable: run ONLY after approval of docs/plans/figs-02-raft-election-spurious.md.
+# Billable: run ONLY after approval (docs/plans/figs-02-raft-election-spurious.md). v3: measured-scaled election model;
+# the v2 Uniform-model run reproduces at commit 5652e7f.
 # One 32-vCPU VM, a committed source snapshot, the approved 1x sweep, fetch, teardown.
 # Reuses cpu_vm.sh but does not copy a Gurobi license (this study never runs an ILP).
 set -euo pipefail
@@ -9,7 +10,7 @@ export POWDER_CPU_TYPE=${POWDER_CPU_TYPE:-c7i.8xlarge}
 export POWDER_CPU_HANDLE=${POWDER_CPU_HANDLE:-raft-election-1x-$(date -u +%Y%m%d-%H%M%S)}
 export POWDER_CPU_MAX_MIN=${POWDER_CPU_MAX_MIN:-60}
 export POWDER_CPU_STATE=${POWDER_CPU_STATE:-$HOME/.cache/powder/$POWDER_CPU_HANDLE.env}
-LOGS=$ROOT/outputs/figs/whatif/election-timeout-v2-logs
+LOGS=$ROOT/outputs/figs/whatif/election-timeout-v3-logs
 vm() { bash "$ROOT/infra/cpu/cpu_vm.sh" "$@"; }
 
 # Never tear down a resource set that predates this invocation.
@@ -18,7 +19,7 @@ if [[ -e $POWDER_CPU_STATE ]]; then
   exit 1
 fi
 cd "$ROOT"
-paths=(powder scripts/figs rust data/fault_library tests/test_figs_election_timeout.py
+paths=(powder scripts/figs rust data/fault_library data/election_profiles tests/test_figs_election_timeout.py
        infra/cpu/election_timeout.sh pyproject.toml pytest.ini
        outputs/figs/deployments/rows/x1-rho1.json)
 git diff --quiet HEAD -- "${paths[@]}" || { printf 'Commit study changes before uploading.\n' >&2; exit 1; }
@@ -73,8 +74,8 @@ cd powder-repo
 . .venv/bin/activate
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 out=outputs/figs/whatif
-mkdir -p "$out/election-timeout-v2-logs"
-logs=$out/election-timeout-v2-logs
+mkdir -p "$out/election-timeout-v3-logs"
+logs=$out/election-timeout-v3-logs
 python --version > "$logs/python.txt"
 . "$HOME/.cargo/env"
 rustc --version > "$logs/rustc.txt"
@@ -87,7 +88,7 @@ args=(python scripts/figs/election_timeout.py
   --timeouts-s 0.005 0.01 0.02 0.05 0.1 0.2 0.5 1 2 5 10 20 30 60
   --runs 500000 --horizon-h 24 --threads 32
   --stall-rates-per-h 0.041666666666666664 1 --stall-min-s 0.05 --stall-alpha 1.5
-  --vote-round-s 0.1 --packet-loss 0.001 --output "$out/election_timeout-1x-spurious-v2.json")
+  --election-model measured-scaled --packet-loss 0.001 --output "$out/election_timeout-1x-measured-v3.json")
 printf '%q ' "${args[@]}" > "$logs/command.txt"
 printf '\n' >> "$logs/command.txt"
 python - <<'PY'
@@ -98,17 +99,17 @@ record = {
     'source_commit': Path('COMMIT').read_text().strip(),
     'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'cpus': os.cpu_count(), 'platform': platform.platform(),
-    'command': (out / 'election-timeout-v2-logs/command.txt').read_text().strip(),
+    'command': (out / 'election-timeout-v3-logs/command.txt').read_text().strip(),
     'sweep_wall_limit_s': 1800,
 }
-(out / 'election_timeout-1x-spurious-v2-run.json').write_text(json.dumps(record, indent=2) + '\n')
+(out / 'election_timeout-1x-measured-v3-run.json').write_text(json.dumps(record, indent=2) + '\n')
 PY
 timeout --signal=TERM --kill-after=10s 30m "${args[@]}" 2>&1 | tee "$logs/sweep.log"
 python - <<'PY'
 import json, math
 from pathlib import Path
 out = Path('outputs/figs/whatif')
-d = json.loads((out / 'election_timeout-1x-spurious-v2.json').read_text())
+d = json.loads((out / 'election_timeout-1x-measured-v3.json').read_text())
 assert d['runs'] == 500000 and d['horizon_h'] == 24 and len(d['timeouts_s']) == 14
 assert d['timeouts_s'][0] == .005 and d['timeouts_s'][-1] == 60
 assert set(d['deployments']) == {'1x'}
@@ -123,7 +124,7 @@ for r in dep['results']:
         v = r['network'][name]
         assert math.isfinite(v['nines']) and v['se'] >= 0
         assert v['availability_ci95'][0] <= v['mean_availability'] <= v['availability_ci95'][1]
-meta = out / 'election_timeout-1x-spurious-v2-run.json'
+meta = out / 'election_timeout-1x-measured-v3-run.json'
 record = json.loads(meta.read_text())
 record.update(seconds=d['seconds'], output_validation='passed')
 meta.write_text(json.dumps(record, indent=2) + '\n')

@@ -1,0 +1,11 @@
+[Unit]
+Description=powder-pingpair-pause
+After=network-online.target
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/home/ubuntu/pingpair/pausecheck /data/pingpair 3600 7
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

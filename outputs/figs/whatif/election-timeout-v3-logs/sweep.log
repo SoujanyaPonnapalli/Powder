@@ -1,0 +1,31 @@
+[1x] 50 RSMs, 10 unique placements, 14 timeouts; extra stalls [0.041666666666666664, 1.0] per leader-hour (ASSUMED)
+WARNING: T <= 0.028s is idealized: the timeout is shorter than the vote rounds.
+[1x] 10/140 placement-timeouts, 93s
+[1x] 20/140 placement-timeouts, 93s
+[1x] 30/140 placement-timeouts, 94s
+[1x] 40/140 placement-timeouts, 164s
+[1x] 50/140 placement-timeouts, 171s
+[1x] 60/140 placement-timeouts, 172s
+[1x] 70/140 placement-timeouts, 240s
+[1x] 80/140 placement-timeouts, 248s
+[1x] 90/140 placement-timeouts, 248s
+[1x] 100/140 placement-timeouts, 309s
+[1x] 110/140 placement-timeouts, 323s
+[1x] 120/140 placement-timeouts, 324s
+[1x] 130/140 placement-timeouts, 354s
+[1x] 140/140 placement-timeouts, 361s
+[1x] T=0.005s: low 6.373 nines, 1 stall elections/day, high 5.033 nines, 24 stall elections/day
+[1x] T=0.01s: low 6.310 nines, 1 stall elections/day, high 4.965 nines, 24 stall elections/day
+[1x] T=0.02s: low 6.206 nines, 0.9997 stall elections/day, high 4.855 nines, 23.99 stall elections/day
+[1x] T=0.05s: low 6.019 nines, 0.853 stall elections/day, high 4.660 nines, 20.47 stall elections/day
+[1x] T=0.1s: low 5.953 nines, 0.3066 stall elections/day, high 4.595 nines, 7.359 stall elections/day
+[1x] T=0.2s: low 5.886 nines, 0.1084 stall elections/day, high 4.532 nines, 2.602 stall elections/day
+[1x] T=0.5s: low 5.814 nines, 0.02743 stall elections/day, high 4.473 nines, 0.6582 stall elections/day
+[1x] T=1s: low 5.761 nines, 0.009696 stall elections/day, high 4.443 nines, 0.2327 stall elections/day
+[1x] T=2s: low 5.698 nines, 0.003428 stall elections/day, high 4.421 nines, 0.08228 stall elections/day
+[1x] T=5s: low 5.573 nines, 0.0008673 stall elections/day, high 4.397 nines, 0.02081 stall elections/day
+[1x] T=10s: low 5.430 nines, 0.0003066 stall elections/day, high 4.378 nines, 0.007359 stall elections/day
+[1x] T=20s: low 5.240 nines, 0.0001084 stall elections/day, high 4.352 nines, 0.002602 stall elections/day
+[1x] T=30s: low 5.109 nines, 5.901e-05 stall elections/day, high 4.331 nines, 0.001416 stall elections/day
+[1x] T=60s: low 4.859 nines, 2.086e-05 stall elections/day, high 4.275 nines, 0.0005007 stall elections/day
+wrote outputs/figs/whatif/election_timeout-1x-measured-v3.json and outputs/figs/whatif/election_timeout-1x-measured-v3.csv

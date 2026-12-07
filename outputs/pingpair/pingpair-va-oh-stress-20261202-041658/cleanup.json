@@ -1,0 +1,29 @@
+{
+  "checked_at": "2026-12-02T05:22:01+00:00",
+  "outcomes": {
+    "pingpair-va-oh-stress-20261202-041658": {
+      "deleted": {
+        "instances": 2,
+        "peerings": 1,
+        "route_tables": 2,
+        "subnets": 6,
+        "igws": 2,
+        "security_groups": 2,
+        "vpcs": 2,
+        "key_pairs": 2
+      },
+      "errors": []
+    }
+  },
+  "remaining_enis_volumes": {
+    "us-east-1": {
+      "enis": [],
+      "volumes": []
+    },
+    "us-east-2": {
+      "enis": [],
+      "volumes": []
+    }
+  },
+  "verified": true
+}
