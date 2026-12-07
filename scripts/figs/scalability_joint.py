@@ -85,32 +85,40 @@ class Clock:
 
 
 def joint_weighted(placements, by_id, protocol, strategy, horizon_s, network, *, runs: int, threads: int,
-                   seed: int, chunk_runs: int | None = None) -> dict:
+                   seed: int, chunk_runs: int | None = None, max_users_per_job: int = 250) -> dict:
     """Joint availability of a deployment (no gates): distinct placements once, mean weighted by multiplicity.
-    The s.e. is from the spread of the per-chunk weighted means (chunks are independent run blocks).
+    The s.e. is from the spread of the per-run-block weighted means (blocks are independent run ranges).
 
-    The deployment job is built and serialized once; each chunk only substitutes its run count and base seed
-    (the engine seeds run i with base_seed + i, so chunking does not change any run). Rebuilding the JSON per
-    chunk (joint_mc.joint_availability) holds the GIL and starved the engines at N=3000. Default chunk size:
-    about 3 chunks per thread, at least 2,000 runs."""
+    Each job is built and serialized once; each run block only substitutes its run count and base seed (the
+    engine seeds run i with base_seed + i, so blocking does not change any run). Rebuilding the JSON per block
+    (joint_mc.joint_availability) holds the GIL and starved the engines at N=3000.
+
+    Sharding (2026-12-07): more than ``max_users_per_job`` distinct placements are split into shards, one job per
+    (shard, run block). With no gate RSMs a user's availability does not depend on which other users share its
+    job, so the deployment mean is the weighted sum of the shards' means for the same run block. At N=10k
+    rf5-blind has 7,216 distinct placements: one 1.08 GB job JSON per block x 184 concurrent blocks ran the VM
+    out of memory. ``all_users_up`` is only reported for an unsharded job (it is not a per-user quantity).
+    Default block size: about 3 jobs per thread, at least 2,000 runs."""
     counts = Counter(tuple(sorted(p)) for p in placements)
     users = list(counts)
     w = np.array([counts[u] for u in users], dtype=float)
     w /= w.sum()
+    shards = [list(range(i, min(len(users), i + max_users_per_job))) for i in range(0, len(users), max_users_per_job)]
     if chunk_runs is None:
-        chunk_runs = max(2_000, -(-runs // (3 * max(1, threads))))
+        chunk_runs = max(2_000, -(-runs * len(shards) // (3 * max(1, threads))))
     chunks = max(1, -(-runs // chunk_runs))
     size = -(-runs // chunks)
     spans = [(lo, min(runs, lo + size)) for lo in range(0, runs, size)]
-
-    job = deployment_job(users, [], by_id, protocol, strategy, horizon_s, network, runs=1, seed=0)
-    job["num_runs"], job["base_seed"] = "@RUNS@", "@SEED@"
-    template = json.dumps(job)
     binary = str(ensure_binary())
+    templates = []
+    for sh in shards:
+        job = deployment_job([users[i] for i in sh], [], by_id, protocol, strategy, horizon_s, network, runs=1, seed=0)
+        job["num_runs"], job["base_seed"] = "@RUNS@", "@SEED@"
+        templates.append(json.dumps(job))
 
-    def one(span):
-        lo, hi = span
-        payload = template.replace('"@RUNS@"', str(hi - lo), 1).replace('"@SEED@"', str(seed + lo), 1)
+    def one(task):
+        k, (lo, hi) = task
+        payload = templates[k].replace('"@RUNS@"', str(hi - lo), 1).replace('"@SEED@"', str(seed + lo), 1)
         done = subprocess.run([binary, "--config", "-"], input=payload, capture_output=True, text=True)
         if done.returncode != 0:
             raise RuntimeError(f"the Monte Carlo engine exited {done.returncode}:\n{done.stderr.strip()}")
@@ -119,19 +127,23 @@ def joint_weighted(placements, by_id, protocol, strategy, horizon_s, network, *,
         if out.get("error"):
             raise RuntimeError(f"deployment job failed: {out['error']}")
         rec = out["deployment"]
-        return rec["num_runs"], float(np.dot(w, rec["per_user_availability"])), rec["all_users_up"]["mean"]
+        return (rec["num_runs"], float(np.dot(w[shards[k]], rec["per_user_availability"])),
+                rec["all_users_up"]["mean"])
 
+    tasks = [(k, sp) for sp in spans for k in range(len(shards))]
     with ThreadPoolExecutor(max(1, threads)) as tp:
-        parts = list(tp.map(one, spans))
-    n = np.array([p[0] for p in parts], dtype=float)
-    m = np.array([p[1] for p in parts])
+        res = dict(zip(tasks, tp.map(one, tasks)))
+    n = np.array([res[(0, sp)][0] for sp in spans], dtype=float)
+    m = np.array([sum(res[(k, sp)][1] for k in range(len(shards))) for sp in spans])   # deployment mean per block
     mean = float(np.dot(n, m) / n.sum())
-    k = len(parts)
-    se = float(math.sqrt(np.dot(n, (m - mean) ** 2) / n.sum() / max(1, k - 1))) if k > 1 else float("nan")
+    nb = len(spans)
+    se = float(math.sqrt(np.dot(n, (m - mean) ** 2) / n.sum() / max(1, nb - 1))) if nb > 1 else float("nan")
     return {"mean_availability": mean, "se": se, "nines": nines(mean),
             "nines_ci95": [nines(mean - 1.96 * se), nines(min(mean + 1.96 * se, 1 - 1e-15))],
-            "all_users_up": float(np.dot(n, [p[2] for p in parts]) / n.sum()),
-            "runs": int(n.sum()), "chunks": k, "distinct_placements": len(users), "seed": seed}
+            "all_users_up": (float(np.dot(n, [res[(0, sp)][2] for sp in spans]) / n.sum()) if len(shards) == 1
+                             else None),
+            "runs": int(n.sum()), "chunks": nb, "shards": len(shards), "distinct_placements": len(users),
+            "seed": seed}
 
 
 class TrackedExact(P.Exact):
