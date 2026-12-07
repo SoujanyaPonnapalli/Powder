@@ -180,3 +180,50 @@ VM c7i.48xlarge, 184 threads, $8.568/h.
 - Not counted as optimizer time: rf5-blind's joint reference at 10k took about 1.8 h (7,216 placements x 5M runs).
 - An OOM at 10k (1.08 GB joint job JSON per run block) was fixed by sharding (commit 44d349c).
 - VM spend for this run: about $40, including the lost first 10k attempt.
+
+## On-demand only, rho0, N = 1 to 10^4 (2026-12-07)
+User request: rerun the whole sweep without spot VMs. Both `rf5-blind` and the ILP draw from the on-demand catalogue
+(`--tier ondemand`). The optimizer VM was on-demand in both runs. All other settings match the spot-allowed run above.
+
+Command:
+
+```
+scalability_joint.py --num-rsms 1 3 10 30 100 300 1000 3000 10000 --prices rho0 --tier ondemand \
+  --candidate-cap 5000 --screen markov --mc-threads 184 --gurobi-threads 184 \
+  --output outputs/figs/scalability/rho0-ondemand
+```
+
+Rows: `outputs/figs/scalability/rho0-ondemand/rows/`. Data: `paper/figs/scalability/data/rho0-ondemand.dat`
+(export with `--name rho0-ondemand`).
+
+Figures, both from `scalability.gp`:
+- `paper/figs/scalability/scalability-rho0-ondemand.eps`, with the same key as the main figure.
+- `scalability-compare.eps`, with key `scalability-compare-key.eps` and caption `scalability-compare-figure.tex`.
+  The spot-allowed run is solid with filled markers; on-demand only is dashed with hollow markers.
+
+| N | raw cand. | Markov-scored | rf5 $/h | ILP $/h | ILP/rf5 | target | joint | rounds | re-scored | Markov s | ILP s | optimizer s | $/solve | savings $/mo |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 31 | 26 | 2.91 | 2.28 | 78% | 6.024 | 6.030 | 1 | 1 | 14 | 5 | 22 | 0.05 | 460 |
+| 3 | 96 | 81 | 3.94 | 2.25 | 57% | 6.024 | 6.026 | 1 | 1 | 17 | 4 | 25 | 0.06 | 1237 |
+| 10 | 179 | 141 | 4.43 | 2.21 | 50% | 6.022 | 6.028 | 1 | 1 | 24 | 5 | 34 | 0.08 | 1621 |
+| 30 | 252 | 205 | 4.43 | 2.18 | 49% | 6.022 | 5.999 | 1 | 2 | 42 | 7 | 53 | 0.13 | 1644 |
+| 100 | 309 | 253 | 4.43 | 2.18 | 49% | 6.021 | 5.999 | 1 | 2 | 66 | 7 | 78 | 0.19 | 1644 |
+| 300 | 350 | 292 | 4.43 | 2.18 | 49% | 6.021 | 6.001 | 1 | 1 | 82 | 5 | 93 | 0.22 | 1644 |
+| 1000 | 6,332 | 3,290 | 6.69 | 3.98 | 60% | 5.999 | 6.013 | 1 | 5 | 1097 | 20 | 1186 | 2.82 | 1977 |
+| 3000 | 124,032 | 3,022 | 17.40 | 11.05 | 64% | 5.991 | 6.003 | 1 | 8 | 1033 | 20 | 1137 | 2.71 | 4637 |
+| 10000 | 710,154 | 3,583 | 59.73 | 35.96 | 60% | 5.971 | 5.990 | 1 | 29 | 905 | 41 | 1033 | 2.46 | 17351 |
+
+At N=10k the cap kept 7,197 candidates: 3,583 Markov-scored and 3,614 scored by exact MC.
+
+- Every point matched within 0.05 joint nines on the first ILP round, with no re-ILPs. Five of the nine are at or
+  above the target.
+- For N >= 10, the ILP costs 49-64% of rf5-blind's cost with on-demand only, against 24-62% with spot allowed. Spot
+  gives the ILP more cheap, unreliable machines to mix.
+  - In absolute terms, on-demand saves more at N >= 10. At 10k it saves $17.4k/month against $10.8k, because the
+    on-demand baseline itself costs more ($59.73/h against $38.94/h).
+- The on-demand catalogue has fewer machine types, so it produces fewer raw candidates (710k against 1.13M at 10k).
+  - The optimizer is cheaper at every N: $0.05-2.82 per solve, against $0.07-4.09.
+  - Markov RF5 screening is still about 90% of the optimizer time for N >= 1000.
+- Not counted as optimizer time: rf5-blind's joint reference took 1,765 s at 10k (2,197 placements x 5M runs).
+- VM spend: about $16 of compute (1.84 h at $8.568/h), plus setup and idle time. The VM is torn down and verified
+  terminated.
