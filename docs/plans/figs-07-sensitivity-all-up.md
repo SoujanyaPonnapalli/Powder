@@ -25,6 +25,11 @@ current graph (per-RSM mean, 5.5-nine target) is drawn in LazyLog style (`paper/
   with per-placement exact MC (or the Markov screen). It ignores the overlap of outages, so it sits below all-up:
   shared region outages hit several RSMs at once.
 
+## Run (2026-12-07)
+- VM `sens-allup`: c6i.32xlarge (128 vCPU, ~$5.44/h; c7i has no 128-vCPU size), up 00:57 UTC.
+- RF5 Markov screening costs ~45-60 core-s per chain here (hyperthreads; ~20 s locally), ~65 min per multiplier,
+  so ~10 h for all nine. User raised the cap to **$60**; backstop re-armed to ~11:53 UTC.
+
 ## Strategy (scalability_joint.py, adapted per assumed multiplier m)
 Fixed: on-demand tier (1,000 machines), rho1, 50 RSMs, capacity 5, 720 h, scenario
 `canonical-central-az-aware@v3`, Raft Exp(0.2/s) elections, node replacement after 600 s, no gates.

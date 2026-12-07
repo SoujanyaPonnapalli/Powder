@@ -1,6 +1,7 @@
 """Export Fig 11 (sensitivity, scripts/figs/sensitivity_joint.py) as gnuplot data for paper/figs/sensitivity/ (LazyLog style).
 
     python scripts/figs/export_sensitivity_gnuplot.py [--metric all-up|mean] BASE.json [OVERRIDE.json ...]
+    python scripts/figs/export_sensitivity_gnuplot.py outputs/figs/sensitivity-all-up      # all-up run rows
 
 ``--metric all-up`` (default): joint availability = fraction of time all RSMs are up (``all_users_up`` of the joint
 MC). The target line and miss shading are drawn only when the file's target is on that metric (``target_metric``;
@@ -24,10 +25,32 @@ ROOT = Path(__file__).resolve().parents[2]
 YLABEL = {"all-up": "Joint availability (nines)", "mean": "Mean RSM availability (nines)"}
 
 
+def from_all_up_rows(rows_dir: Path) -> dict:
+    """scripts/figs/sensitivity_all_up.py rows (one per multiplier) as a sensitivity_joint-style record whose target
+    is on the all-up metric. A multiplier with no deployment meeting the target at its assumed rates is unreachable."""
+    pts, sla = [], None
+    for f in sorted(rows_dir.glob("x*-*.json"), key=lambda q: float(q.stem[1:].split("-")[0])):
+        r = json.loads(f.read_text())
+        sla = r["target_nines"]
+        dep = r.get("deployment")
+        rec = lambda j: {"all_users_up": j["all_up"], "all_users_up_se": j["all_up_se"],  # noqa: E731
+                         "nines": j["mean_nines"], "nines_ci95": [j["mean_nines"], j["mean_nines"]]}
+        if not (r["matched"] and dep):
+            pts.append({"assumed_multiplier": r["rate_scale"], "accepted": False})
+            continue
+        pts.append({"assumed_multiplier": r["rate_scale"], "accepted": True, "cost_per_hour": dep["cost_per_hour"],
+                    "joint_at_m": rec(dep["joint_at_m"]), "true_joint": rec(dep["true_joint"])})
+    return {"sla_nines": sla, "target_metric": "all-up", "points": pts}
+
+
+def load(p: Path) -> dict:
+    return from_all_up_rows(p / "rows" if (p / "rows").is_dir() else p) if p.is_dir() else json.loads(p.read_text())
+
+
 def merge(paths: list[Path]) -> tuple[float, list[dict]]:
     sla, pts = None, {}
     for p in paths:
-        d = json.loads(p.read_text())
+        d = load(p)
         if sla is not None and d["sla_nines"] != sla:
             raise ValueError(f"{p}: target {d['sla_nines']} != {sla}")
         sla = d["sla_nines"]
@@ -57,7 +80,7 @@ def main() -> int:
         print(__doc__)
         return 2
     sla, pts = merge(paths)
-    target_metric = json.loads(paths[0].read_text()).get("target_metric", "mean")
+    target_metric = load(paths[0]).get("target_metric", "mean")
     show_target = target_metric == metric
     out = ROOT / "paper/figs/sensitivity/data"
     out.mkdir(parents=True, exist_ok=True)
