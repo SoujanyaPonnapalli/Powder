@@ -1,6 +1,12 @@
 # Fig 11 on joint availability (all 50 RSMs up), scalability-study strategy
 
-Status: **PLAN, awaiting approval** (2026-12-07). Nothing has run. Branch `sensitivity-ondemand-joint` (main merged
+Status: **APPROVED 2026-12-07.** User decisions: target **4.4 nines all-up** (the old 5.5 was on the per-RSM mean;
+5.5 all-up is unreachable at every m here); NO_ORPHANS Markov for RF3 and RF5; minimize cost for the joint target;
+the ILP takes the product availability as its bound, then re-solves to meet the joint target. Code done
+(`scripts/figs/sensitivity_all_up.py`, tests `tests/test_sensitivity_all_up.py`, smoke at 10 RSMs). Budget cap
+$60/h (effectively none: nothing used more than $40/h). Candidate fleets at the absolute budgets
+$10.1-42/h plus the RF 3/5/7 baselines as columns, rather than scalability's fractions of rf5-blind's cost. Those
+fractions put nothing below ~$11/h into the pool, and the min-cost picks at optimistic m are ~$9.8/h. Branch `sensitivity-ondemand-joint` (main merged
 in at aa282cd).
 
 ## Request (user, 2026-12-07)

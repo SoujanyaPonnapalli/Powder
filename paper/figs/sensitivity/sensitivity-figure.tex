@@ -7,7 +7,7 @@
   \begin{subfigure}[b]{0.495\columnwidth}
     \centering
     \includegraphics[width=\linewidth]{figs/sensitivity/sensitivity-avail}
-    \caption{Availability}
+    \caption{Joint availability}
     \label{fig:sensitivity:avail}
   \end{subfigure}%
   \hfill
@@ -18,7 +18,8 @@
     \label{fig:sensitivity:cost}
   \end{subfigure}
   \caption{\textbf{Sensitivity to fault-rate errors.} Powder optimizes with fault rates scaled by the assumed factor
-    (truth is 1x) and picks the cheapest deployment meeting the target. Mean RSM availability from the joint Monte
-    Carlo ($10^6$ runs, 95\% CI) at the assumed and at the true rates; shaded: below the target; n/a: no deployment reaches the target.}
+    (truth is 1x) and picks the cheapest deployment meeting a 5.5-nine mean-RSM target. Joint availability: the
+    fraction of time all 50 RSMs are up (joint Monte Carlo, $10^6$ runs, 95\% CI), at the assumed and at the true
+    rates; n/a: no deployment reaches the target.}
   \label{fig:sensitivity}
 \end{figure}
