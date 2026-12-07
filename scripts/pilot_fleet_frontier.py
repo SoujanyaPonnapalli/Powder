@@ -104,6 +104,58 @@ def nines(a: float) -> float:
     return -math.log10(1 - a) if a < 1 else math.inf
 
 
+def _markov_worker_init() -> None:
+    os.environ["MKL_NUM_THREADS"] = os.environ["OMP_NUM_THREADS"] = "1"   # one solve per process
+
+
+def markov_availability(job) -> float:
+    """Steady-state availability of one placement's Raft CTMC (``quality``, e.g. NO_ORPHANS), sparse with the pinned
+    normalization; Pardiso when installed (RF5 ~20 s vs ~290 s with SuperLU). Machine faults only: the chain has no
+    region/AZ outages and no horizon (steady state), so it only screens candidates; picks get exact MC."""
+    from powder.markov_solver import steady_state
+    from powder.scenario import QualityLevel, build_markov_model
+    cfgs, protocol, strategy, quality = job
+    mdl = build_markov_model(list(cfgs), protocol, strategy, QualityLevel[quality])
+    try:
+        import pypardiso  # noqa: F401
+        backend = "scipy" if len(cfgs) <= 3 else "pardiso"
+    except ImportError:
+        backend = "scipy"
+    pi = steady_state(mdl, backend=backend, normalization="pin")
+    return float(pi[mdl.live_mask].sum())
+
+
+class MarkovScreen:
+    """Markov screening scores (``--screen markov``) for placements of the given RFs, cached per scale/quality."""
+
+    def __init__(self, by_id, protocol, strategy, rfs, quality: str, procs: int, cache_path: Path | None):
+        self.by_id, self.protocol, self.strategy = by_id, protocol, strategy
+        self.rfs, self.quality, self.procs, self.cache_path = set(rfs), quality, procs, cache_path
+        self.memo: dict[tuple[str, ...], float] = {}
+        if cache_path and cache_path.exists():
+            self.memo = {tuple(k.split("|")): float(v) for k, v in json.loads(cache_path.read_text()).items()}
+        self.seconds = 0.0
+
+    def wants(self, ids) -> bool:
+        return len(ids) in self.rfs
+
+    def batch(self, placements) -> None:
+        todo = [p for p in dict.fromkeys(tuple(sorted(p)) for p in placements) if self.wants(p) and p not in self.memo]
+        if not todo:
+            return
+        import multiprocessing as mp
+        t = time.time()
+        with mp.get_context("spawn").Pool(self.procs, initializer=_markov_worker_init) as pool:
+            vals = pool.map(markov_availability, [([self.by_id[m].node_config for m in p], self.protocol,
+                                                   self.strategy, self.quality) for p in todo],
+                            chunksize=max(1, len(todo) // (4 * self.procs)))
+        self.memo.update(zip(todo, vals))
+        self.seconds += time.time() - t
+        if self.cache_path:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.cache_path.write_text(json.dumps({"|".join(k): v for k, v in self.memo.items()}))
+
+
 def exact_runs(scale: float) -> int:
     """~3% relative s.e. per placement: more fault events per run need fewer runs."""
     return max(20_000, int(100_000 / math.sqrt(scale)))
@@ -788,6 +840,12 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
     exact = Exact(by_id, protocol, strategy, horizon_s, network, n_exact, a.mc_threads,
                   cache_path=Path(a.cache_dir) / f"exact-x{k:g}{mode}.json",
                   min_batches=a.min_batches, is_beta=a.is_beta, private=a.private_exact)
+    screen = None
+    if getattr(a, "screen", "mc") == "markov":
+        if not simple:
+            raise ValueError("--screen markov is implemented for the default (simplified) pipeline only")
+        screen = MarkovScreen(by_id, protocol, strategy, a.markov_rfs, a.markov_quality, a.mc_threads,
+                              Path(a.cache_dir) / f"markov-x{k:g}-{a.markov_quality}.json")
     gate_specs = [parse_gate(g) for g in a.gate]
     gate_exact = {}   # one thresholded scorer per threshold (gates with equal T share scores)
     for g in gate_specs:
@@ -982,13 +1040,32 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         # this budget's fleets + the baselines; Gurobi starts from the best full covering
         pool = list(dict.fromkeys([*placements, *base_pl]))
         pools[f"{f:g}"] = pool
-        if simple:   # exact MC on every candidate; no table estimates anywhere
+        if simple and screen is not None:   # Markov for the screened RFs, exact MC for the rest; picks get MC
+            mk = [p for p in pool if screen.wants(p) and p not in exact.memo]
+            screen.batch(mk)
+            exact.batch([p for p in pool if p not in screen.memo])
+            times_screen = {"markov_scored": len(mk), "markov_s": screen.seconds}
+            log(f"screen: {len(mk)} Markov ({a.markov_quality}, RF {sorted(screen.rfs)}), "
+                f"{len(pool) - len(mk)} exact MC")
+
+            def estimate(ids, _p=a.markov_pessimism):   # main ILP: Markov unavailability x pessimism
+                ids = tuple(sorted(ids))
+                if ids in exact.memo or ids not in screen.memo:
+                    return exact(ids)
+                return 1.0 - _p * (1.0 - screen.memo[ids])
+
+            def raw_estimate(ids):   # cost tie-break applies its own pessimism to unscored placements
+                ids = tuple(sorted(ids))
+                return exact(ids) if (ids in exact.memo or ids not in screen.memo) else screen.memo[ids]
+        elif simple:   # exact MC on every candidate; no table estimates anywhere
             exact.batch(pool)
-            estimate = exact
+            estimate = raw_estimate = exact
+            times_screen = {}
         else:
             table_batch(pool)  # every candidate's estimate up front, in parallel, before the ILP reads them
             table.save()
-            estimate = table.score
+            estimate = raw_estimate = table.score
+            times_screen = {}
         gm = gate_menus(gate_tpl, pool, size=a.gate_candidates) if gate_specs else None
         gate_menus_by[f"{f:g}"] = gm
         row_f, rounds, times = {"feasible": False}, 0, {}
@@ -1027,7 +1104,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
             row_f["main_ilp"] = main
             if a.tiebreak_nines > 0 and row_f["feasible"]:
                 tb, tb_rounds, tb_ilp, tb_mc = cost_tiebreak(
-                    pool, row_f["placements"], price, exact, estimate, a.num_rsms, a.capacity, b,
+                    pool, row_f["placements"], price, exact, raw_estimate, a.num_rsms, a.capacity, b,
                     tolerance_nines=a.tiebreak_nines, threads=a.gurobi_threads, rsm_cost=rsm_cost,
                     gates=gm, final_gates=[g["placement"] for g in row_f.get("gates", ())])
                 tbs = summarize(tb, price, exact, a.num_rsms, rsm_cost, gm) if tb is not None else {"feasible": False}
@@ -1059,7 +1136,7 @@ def run_one(a: argparse.Namespace, k: float, price_model: str) -> dict:
         exact.save()
         for ex in gate_exact.values():
             ex.save()
-        new_rows[f"{f:g}"] = {**row_f, "candidates": len(pool), "rounds": rounds, "times": times}
+        new_rows[f"{f:g}"] = {**row_f, "candidates": len(pool), "rounds": rounds, "times": {**times, **times_screen}}
         log(f"new ILP {f:.0%}: " + (f"{row_f['nines']:.2f} nines ${row_f['cost_per_hour']:.2f}/h, {len(pool)} cands, "
                                    f"{rounds} rounds{' (' + row_f['source'] + ')' if 'source' in row_f else ''}"
                                    if row_f["feasible"] else "infeasible"))
@@ -1240,6 +1317,14 @@ def main() -> int:
     ap.add_argument("--joint-runs", type=int, default=0,
                     help="also re-score each validated deployment with the joint estimator (all RSMs on shared fault "
                          "timelines, gates past their lease; powder/faults/joint_mc.py): runs per deployment")
+    ap.add_argument("--screen", choices=["mc", "markov"], default="mc",
+                    help="candidate scores before the ILP: exact MC for all (default), or a Markov chain for "
+                         "--markov-rfs (steady state, machine faults only; exact MC for the rest). Every ILP pick is "
+                         "re-scored by exact MC until the selection is all exact. Default pipeline only")
+    ap.add_argument("--markov-rfs", type=int, nargs="+", default=[3, 5])
+    ap.add_argument("--markov-quality", default="NO_ORPHANS")
+    ap.add_argument("--markov-pessimism", type=float, default=1.5,
+                    help="Markov-scored unavailability is multiplied by this in the max-availability ILP")
     ap.add_argument("--validate-variants", action="store_true",
                     help="also validate the pre-tie-break, pre-lattice and random-menu ILP deployments")
     a = ap.parse_args()

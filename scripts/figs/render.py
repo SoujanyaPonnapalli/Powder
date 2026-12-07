@@ -3,6 +3,7 @@
     python scripts/figs/render.py whatif outputs/figs/whatif/x30-rho1-b0.5-h24.json
     python scripts/figs/render.py ladder            # outputs/figs/modeling/{markov,mc}
     python scripts/figs/render.py sensitivity       # outputs/figs/sensitivity/sensitivity.json
+    python scripts/figs/render.py sensitivity-joint # outputs/figs/sensitivity-ondemand/sensitivity-joint.json
     python scripts/figs/render.py scalability       # outputs/figs/scalability/past_runs.json
     python scripts/figs/render.py reconfig DIR      # outputs/reconfig-cadence*/summary.json
     python scripts/figs/render.py pareto DIR        # outputs/figs/pareto/{machines,network} (rows/*.json)
@@ -194,6 +195,65 @@ def sensitivity() -> None:
     fig.text(0.01, -0.02, "New scoring: 3 fresh 100k-run batches per re-selected placement; deployment chosen by its "
              "1M-run independent validation. Truth: 1M runs/placement on separate seeds.", fontsize=6.5, color=MUTED)
     save(fig, new_path.parent / "sensitivity")
+
+
+def sensitivity_joint(path: str | None = None) -> None:
+    """Fig 11, on-demand catalogue, current fleet ILP (product availability), joint-model check and joint truth
+    (scripts/figs/sensitivity_joint.py; docs/plans/figs-06-sensitivity-ondemand-joint.md)."""
+    path = Path(path) if path else K.ROOT / "outputs/figs/sensitivity-ondemand/sensitivity-joint.json"
+    d = json.loads(path.read_text())
+    sla = d["sla_nines"]
+    pts = sorted([p for p in d["points"] if p.get("accepted")], key=lambda p: p["assumed_multiplier"])
+    allm = sorted(p["assumed_multiplier"] for p in d["points"])
+    ms = [p["assumed_multiplier"] for p in pts]
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6.2, 5.2), sharex=True)
+    old_path = K.ROOT / "outputs/figs/sensitivity-new/sensitivity-validated.json"
+    if old_path.exists():
+        opts = sorted(json.loads(old_path.read_text())["points"], key=lambda p: p["assumed_multiplier"])
+        ax.plot([p["assumed_multiplier"] for p in opts], [p["true_nines"] for p in opts], color=MUTED, marker="o",
+                markersize=3, linewidth=1, alpha=0.6, label="True, spot + on-demand catalogue, SLA 5 (2026-11-17)")
+        ax2.plot([p["assumed_multiplier"] for p in opts], [p["cost_per_hour"] for p in opts], color=MUTED,
+                 marker="o", markersize=3, linewidth=1, alpha=0.6, label="spot + on-demand (2026-11-17)")
+    ax.plot(ms, [p["joint_at_m"]["nines"] for p in pts], color=BLUE, linestyle=":", marker="o", markersize=3,
+            linewidth=1, alpha=0.8, label="Expected: joint at the assumed rates")
+    rej = [(p["assumed_multiplier"], r["joint_nines"]) for p in d["points"] for r in p.get("rejected", ())]
+    if rej:
+        ax.scatter(*zip(*rej), facecolors="none", edgecolors=ORANGE, s=22, linewidths=1, zorder=3,
+                   label="Rejected: joint at the assumed rates below SLA")
+    err = [[p["true_joint_nines"] - p["true_joint_nines_ci95"][0] for p in pts],
+           [p["true_joint_nines_ci95"][1] - p["true_joint_nines"] for p in pts]]
+    ax.errorbar(ms, [p["true_joint_nines"] for p in pts], yerr=err, color=BLUE, marker="o", markersize=5,
+                linewidth=2, capsize=3, label="True: joint at 1x (95% CI)")
+    missing = [p["assumed_multiplier"] for p in d["points"] if not p.get("accepted")]
+    if missing:   # no saved deployment meets the target at the assumed rates (or every one failed the joint check)
+        lo, hi = min(missing) / 1.1, max(missing) * 1.1
+        for a in (ax, ax2):
+            a.axvspan(lo, hi, color=MUTED, alpha=0.12, linewidth=0)
+        ax.text(math.sqrt(lo * hi), 0.5, "target unreachable\nwithin saved budgets", transform=ax.get_xaxis_transform(),
+                ha="center", va="center", fontsize=7, color=INK2)
+    ax.axhline(sla, color=RED, linestyle="--", linewidth=1)
+    ax.text(allm[0], sla, f" SLA {sla:g} nines", color=INK2, va="bottom", fontsize=8)
+    bad = [m for m, p in zip(ms, pts) if not p["true_meets_sla"]]
+    if bad:
+        ax.axvspan(min(bad) / 1.1, max(bad) * 1.1, color=RED, alpha=0.08, linewidth=0)
+    for a in (ax, ax2):
+        a.axvline(1.0, color=INK, linestyle=":", linewidth=0.8)
+    ax.set_ylabel("Availability (nines)")
+    ax.set_title("Sensitivity to reliability input error (truth = 1x, on-demand, rho1)", fontsize=9, loc="left",
+                 color=INK)
+    ax.legend(fontsize=6.5, loc="lower right")
+    ax2.plot(ms, [p["cost_per_hour"] for p in pts], color=ORANGE, marker="o", markersize=5, linewidth=2,
+             label="on-demand, joint-checked")
+    ax2.legend(fontsize=7, loc="upper left")
+    ax2.set_ylabel("Cluster cost ($/h)")
+    ax2.set_xscale("log")
+    ax2.set_xticks(allm, [f"{m:g}x" for m in allm])
+    ax2.minorticks_off()
+    ax2.set_xlabel("Assumed failure rate / true failure rate   (<- optimistic | pessimistic ->)")
+    fig.text(0.01, -0.02, f"ILP maximizes product availability; cheapest deployment whose 1M-run validation and "
+             f"{d['joint_runs'] / 1e6:g}M-run joint estimate at the assumed rates meet the SLA. Truth: joint MC at 1x "
+             "on separate seeds.", fontsize=6.5, color=MUTED)
+    save(fig, path.parent / path.stem)
 
 
 def _sensitivity_old(path) -> None:
@@ -660,7 +720,7 @@ def _election_no_prevote(d: dict, path: str) -> None:
 
 def main() -> int:
     cmd, *rest = sys.argv[1:] or ["help"]
-    fns = {"whatif": whatif, "ladder": ladder, "sensitivity": sensitivity, "scalability": scalability,
+    fns = {"whatif": whatif, "ladder": ladder, "sensitivity": sensitivity, "sensitivity-joint": sensitivity_joint, "scalability": scalability,
            "reconfig": reconfig, "election": election, "pareto": pareto}
     if cmd not in fns:
         print(__doc__)
