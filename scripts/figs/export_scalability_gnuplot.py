@@ -25,6 +25,7 @@ def main() -> int:
     ap.add_argument("--price", default="rho0")
     ap.add_argument("--vm-usd-per-h", type=float, required=True)
     ap.add_argument("--out", default=str(ROOT / "paper/figs/scalability/data"))
+    ap.add_argument("--name", default=None, help="data file stem (default: the price, e.g. rho0)")
     a = ap.parse_args()
     pts = {}
     for i, d in enumerate(a.rows):
@@ -41,7 +42,7 @@ def main() -> int:
         lines.append(f"{n} {r['optimizer_wall_s'] / 3600 * a.vm_usd_per_h:.5f} {r['savings_per_hour'] * HOURS_PER_MONTH:.2f} "
                      f"{r['ilp']['cost_per_hour'] / r['rf5_blind']['cost_per_hour']:.4f} {r['ilp']['joint']['nines']:.4f} "
                      f"{r['target_nines']:.4f} {r['optimizer_wall_s']:.1f} {i}")
-    (out / f"{a.price}.dat").write_text("\n".join(lines) + "\n")
+    (out / f"{a.name or a.price}.dat").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0
 
