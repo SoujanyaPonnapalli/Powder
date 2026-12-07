@@ -210,8 +210,12 @@ def region_patterns(r: int, n_regions: int = 4) -> list[tuple[int, ...]]:
     return sorted(pats, reverse=True)
 
 
-def balanced_mix(num_rsms: int, slots: int, rfs: Sequence[int]) -> dict[int, int]:
-    """RSM counts per RF: sum = N, sum rf*count <= slots, minimizing pairwise differences."""
+def _mix_key(vals) -> int:
+    return sum(abs(a - b) for i, a in enumerate(vals) for b in vals[i + 1:])
+
+
+def balanced_mix_bruteforce(num_rsms: int, slots: int, rfs: Sequence[int]) -> dict[int, int]:
+    """Reference for :func:`balanced_mix`: every count vector in lexicographic order, O(N^(k-1))."""
     rfs = sorted(rfs)
     best, best_key = None, None
     for counts in product(range(num_rsms + 1), repeat=len(rfs) - 1):
@@ -221,10 +225,57 @@ def balanced_mix(num_rsms: int, slots: int, rfs: Sequence[int]) -> dict[int, int
         mix = dict(zip(rfs, (*counts, last)))
         if sum(r * c for r, c in mix.items()) > slots:
             continue
-        vals = list(mix.values())
-        key = (sum(abs(a - b) for i, a in enumerate(vals) for b in vals[i + 1:]), -max(mix))
+        key = _mix_key(list(mix.values()))
         if best_key is None or key < best_key:
             best, best_key = mix, key
+    if best is None:
+        raise ValueError("fleet cannot host N RSMs at any mix")
+    return best
+
+
+def balanced_mix(num_rsms: int, slots: int, rfs: Sequence[int]) -> dict[int, int]:
+    """RSM counts per RF: sum = N, sum rf*count <= slots, minimizing pairwise differences; ties go to the
+    lexicographically smallest counts of the smaller RFs (the brute force's first minimum).
+
+    O(N) for up to three RFs (2026-12-05; the brute force is O(N^2) and dominated large-N runs): for each count
+    of the smallest RF the feasible counts of the middle RF form an interval (the slot constraint is linear and
+    the largest RF takes the rest), and the objective is convex piecewise linear in it, so only the interval
+    ends and the kinks (and their integer neighbours) can be its first minimum. More RFs use the brute force."""
+    rfs = sorted(rfs)
+    if len(rfs) > 3:
+        return balanced_mix_bruteforce(num_rsms, slots, rfs)
+    n = num_rsms
+    if len(rfs) == 1:
+        if rfs[0] * n > slots:
+            raise ValueError("fleet cannot host N RSMs at any mix")
+        return {rfs[0]: n}
+    if len(rfs) == 2:
+        r1, r2 = rfs
+        best, best_key = None, None
+        # feasible c1: r1 c1 + r2 (n - c1) <= slots  <=>  c1 >= (r2 n - slots) / (r2 - r1)
+        lo = max(0, -(-(r2 * n - slots) // (r2 - r1)))
+        for c1 in sorted({x for x in (lo, n, n // 2, (n + 1) // 2) if lo <= x <= n}):
+            key = abs(2 * c1 - n)
+            if best_key is None or key < best_key:
+                best, best_key = {r1: c1, r2: n - c1}, key
+        if best is None:
+            raise ValueError("fleet cannot host N RSMs at any mix")
+        return best
+    r1, r2, r3 = rfs
+    best, best_key = None, None
+    for c1 in range(n + 1):
+        m = n - c1
+        # r1 c1 + r2 c2 + r3 (m - c2) <= slots  <=>  c2 >= (r1 c1 + r3 m - slots) / (r3 - r2)
+        lo = max(0, -(-(r1 * c1 + r3 * m - slots) // (r3 - r2)))
+        if lo > m:
+            continue
+        cands = set()
+        for k in (lo, m, c1, m - c1, m // 2, (m + 1) // 2):
+            cands.update((k - 1, k, k + 1))
+        for c2 in sorted(x for x in cands if lo <= x <= m):
+            key = _mix_key((c1, c2, m - c2))
+            if best_key is None or key < best_key:
+                best, best_key = {r1: c1, r2: c2, r3: m - c2}, key
     if best is None:
         raise ValueError("fleet cannot host N RSMs at any mix")
     return best
@@ -253,10 +304,16 @@ def pack_pass(fleet: Sequence[MachineFeatures], r: int, count: int, capacity: in
     for f in fleet:
         by_az[f.az].append(f)
         region_of[f.az] = f.region
+    # Incremental bookkeeping (2026-12-05; same draws and output as recomputing from scratch per placement):
+    # free slots per AZ, and each AZ's machines by (u, list position) with the first one that has slots left.
+    free_az = {az: capacity * len(ms) for az, ms in by_az.items()}
+    pos = {az: {f.machine_id: i for i, f in enumerate(ms)} for az, ms in by_az.items()}
+    srt = {az: sorted(ms, key=lambda f: (u[f.machine_id], pos[az][f.machine_id])) for az, ms in by_az.items()}
+    head = dict.fromkeys(by_az, 0)
+    feat_az = {f.machine_id: f.az for f in fleet}
     pats = region_patterns(r)
     out = []
     for _ in range(count):
-        free_az = {az: sum(slots[f.machine_id] for f in ms) for az, ms in by_az.items()}
         free_region: dict[str, int] = Counter()
         for az, s in free_az.items():
             if s:
@@ -273,15 +330,28 @@ def pack_pass(fleet: Sequence[MachineFeatures], r: int, count: int, capacity: in
             azs = sorted((az for az in by_az if region_of[az] == g and free_az[az]),
                          key=lambda az: -(free_az[az] * (1 + noise * rng.random())))
             for az in azs[:n]:
-                ms = [f for f in by_az[az] if slots[f.machine_id]]
-                lo = min(u[f.machine_id] for f in ms)
-                pool = [f for f in ms if u[f.machine_id] <= lo * (1 + near) + 1e-30]
-                chosen.append(pool[rng.randrange(len(pool))] if near else min(pool, key=lambda f: u[f.machine_id]))
+                ms, h = srt[az], head[az]
+                while not slots[ms[h].machine_id]:
+                    h += 1
+                head[az] = h
+                if not near:     # lowest u with free slots; ties to the earliest in the AZ's list
+                    chosen.append(ms[h])
+                    continue
+                lim = u[ms[h].machine_id] * (1 + near) + 1e-30
+                pool = []
+                for f in ms[h:]:
+                    if u[f.machine_id] > lim:
+                        break
+                    if slots[f.machine_id]:
+                        pool.append(f)
+                pool.sort(key=lambda f: pos[az][f.machine_id])   # the AZ's list order, as drawn from
+                chosen.append(pool[rng.randrange(len(pool))])
         ids = tuple(sorted(f.machine_id for f in chosen))
         if score is not None:
             ids = _improve(ids, by_az, slots, {f.machine_id: f for f in fleet}, score)
         for mid in ids:
             slots[mid] -= 1
+            free_az[feat_az[mid]] -= 1
         out.append(ids)
     return out
 
