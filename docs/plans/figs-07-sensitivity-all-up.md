@@ -88,3 +88,24 @@ fixed T you name (e.g. 4.2). Stage 1 prints rf5-blind's value before anything el
 2. Screening: RF3+RF5 Markov (default, as you asked), or RF3-only Markov to save ~$10?
 3. Budget cap: rf5-blind's $/h at each m (scalability's rule; makes 2.8x-4x likely unreachable), or a higher
    fixed cap (e.g. $60/h, RF7 range)?
+
+## Product bound 4.15 (user, 2026-12-07 07:45 UTC)
+The first sweep used the product bound B = T = 4.4. Its rows are on the VM in `rows-pb4.4/` and
+`logs/run-pb4.4.log`:
+
+| m | $/h | product | all-up at m | all-up at 1x |
+|---|---|---|---|---|
+| 0.25 | 9.79 | 4.403 | 4.787 | 3.980 |
+| 0.35 | 9.87 | 4.402 | 4.833 | 4.222 |
+| 0.5 | 10.47 | 4.401 | 4.826 | 4.484 |
+| 0.7 | 17.58 | 4.400 | 4.798 | 4.636 |
+
+At m = 1 the first solve was infeasible. Product >= 4.4 needs every RSM at about 6.1 nines, and even rf7-blind
+reaches only 4.29. All-up sits about 0.4 nines above the product, because shared region/AZ outages count once,
+not once per RSM. So 4.4 all-up was reachable; only the bound was too strict.
+
+User decision: the first ILP uses product bound **4.15** at every m (`--product-bound-nines 4.15`). If a pick's
+joint (all-up) availability at m is below 4.4, the bound is raised by the re-ILP rule and the ILP is solved again.
+If 4.15 itself is infeasible, the bound is loosened by the best baseline's product/all-up ratio (commit 9ebbe65).
+Relaunched at 07:45 UTC on all nine m, reusing the per-m Markov/exact caches. 1.4x had about 40 min of
+screening done when the old run was stopped; that work was not saved.
