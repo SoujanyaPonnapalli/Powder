@@ -12,8 +12,8 @@ Per price model, for each baseline (RF 3/5/7 x random / min-cost placement, scri
 3. max availability at the baseline's cost: Gurobi max-availability ILP with budget = baseline's $/h; every pick is
    re-scored to ``--min-batches`` fresh 500k-run batches before it counts (winner's-curse guard), re-solved until all
    picks are re-scored; then the joint MC.
-4. min cost at the baseline's availability: the guarded min-cost ILP (scalability_joint.guarded_min_cost) at the
-   baseline's product bound, budget = baseline's $/h; joint MC of the result; while it misses the baseline on either
+4. min cost at the baseline's availability: the guarded min-cost ILP (scalability_joint.guarded_min_cost) with the
+   product bound at max(baseline product availability, baseline joint mean), budget = baseline's $/h; joint MC of the result; while it misses the baseline on either
    joint metric (mean, all-up; no tolerance), tighten the product cap by the worse observed joint/product ratio and
    re-solve (at most ``--max-reilp``; an infeasible cap backs off halfway to the last feasible one). The baseline
    itself is always a column, so a matched answer at <= the baseline's cost exists.
@@ -222,7 +222,10 @@ def run_price(a, price_model: str) -> dict:
                 f"(base {target['mean_nines']:.3f}), all-up {dep['joint']['all_up_nines']:.3f} "
                 f"(base {target['all_up_nines']:.3f}), {rounds} rounds")
             # 4. min cost at the baseline's availability, re-ILP while it misses either joint metric
-            cap_ppm = N * (1.0 - base["product_availability"]) * 1e6
+            # initial bound: the stricter of the baseline's product and joint-mean availability (user, 2026-12-07)
+            start_avail = max(base["product_availability"], target["mean"])
+            cap_ppm = N * (1.0 - start_avail) * 1e6
+            entry["min_start_availability"] = start_avail
             iters, chosen, last_ok = [], None, None
             with clock("min_cost"):
                 for it in range(1 + a.max_reilp):

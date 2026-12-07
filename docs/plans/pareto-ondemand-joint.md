@@ -46,7 +46,8 @@ Per price:
      deployments evaluated at <= the baseline's cost: the ILP pick, the matched min-cost picks and the baseline.
      The row records this as `fallback`.
 4. **Powder at the baseline's availability (min cost)**:
-   - `guarded_min_cost` with cap = N(1 - product availability of the baseline), budget = the baseline's $/h, and a
+   - `guarded_min_cost` with cap = N(1 - max(baseline product availability, baseline joint mean)) (user decision
+     2026-12-07: start from the stricter of the two), budget = the baseline's $/h, and a
      warm start from the baseline.
    - Joint MC of the result.
    - **Matched** means it is at least the baseline on *both* the joint mean and all-up, with no tolerance. The joint
