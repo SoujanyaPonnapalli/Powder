@@ -5,8 +5,8 @@
   \includegraphics[width=\columnwidth]{figs/scalability/scalability-key}\\[-2pt]
   \includegraphics[width=0.75\columnwidth]{figs/scalability/scalability-rho0}
   \caption{\textbf{Optimizer cost vs.\ savings.} For each number of RSMs, Powder finds the cheapest deployment whose
-    joint availability (Monte Carlo, $5\times10^6$ runs) matches the price-blind RF5 baseline, re-solving with a
-    tighter bound when it falls short. Savings are the baseline's machine cost minus Powder's, per month; the
+    joint availability (Monte Carlo, $5\times10^6$ runs) is within 0.05 nines of the price-blind RF5 baseline's,
+    re-solving with a tighter bound when it falls short. Savings are the baseline's machine cost minus Powder's, per month; the
     optimizer cost is one solve's wall time on a 192-vCPU VM, run once a month. Independent prices.}
   \label{fig:scalability}
 \end{figure}

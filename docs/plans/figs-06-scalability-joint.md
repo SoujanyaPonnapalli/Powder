@@ -146,3 +146,37 @@ Settings for the capped run:
   dearer than full screening (30% vs 26%).
 - Markov RF5 solves dominate the screening, at about 67 core-s each on the VM (18 core-s locally, single thread).
 - rho1 at N=3000 and N=10k were stopped by user request; VM torn down and verified.
+
+## Single-method rho0 run, N = 1 to 10^4 (2026-12-07): the paper figure
+Rows: `outputs/figs/scalability/rho0-capped-es/rows/`.
+Figure: `paper/figs/scalability/` (LazyLog style; `scripts/figs/export_scalability_gnuplot.py`, then
+`gnuplot scalability.gp`).
+
+Settings:
+- `--candidate-cap 5000 --screen markov`: NO_ORPHANS for RF3/RF5, 500k MC for RF7.
+- `--initial-bound product`.
+- Picks re-scored to 5M MC runs.
+- 5M-run joint MC, sharded at 250 placements per job.
+- Matched within 0.05 joint nines, with early stop of the re-scoring rounds.
+
+VM c7i.48xlarge, 184 threads, $8.568/h.
+
+| N | raw cand. | screened (Markov) | rf5 $/h | ILP $/h | ILP/rf5 | target | joint | rounds | re-scored | screening s | ILP s | optimizer s | $/solve | savings $/mo |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 92 | 93 (63) | 1.64 | 0.77 | 47% | 5.969 | 5.979 | 1 | 1 | 23 | 6 | 29 | 0.07 | 631 |
+| 3 | 196 | 199 (148) | 2.10 | 0.64 | 30% | 5.952 | 5.997 | 1 | 1 | 37 | 5 | 43 | 0.10 | 1067 |
+| 10 | 532 | 536 (339) | 2.44 | 0.60 | 25% | 5.951 | 6.025 | 1 | 1 | 107 | 5 | 113 | 0.27 | 1338 |
+| 30 | 756 | 760 (503) | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 1 | 153 | 6 | 159 | 0.38 | 1357 |
+| 100 | 1,261 | 1,265 (743) | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 1 | 262 | 5 | 267 | 0.64 | 1357 |
+| 300 | 2,258 | 2,262 (1,230) | 2.44 | 0.58 | 24% | 5.950 | 6.025 | 1 | 1 | 461 | 6 | 468 | 1.11 | 1357 |
+| 1000 | 17,861 | 5,019 (2,766) | 4.15 | 1.24 | 30% | 5.933 | 5.883 | 1 | 5 | 1134 | 23 | 1157 | 2.75 | 2127 |
+| 3000 | 231,330 | 5,517 (2,810) | 12.42 | 5.34 | 43% | 5.911 | 5.899 | 5 | 47 | 1167 | 165 | 1331 | 3.17 | 5166 |
+| 10000 | 1,130,652 | 12,216 (3,257) | 38.94 | 24.10 | 62% | 5.928 | 5.911 | 9 | 146 | 1145 | 574 | 1718 | 4.09 | 10834 |
+
+- Every point is within 0.05 joint nines of rf5-blind, with no re-ILPs. At N=1000 it is exactly at the edge (-0.050).
+- The cap's screened set includes rf5-blind's placements: 7,216 of the 12,216 at 10k.
+- The optimizer cost grows from $0.07 to $4.09 per solve, while savings grow from $631 to $10,834 per month.
+  - ILP/rf5 rises from 24% (N <= 300) to 62% at 10k: the 5k cap keeps 0.4% of the 1.13M raw candidates.
+- Not counted as optimizer time: rf5-blind's joint reference at 10k took about 1.8 h (7,216 placements x 5M runs).
+- An OOM at 10k (1.08 GB joint job JSON per run block) was fixed by sharding (commit 44d349c).
+- VM spend for this run: about $40, including the lost first 10k attempt.
