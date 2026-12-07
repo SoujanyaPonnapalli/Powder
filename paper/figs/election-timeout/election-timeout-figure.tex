@@ -1,0 +1,28 @@
+% Raft election-timeout what-if (1x faults, 50 RSMs, no pre-vote, loaded hosts, one 1.5 s leader interruption per
+% day), LazyLog-style gnuplot panels. Needs \usepackage{graphicx,subcaption}. Upload the three .pdf files (or the
+% .eps; pdflatex converts those) to figs/election-timeout/.
+\begin{figure}[t]
+  \centering
+  \captionsetup[subfigure]{labelfont=normalfont,textfont=normalfont}  % LazyLog: plain "(a) ..." subcaptions
+  \includegraphics[width=\columnwidth]{figs/election-timeout/election-timeout-key}\\[-2pt]
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/election-timeout/election-timeout-availability}
+    \caption{All RSMs up}
+    \label{fig:election-timeout:availability}
+  \end{subfigure}%
+  \hfill
+  \begin{subfigure}[b]{0.495\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/election-timeout/election-timeout-elections}
+    \caption{Leader elections}
+    \label{fig:election-timeout:elections}
+  \end{subfigure}
+  \caption{\textbf{Election timeout.} (a) Fraction of time all 50 Raft groups (no pre-vote) are up at once, and (b)
+    leader elections per group-day, against the election timeout. Machine and region failures come from a joint
+    Monte Carlo ($2\times10^5$ runs per timeout, 95\% CI); measured loaded-host network
+    silences and a 1.5\,s leader interruption once per group-day are added independently per group. Network silences
+    cause elections only below the longest heartbeat gap under load (shaded, 22\,ms); the interruption only below the
+    longest recorded stall (dashed vertical, 1.57\,s). The dashed horizontal line marks elections after real leader failures.}
+  \label{fig:election-timeout}
+\end{figure}

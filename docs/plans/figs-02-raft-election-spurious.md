@@ -713,3 +713,30 @@ run `pingpair-va-oh-stress-20261202-041658`; leader cut off 1.5 s once per RSM-d
 commits wait for those 1.5 s. Counting just the interruption's frozen time (not the ms-scale stalls) would cost
 1.5 s/day at T ≥ 2 s (≈ 4.76 nines) and remove the jump; the result then depends on the choice of interruption
 duration, which is user-chosen rather than measured.
+
+### v6 with the joint estimator (2026-12-06)
+
+User request: regenerate the v6 figure with joint availability (`powder.faults.joint_mc`, merged to main 199cc0d).
+`python scripts/figs/election_timeout.py --no-pre-vote --reuse-mc outputs/figs/whatif/election_timeout-1x-noprevote-v6.json
+--joint-runs 200000` (local, 8 threads, 14 × ≈ 310 s, $0). Each joint run simulates all 50 RSMs of the `x1-rho1`
+deployment for 24 h on shared machine, Region and AZ fault timelines (no gate RSMs in this row). Per-RSM joint
+failure availability × that placement's overlay uptime factor, averaged over RSMs; s.e. from the joint per-run
+spread; election counts from the v6 per-placement MC (the joint engine mode does not count elections; same model).
+Outputs: `outputs/figs/whatif/election_timeout-1x-noprevote-joint-v6.{json,csv,png,svg}`, log in
+`election-timeout-v6-joint-logs/`.
+
+| T | Failures only: per-placement → joint | Headline: per-placement → joint [joint 95% CI] | All 50 RSMs up (joint) |
+|---:|---:|---:|---:|
+| 5 ms | 7.406 → 7.574 | 2.151 → 2.151 | 0.9999997 |
+| 50 ms | 7.310 → 7.438 | 5.700 → 5.703 [5.697, 5.709] | 0.9999996 |
+| 500 ms | 6.833 → 6.870 | 4.859 → 4.859 [4.858, 4.860] | 0.9999985 |
+| 1 s | 6.592 → 6.612 | 4.888 → 4.888 [4.887, 4.889] | 0.9999973 |
+| 2 s | 6.325 → 6.334 | 6.325 → 6.334 [6.307, 6.362] | 0.9999949 |
+| 10 s | 5.655 → 5.655 | 5.655 → 5.655 [5.646, 5.663] | 0.9999755 |
+| 60 s | 4.883 → 4.881 | 4.883 → 4.881 [4.874, 4.887] | 0.9998546 |
+
+**Reading.** Without gates, sharing faults changes no RSM's marginal law, so the joint mean estimates the same
+quantity; the curves agree within Monte Carlo error. The failures-only differences at short T (≤ 0.17 nines) are
+rare-event noise: unavailability ≈ 3–4e-8 with a joint s.e. of 1.4e-8 (the 95% interval reaches 100%). The joint
+interval is wider at long T (±0.007 vs ±0.003 nines at 60 s) because the 50 RSMs share Region outages. The best
+timeout is unchanged: 2 s (6.33 nines), 50 ms below the interruption (5.70).
