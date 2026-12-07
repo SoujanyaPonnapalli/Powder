@@ -28,7 +28,7 @@ current graph (per-RSM mean, 5.5-nine target) is drawn in LazyLog style (`paper/
 ## Run (2026-12-07)
 - VM `sens-allup`: c6i.32xlarge (128 vCPU, ~$5.44/h; c7i has no 128-vCPU size), up 00:57 UTC.
 - RF5 Markov screening costs ~45-60 core-s per chain here (hyperthreads; ~20 s locally), ~65 min per multiplier,
-  so ~10 h for all nine. User raised the cap to **$60**; backstop re-armed to ~11:53 UTC.
+  so ~10 h for all nine. User raised the cap to **$60**, then **$200** (backstop re-armed to 2026-12-08 13:39 UTC, ~36.5 h after launch).
 
 ## Strategy (scalability_joint.py, adapted per assumed multiplier m)
 Fixed: on-demand tier (1,000 machines), rho1, 50 RSMs, capacity 5, 720 h, scenario
